@@ -1,0 +1,35 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# Stonecutter / Loom
+platform/*/versions/*/build/
+platform/*/versions/*/run/
+platform/*/run/
+run/
+remappedSrc/
+
+# Rust
+native/target/
+
+# IDEs
+.idea/
+!.idea/icon.png
+*.iml
+*.ipr
+*.iws
+.vscode/
+.fleet/
+out/
+bin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local tooling
+.claude-flow/
+.env
+*.log

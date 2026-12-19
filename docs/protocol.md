@@ -1,0 +1,68 @@
+# NetTest wire protocol (revision 1)
+
+The protocol runs on top of a reliable, ordered byte stream: a TCP connection or the
+single bidirectional stream of a QUIC connection (ALPN `nettest/1`). The reference
+implementation lives in `native/crates/nettest-core/src/protocol`.
+
+All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
+encoding (unsigned LEB128, at most 5 bytes).
+
+## Handshake
+
+The client sends its hello first. It **does not wait** for the server's reply before
+sending frames.
+
+```
+ClientHello := magic "\0NTP" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
+ServerHello := status:u8     | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
+codec       := algorithm:u8 | level:i8 | window_log:u8
+```
+
+- `magic` starts with `0x00`. No vanilla connection can start with that byte: a
+  handshake starts with a non-zero VarInt length, and the legacy ping starts with
+  `0xFE`. The server can therefore classify a TCP connection from its first byte.
+- `codec` describes how the **sender** compresses its own frames. Each direction is
+  configured independently.
+  - `algorithm` is `0` (identity) or `1` (zstd).
+  - For zstd, `level` is in `-7..=19` and `window_log` in `10..=27`.
+- The server rejects the client's codec (`status = 2`) if `window_log` exceeds its
+  memory limit. A version it does not speak gets `status = 1`. Every status other
+  than `0` (accepted) ends the session after the reply is sent.
+- No capability bits are defined yet. `ext` is reserved for future revisions and
+  must be ignored.
+
+## Frames
+
+```
+Frame := length:VarInt | kind:u8 | body[length - 1]
+```
+
+| kind | name | body |
+|------|------|------|
+| `0x01` | DATA | One batch of Minecraft bytes, encoded with the sender's codec |
+
+- A frame is at most 8 MiB long.
+- Unknown kinds are a protocol error.
+
+### Batches and compression
+
+- A batch is the Minecraft byte stream (vanilla-framed packets) written between two
+  flushes.
+- The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.
+- With zstd, each direction is **one never-ending zstd stream**. Every batch ends with
+  a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
+  batches can still reference earlier data. Frames therefore have to be decoded
+  strictly in order.
+
+## Security
+
+QUIC provides TLS 1.3, but Minecraft servers have no certificate identity. Clients
+accept any certificate and verify only the handshake signatures.
+
+Online-mode sessions therefore still rely on **Minecraft's own login encryption** for
+protection against an active man-in-the-middle. NetTest leaves it enabled and places
+it outside the codec. A future revision will bind the QUIC TLS exporter to the login
+shared secret. Vanilla encryption can then be dropped on QUIC without weakening
+authentication.
+
+Offline-mode servers are as unprotected as they are in vanilla.

@@ -1,0 +1,154 @@
+use super::*;
+use crate::codec::CodecParams;
+use crate::protocol::{HelloStatus, ProtocolError};
+
+const ZSTD: CodecParams = CodecParams::Zstd {
+    level: 3,
+    window_log: 20,
+};
+
+fn config(codec: CodecParams) -> SessionConfig {
+    SessionConfig {
+        codec,
+        max_peer_window_log: 24,
+    }
+}
+
+/// Moves everything queued in `from.wire` into `to.read`, optionally in tiny slices.
+fn pump(from: &mut Session, to: &mut Session, slice: usize) -> Result<(), SessionError> {
+    let bytes = from.wire().take();
+    for chunk in bytes.chunks(slice.max(1)) {
+        to.read(chunk)?;
+    }
+    Ok(())
+}
+
+fn packets() -> Vec<Vec<u8>> {
+    (0u8..64)
+        .map(|i| {
+            let mut packet = vec![0x2E, i];
+            packet.extend_from_slice(b"minecraft:block_update");
+            packet.extend(std::iter::repeat_n(i % 7, 40));
+            packet
+        })
+        .collect()
+}
+
+#[test]
+fn exchanges_data_in_both_directions() {
+    for codec in [CodecParams::Identity, ZSTD] {
+        let mut client = Session::new(Role::Client, config(codec)).unwrap();
+        let mut server = Session::new(Role::Server, config(codec)).unwrap();
+
+        // The client writes optimistically before the server has even answered.
+        client.write(b"handshake").unwrap();
+        pump(&mut client, &mut server, usize::MAX).unwrap();
+        assert!(server.is_established());
+        assert_eq!(server.app().take(), b"handshake");
+
+        for packet in packets() {
+            server.write(&packet).unwrap();
+            pump(&mut server, &mut client, usize::MAX).unwrap();
+            assert_eq!(client.app().take(), packet, "{codec:?}");
+        }
+    }
+}
+
+#[test]
+fn tolerates_arbitrary_fragmentation() {
+    let mut client = Session::new(Role::Client, config(ZSTD)).unwrap();
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    let all: Vec<u8> = packets().concat();
+
+    client.write(&all).unwrap();
+    pump(&mut client, &mut server, 1).unwrap();
+    assert_eq!(server.app().take(), all);
+
+    server.write(&all).unwrap();
+    pump(&mut server, &mut client, 3).unwrap();
+    assert_eq!(client.app().take(), all);
+}
+
+#[test]
+fn compresses_repetitive_traffic() {
+    let mut client = Session::new(Role::Client, config(ZSTD)).unwrap();
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    client.write(b"hi").unwrap();
+    pump(&mut client, &mut server, usize::MAX).unwrap();
+
+    for packet in packets() {
+        server.write(&packet).unwrap();
+    }
+    pump(&mut server, &mut client, usize::MAX).unwrap();
+    let stats = server.stats();
+    assert!(
+        stats.wire_bytes_out * 4 < stats.app_bytes_out,
+        "expected at least 4x compression, got {stats:?}"
+    );
+    assert_eq!(client.stats().app_bytes_in, stats.app_bytes_out);
+}
+
+#[test]
+fn server_cannot_write_before_hello() {
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    assert!(matches!(
+        server.write(b"x"),
+        Err(SessionError::NotEstablished)
+    ));
+}
+
+#[test]
+fn server_rejects_oversized_window_and_client_sees_it() {
+    let greedy = CodecParams::Zstd {
+        level: 3,
+        window_log: 27,
+    };
+    let mut client = Session::new(Role::Client, config(greedy)).unwrap();
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+
+    let err = pump(&mut client, &mut server, usize::MAX).unwrap_err();
+    assert!(matches!(
+        err,
+        SessionError::Rejected {
+            status: HelloStatus::CodecRejected,
+            ..
+        }
+    ));
+    assert!(
+        !server.wire().is_empty(),
+        "rejection must still be delivered"
+    );
+    assert!(matches!(server.write(b"x"), Err(SessionError::Failed)));
+
+    let err = pump(&mut server, &mut client, usize::MAX).unwrap_err();
+    assert!(matches!(
+        err,
+        SessionError::Rejected {
+            status: HelloStatus::CodecRejected,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn server_refuses_vanilla_traffic() {
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    let vanilla_handshake = [0x10, 0x00, 0xFD, 0x05];
+    let err = server.read(&vanilla_handshake).unwrap_err();
+    assert!(matches!(
+        err,
+        SessionError::Protocol(ProtocolError::BadMagic)
+    ));
+    assert!(server.wire().is_empty());
+}
+
+#[test]
+fn corrupt_frames_poison_the_session() {
+    let mut client = Session::new(Role::Client, config(ZSTD)).unwrap();
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    pump(&mut client, &mut server, usize::MAX).unwrap();
+    pump(&mut server, &mut client, usize::MAX).unwrap();
+
+    assert!(client.read(&[0x03, 0x01, 0xDE, 0xAD]).is_err());
+    assert!(matches!(client.read(&[]), Err(SessionError::Failed)));
+}

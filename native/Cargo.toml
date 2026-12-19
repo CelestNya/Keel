@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/nettest-core", "crates/nettest-jni"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/nettest-mc/nettest"
+publish = false
+
+[workspace.dependencies]
+nettest-core = { path = "crates/nettest-core" }
+
+bytes = "1.12"
+jni = "0.21.1"
+log = { version = "0.4", features = ["std"] }
+quinn = { version = "0.11.12", default-features = false, features = ["log", "runtime-tokio", "rustls-ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std"] }
+socket2 = "0.6"
+thiserror = "2"
+tokio = { version = "1.54", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+zstd = { version = "0.13", default-features = false }
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+cast_possible_truncation = "warn"
+dbg_macro = "warn"
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+# Unwinding must stay enabled: the JNI layer converts panics into Java exceptions.
+panic = "unwind"
+strip = "symbols"

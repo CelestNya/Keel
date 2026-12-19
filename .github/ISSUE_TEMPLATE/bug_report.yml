@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: NetTest, Minecraft and mod loader versions, OS and architecture
+      placeholder: NetTest 0.1.0, Minecraft 1.21.1, Fabric 0.17.3, Windows 11 x86_64
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Include what you expected instead and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant parts of latest.log (client and server if possible).
+      render: text

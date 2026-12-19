@@ -1,0 +1,197 @@
+//! Per-connection state and the I/O loop that drives it.
+
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use bytes::Bytes;
+use quinn::{RecvStream, SendStream, VarInt};
+use tokio::sync::{Notify, mpsc};
+
+use super::{CloseReason, ConnectionEvents, QuicError};
+
+/// Upper bound of buffers handed to quinn in one vectored write.
+const MAX_WRITE_BATCH: usize = 64;
+
+/// A handle to a QUIC connection, shared between the transport and its owner.
+#[derive(Debug)]
+pub struct QuicConnection {
+    remote: SocketAddr,
+    commands: mpsc::UnboundedSender<Command>,
+    connection: OnceLock<quinn::Connection>,
+    close_requested: Notify,
+    closed: AtomicBool,
+}
+
+#[derive(Debug)]
+pub(super) enum Command {
+    Send(Bytes),
+    Close { code: u32, reason: String },
+}
+
+/// A snapshot of transport statistics.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConnectionStats {
+    /// Smoothed round-trip time.
+    pub rtt: Duration,
+    /// Current congestion window in bytes.
+    pub congestion_window: u64,
+    /// Packets sent so far.
+    pub sent_packets: u64,
+    /// Packets declared lost so far.
+    pub lost_packets: u64,
+    /// UDP payload bytes sent, including QUIC overhead and retransmissions.
+    pub udp_tx_bytes: u64,
+    /// UDP payload bytes received.
+    pub udp_rx_bytes: u64,
+}
+
+impl QuicConnection {
+    pub(super) fn new(remote: SocketAddr) -> (Arc<Self>, mpsc::UnboundedReceiver<Command>) {
+        let (commands, receiver) = mpsc::unbounded_channel();
+        let connection = Arc::new(Self {
+            remote,
+            commands,
+            connection: OnceLock::new(),
+            close_requested: Notify::new(),
+            closed: AtomicBool::new(false),
+        });
+        (connection, receiver)
+    }
+
+    /// Address of the peer.
+    #[must_use]
+    pub fn remote_address(&self) -> SocketAddr {
+        self.remote
+    }
+
+    /// Queues `data` for transmission. Data sent before the handshake completes is
+    /// buffered and flushed once the stream is open.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QuicError::Closed`] once the connection has terminated.
+    pub fn send(&self, data: Bytes) -> Result<(), QuicError> {
+        if self.is_closed() {
+            return Err(QuicError::Closed);
+        }
+        self.commands
+            .send(Command::Send(data))
+            .map_err(|_| QuicError::Closed)
+    }
+
+    /// Closes the connection after flushing queued data. Idempotent.
+    pub fn close(&self, code: u32, reason: &str) {
+        let _ = self.commands.send(Command::Close {
+            code,
+            reason: reason.to_owned(),
+        });
+        // Wakes a client that is still connecting; the permit is harmless otherwise.
+        self.close_requested.notify_one();
+    }
+
+    /// Returns `true` once the connection has terminated.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    /// Current transport statistics, or `None` before the handshake completed.
+    #[must_use]
+    pub fn stats(&self) -> Option<ConnectionStats> {
+        let connection = self.connection.get()?;
+        let stats = connection.stats();
+        Some(ConnectionStats {
+            rtt: connection.rtt(),
+            congestion_window: stats.path.cwnd,
+            sent_packets: stats.path.sent_packets,
+            lost_packets: stats.path.lost_packets,
+            udp_tx_bytes: stats.udp_tx.bytes,
+            udp_rx_bytes: stats.udp_rx.bytes,
+        })
+    }
+
+    pub(super) fn attach(&self, connection: quinn::Connection) {
+        let _ = self.connection.set(connection);
+    }
+
+    pub(super) async fn close_requested(&self) {
+        self.close_requested.notified().await;
+    }
+
+    /// Runs the connection until either direction terminates, then closes it and
+    /// reports the reason to `events`.
+    pub(super) async fn drive(
+        &self,
+        connection: quinn::Connection,
+        send: SendStream,
+        recv: RecvStream,
+        commands: mpsc::UnboundedReceiver<Command>,
+        events: &dyn ConnectionEvents,
+    ) {
+        let reason = tokio::select! {
+            reason = read_loop(recv, events) => reason,
+            reason = write_loop(&connection, send, commands) => reason,
+        };
+        if reason != CloseReason::Local {
+            connection.close(VarInt::from_u32(0), b"");
+        }
+        self.finish(events, &reason);
+    }
+
+    /// Marks the connection closed and notifies `events`.
+    pub(super) fn finish(&self, events: &dyn ConnectionEvents, reason: &CloseReason) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            log::debug!("QUIC connection to {} ended: {reason}", self.remote);
+            events.on_closed(reason);
+        }
+    }
+}
+
+async fn read_loop(mut recv: RecvStream, events: &dyn ConnectionEvents) -> CloseReason {
+    loop {
+        match recv.read_chunk(usize::MAX, true).await {
+            Ok(Some(chunk)) => events.on_data(&chunk.bytes),
+            Ok(None) => return CloseReason::PeerFinished,
+            Err(error) => return error.into(),
+        }
+    }
+}
+
+async fn write_loop(
+    connection: &quinn::Connection,
+    mut send: SendStream,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+) -> CloseReason {
+    let mut batch = Vec::with_capacity(MAX_WRITE_BATCH);
+    while let Some(first) = commands.recv().await {
+        // Coalesce everything already queued into one vectored write.
+        let mut close = None;
+        let mut next = Some(first);
+        while let Some(command) = next.take() {
+            match command {
+                Command::Send(data) => batch.push(data),
+                Command::Close { code, reason } => {
+                    close = Some((code, reason));
+                    break;
+                }
+            }
+            if batch.len() < MAX_WRITE_BATCH {
+                next = commands.try_recv().ok();
+            }
+        }
+        if !batch.is_empty() {
+            if let Err(error) = send.write_all_chunks(&mut batch).await {
+                return error.into();
+            }
+            batch.clear();
+        }
+        if let Some((code, reason)) = close {
+            let _ = send.finish();
+            connection.close(VarInt::from_u32(code), reason.as_bytes());
+            return CloseReason::Local;
+        }
+    }
+    CloseReason::Local
+}
