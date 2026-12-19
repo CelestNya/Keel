@@ -1,0 +1,48 @@
+package dev.nettest.core.nativeio;
+
+import java.net.InetAddress;
+
+/** A native QUIC server endpoint. Closing it releases the UDP port and drops all connections. */
+public final class QuicServer implements AutoCloseable {
+    private long handle;
+    private final int port;
+
+    private QuicServer(long handle) throws NativeException {
+        this.handle = handle;
+        this.port = NativeBridge.quicServerPort(handle);
+    }
+
+    /**
+     * Binds a UDP endpoint.
+     *
+     * @param address    local address, or {@code null} for all interfaces (dual-stack when possible)
+     * @param port       UDP port, {@code 0} for an ephemeral one
+     * @param congestion congestion controller name: {@code cubic}, {@code bbr} or {@code newreno}
+     * @param acceptor   decides what to do with incoming connections
+     */
+    public static QuicServer bind(InetAddress address, int port, String congestion, QuicAcceptor acceptor)
+            throws NativeException {
+        String host = address == null ? "" : address.getHostAddress();
+        return new QuicServer(NativeBridge.quicBind(host, port, congestionCode(congestion), acceptor));
+    }
+
+    /** The bound UDP port. */
+    public int port() {
+        return port;
+    }
+
+    @Override
+    public synchronized void close() {
+        long h = handle;
+        handle = 0;
+        NativeBridge.quicServerClose(h);
+    }
+
+    static int congestionCode(String name) {
+        switch (name == null ? "" : name.toLowerCase(java.util.Locale.ROOT)) {
+            case "bbr": return 1;
+            case "newreno": return 2;
+            default: return 0;
+        }
+    }
+}

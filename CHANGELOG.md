@@ -14,3 +14,5 @@ All notable changes to this project are documented in this file. The format foll
   conversion and log forwarding.
 - Java core module: configuration, logging facade, native library loader.
 - Stonecutter build with a Fabric 1.21.1 target.
+- Servers (including "Open to LAN") bind a QUIC endpoint on the same UDP port as their
+  TCP listener. Connections are refused for now, until they are bridged into Minecraft.

@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "dev.nettest.mc.mixin",
   "compatibilityLevel": "JAVA_${java}",
-  "mixins": [],
+  "mixins": ["ServerConnectionListenerMixin"],
   "client": [],
   "server": [],
   "injectors": {
