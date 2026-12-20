@@ -24,6 +24,7 @@ native/target/
 .fleet/
 out/
 bin/
+!native/crates/*/src/bin/
 
 # OS
 .DS_Store
