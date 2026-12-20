@@ -1,7 +1,7 @@
 package dev.nettest.core.nativeio;
 
 /** Accepts connections on a QUIC server endpoint. Invoked on native I/O threads. */
-public interface QuicAcceptor {
+interface QuicAcceptor {
     /**
      * Called for every new connection.
      *

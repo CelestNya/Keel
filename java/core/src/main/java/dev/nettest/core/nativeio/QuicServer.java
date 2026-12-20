@@ -4,6 +4,15 @@ import java.net.InetAddress;
 
 /** A native QUIC server endpoint. Closing it releases the UDP port and drops all connections. */
 public final class QuicServer implements AutoCloseable {
+    @FunctionalInterface
+    public interface Acceptor {
+        /**
+         * Return a listener to take ownership of the connection, or null to refuse it.
+         * Only accepted connections may be used and closed by the caller.
+         */
+        QuicConnectionListener accept(QuicConnection connection, String host, int port);
+    }
+
     private long handle;
     private final int port;
 
@@ -20,10 +29,11 @@ public final class QuicServer implements AutoCloseable {
      * @param congestion congestion controller name: {@code cubic}, {@code bbr} or {@code newreno}
      * @param acceptor   decides what to do with incoming connections
      */
-    public static QuicServer bind(InetAddress address, int port, String congestion, QuicAcceptor acceptor)
+    public static QuicServer bind(InetAddress address, int port, String congestion, Acceptor acceptor)
             throws NativeException {
         String host = address == null ? "" : address.getHostAddress();
-        return new QuicServer(NativeBridge.quicBind(host, port, congestionCode(congestion), acceptor));
+        return new QuicServer(NativeBridge.quicBind(host, port, congestionCode(congestion),
+                (handle, peer, peerPort) -> acceptor.accept(new QuicConnection(handle), peer, peerPort)));
     }
 
     /** The bound UDP port. */

@@ -10,8 +10,7 @@ versions and mod loaders.
 │                entrypoints + mixins that only delegate               │
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/netty     Netty integration (Java 8, Netty API from Minecraft)  │
-│                QUIC channels · SessionCodec · PrefaceDetector ·      │
-│                FallbackConnector                                      │
+│                QuicChannel · FallbackConnector                       │
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/core      config · logging facade · native loader · JNI wrappers│
 ├──────────────────────── JNI (RegisterNatives) ───────────────────────┤
@@ -20,44 +19,37 @@ versions and mod loaders.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-## Data path
-
-On a NetTest connection, Minecraft's pipeline stays as it is. NetTest inserts one
-codec handler next to the socket and turns off vanilla compression:
+## Fabric 1.21.1 data path
 
 ```
-Minecraft packets ─► encoder ─► prepender ─► [cipher] ─► nettest:codec ─► transport
-                                                         (zstd frames)    TCP or QUIC
+Minecraft packet handlers ↔ vanilla framing, compression and encryption
+                          ↔ QuicChannel ↔ NativeSession (identity frames)
+                          ↔ one bidirectional QUIC stream
 ```
 
-- The **codec** (`NativeSession`, backed by `session::Session` in Rust) batches
-  everything written between two flushes, compresses each batch with a long-lived zstd
-  context and writes it as one frame.
-- The **transport** is either Minecraft's own TCP channel or a `QuicSocketChannel`. The
-  latter is a regular Netty `Channel` backed by one bidirectional QUIC stream, so
-  Minecraft's channel initializer, and any mixins other mods apply to it, run
-  unchanged.
+The channel copies borrowed JNI buffers before returning from native callbacks.
+Its Netty event loop serializes session operations and pipeline events, including
+manual reads while auto-read is disabled. The transport limits queued writes to
+16 MiB per peer, charging at least 256 bytes per write. The Java side also limits
+queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
 
-Vanilla login encryption stays enabled and sits outside the codec. That way encrypted
-bytes are never handed to the compressor, and online-mode authentication keeps its
-protection against a man-in-the-middle (see [protocol.md](protocol.md#security)).
+Both ends use identity frames. The zstd codec remains available to native sessions
+for testing. Integrating it requires replacing vanilla compression and placing the
+codec before encryption on outbound data. TCP uses the original Minecraft pipeline.
 
 ## Connection setup
 
-**Server.** NetTest hooks the TCP listener that both dedicated servers and
-"Open to LAN" use. It binds a QUIC endpoint on the same port number and wraps the
-child initializer with a `PrefaceDetector`. The detector peeks at the first byte of
-each TCP connection: `0x00` is the start of the NetTest magic and switches the
-connection to the codec. Any other byte is a vanilla client and is passed through
-unchanged.
+**Server.** After TCP bind, the mod uses the actual bound address and port to open
+a QUIC endpoint. Each accepted stream uses the TCP bootstrap's child event loop
+group and channel initializer. A valid NetTest hello is required before creating
+a game connection. Stopping the listener closes its QUIC endpoints too.
 
-**Client.** The `FallbackConnector` always tries QUIC first. If the QUIC handshake
-fails, or does not finish within `connect.quicTimeoutMillis` (default 1500 ms), it
-connects over TCP instead. Minecraft's channel initializer is attached only to the
-channel that is finally used, so the game sees a single connection either way.
-
-Servers without NetTest (or behind a UDP-blocking network) never answer the QUIC
-handshake, so connecting to them is delayed by the timeout before TCP is used.
+**Client.** The client sends its NetTest hello immediately. The combined QUIC and
+NetTest handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
+Only after validating the reply does the channel run Minecraft's initializer and
+fire the active event. Earlier failure starts the original TCP bootstrap. Canceling
+the attempt closes the selected channel. After game initialization begins, the
+connection never switches transports.
 
 ## Why Rust + JNI
 

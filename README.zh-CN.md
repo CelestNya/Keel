@@ -2,25 +2,27 @@
 
 # NetTest
 
-**为 Minecraft 多人游戏提供 QUIC 传输与流式压缩。**
+**为 Minecraft 多人游戏提供 QUIC 传输。**
 
 [English](README.md) · 简体中文
 
 </div>
 
 > [!WARNING]
-> 项目处于早期开发阶段（`0.1.0-alpha`）。原生传输层和协议已经在测试中跑通，
-> 但还没有接入 Minecraft。"NetTest" 是暂定名。
+> 项目处于早期开发阶段。Fabric 1.21.1 已支持通过 QUIC 登录和游玩。
+> 当前沿用原版压缩和加密，原生 zstd 编解码器仅在测试中使用。NetTest 是暂定名。
 
-## 它做什么
+## 试用 QUIC
 
-NetTest 需要客户端**和**服务端同时安装。它替换的是 Minecraft 的网络传输层，游戏协议本身不变：
+客户端和服务端都安装 Mod，放行与 Minecraft TCP 端口同号的 UDP 端口，然后正常进服。
+客户端日志会显示 `QUIC connected to`，服务端会显示 `QUIC accepted from`。
+服务器列表刷新也会建立 QUIC 连接，验证进服时请核对服务端接收连接的地址、端口与玩家登录日志是否一致。
 
-- **同端口 QUIC**：服务端在原 TCP 端口号上额外监听 UDP。装了 NetTest 的客户端默认先尝试 QUIC，
-  连接失败或超时再改用 TCP。没装 mod、或者所在网络封了 UDP 的玩家，照常走 TCP 进服。
-- **流式压缩**：用整条连接共享的 zstd 上下文替代原版逐包的 zlib，后面的数据可以引用前面
-  发过的内容。走 TCP 时同样生效。
-- **对其他 mod 透明**：Minecraft 自己的 Channel 初始化器和处理器照常运行，mod 的数据包原样传输。
+- 客户端默认等待 1500 毫秒。QUIC 或 NetTest 握手失败、超时时自动改用原版 TCP。游戏中掉线不会自动重连。
+- 未安装 Mod 的玩家仍可通过原版 TCP 进服。
+- 在 `config/nettest.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
+  如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
+- 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
 
 ## 构建
 

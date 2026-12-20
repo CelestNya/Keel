@@ -9,8 +9,10 @@ encoding (unsigned LEB128, at most 5 bytes).
 
 ## Handshake
 
-The client sends its hello first. It **does not wait** for the server's reply before
-sending frames.
+The client sends its hello first. The protocol permits optimistic data. The Fabric
+1.21.1 client waits for an accepted reply before handing the channel to Minecraft
+so that a failed negotiation can still fall back to TCP. Both endpoints currently
+require identity frames and retain vanilla compression and encryption.
 
 ```
 ClientHello := magic "\0NTP" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
@@ -60,8 +62,8 @@ QUIC provides TLS 1.3, but Minecraft servers have no certificate identity. Clien
 accept any certificate and verify only the handshake signatures.
 
 Online-mode sessions therefore still rely on **Minecraft's own login encryption** for
-protection against an active man-in-the-middle. NetTest leaves it enabled and places
-it outside the codec. A future revision will bind the QUIC TLS exporter to the login
+protection against an active man-in-the-middle. NetTest leaves it enabled inside the
+identity frames. A future revision will bind the QUIC TLS exporter to the login
 shared secret. Vanilla encryption can then be dropped on QUIC without weakening
 authentication.
 

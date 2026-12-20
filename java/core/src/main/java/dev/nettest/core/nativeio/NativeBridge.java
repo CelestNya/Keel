@@ -27,6 +27,8 @@ final class NativeBridge {
 
     static native int sessionRead(long session, ByteBuffer src, int offset, int length) throws NativeException;
 
+    static native boolean sessionPeerAccepted(long session) throws NativeException;
+
     static native int sessionPendingWire(long session) throws NativeException;
 
     static native int sessionPendingApp(long session) throws NativeException;

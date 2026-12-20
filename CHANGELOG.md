@@ -15,4 +15,6 @@ All notable changes to this project are documented in this file. The format foll
 - Java core module: configuration, logging facade, native library loader.
 - Stonecutter build with a Fabric 1.21.1 target.
 - Servers (including "Open to LAN") bind a QUIC endpoint on the same UDP port as their
-  TCP listener. Connections are refused for now, until they are bridged into Minecraft.
+  TCP listener. Fabric 1.21.1 clients and servers use Minecraft's existing Netty initializers over QUIC.
+- Automatic fallback to vanilla TCP on QUIC or NetTest handshake failure, bounded
+  transport queues and regression tests for the Netty bridge.

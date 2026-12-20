@@ -7,26 +7,31 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use quinn::{RecvStream, SendStream, VarInt};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 
 use super::{CloseReason, ConnectionEvents, QuicError};
 
 /// Upper bound of buffers handed to quinn in one vectored write.
 const MAX_WRITE_BATCH: usize = 64;
 
+// Account for queued messages (including small writes) until quinn accepts them.
+const SEND_BUDGET: usize = 16 << 20;
+
 /// A handle to a QUIC connection, shared between the transport and its owner.
 #[derive(Debug)]
 pub struct QuicConnection {
     remote: SocketAddr,
+    budget: Arc<Semaphore>,
     commands: mpsc::UnboundedSender<Command>,
     connection: OnceLock<quinn::Connection>,
     close_requested: Notify,
+    closing: AtomicBool,
     closed: AtomicBool,
 }
 
 #[derive(Debug)]
 pub(super) enum Command {
-    Send(Bytes),
+    Send(Bytes, OwnedSemaphorePermit),
     Close { code: u32, reason: String },
 }
 
@@ -52,9 +57,11 @@ impl QuicConnection {
         let (commands, receiver) = mpsc::unbounded_channel();
         let connection = Arc::new(Self {
             remote,
+            budget: Arc::new(Semaphore::new(SEND_BUDGET)),
             commands,
             connection: OnceLock::new(),
             close_requested: Notify::new(),
+            closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
         });
         (connection, receiver)
@@ -71,18 +78,28 @@ impl QuicConnection {
     ///
     /// # Errors
     ///
-    /// Returns [`QuicError::Closed`] once the connection has terminated.
+    /// Returns [`QuicError::Closed`] once the connection has terminated, or
+    /// [`QuicError::QueueFull`] when a slow peer exhausts the send budget.
     pub fn send(&self, data: Bytes) -> Result<(), QuicError> {
-        if self.is_closed() {
+        if self.is_closed() || self.closing.load(Ordering::Acquire) {
             return Err(QuicError::Closed);
         }
+        let cost = u32::try_from(data.len().max(256)).map_err(|_| QuicError::QueueFull)?;
+        let permit = self
+            .budget
+            .clone()
+            .try_acquire_many_owned(cost)
+            .map_err(|_| QuicError::QueueFull)?;
         self.commands
-            .send(Command::Send(data))
+            .send(Command::Send(data, permit))
             .map_err(|_| QuicError::Closed)
     }
 
     /// Closes the connection after flushing queued data. Idempotent.
     pub fn close(&self, code: u32, reason: &str) {
+        if self.closing.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let _ = self.commands.send(Command::Close {
             code,
             reason: reason.to_owned(),
@@ -137,7 +154,12 @@ impl QuicConnection {
         if reason != CloseReason::Local {
             connection.close(VarInt::from_u32(0), b"");
         }
-        self.finish(events, &reason);
+        // A peer can acknowledge our FIN and close while the write loop is draining.
+        if self.closing.load(Ordering::Acquire) {
+            self.finish(events, &CloseReason::Local);
+        } else {
+            self.finish(events, &reason);
+        }
     }
 
     /// Marks the connection closed and notifies `events`.
@@ -165,13 +187,17 @@ async fn write_loop(
     mut commands: mpsc::UnboundedReceiver<Command>,
 ) -> CloseReason {
     let mut batch = Vec::with_capacity(MAX_WRITE_BATCH);
+    let mut permits = Vec::with_capacity(MAX_WRITE_BATCH);
     while let Some(first) = commands.recv().await {
         // Coalesce everything already queued into one vectored write.
         let mut close = None;
         let mut next = Some(first);
         while let Some(command) = next.take() {
             match command {
-                Command::Send(data) => batch.push(data),
+                Command::Send(data, permit) => {
+                    batch.push(data);
+                    permits.push(permit);
+                }
                 Command::Close { code, reason } => {
                     close = Some((code, reason));
                     break;
@@ -186,9 +212,13 @@ async fn write_loop(
                 return error.into();
             }
             batch.clear();
+            permits.clear();
         }
         if let Some((code, reason)) = close {
-            let _ = send.finish();
+            // An immediate CONNECTION_CLOSE can discard a final status or disconnect packet.
+            if send.finish().is_ok() {
+                let _ = tokio::time::timeout(Duration::from_secs(1), send.stopped()).await;
+            }
             connection.close(VarInt::from_u32(code), reason.as_bytes());
             return CloseReason::Local;
         }

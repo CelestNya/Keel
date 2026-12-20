@@ -239,3 +239,18 @@ async fn close_while_connecting_is_immediate() {
         Event::Closed(CloseReason::Local)
     ));
 }
+
+#[test]
+fn queued_writes_have_a_byte_limit() {
+    let (handle, mut queue) = QuicConnection::new(localhost());
+    let chunk = Bytes::from(vec![0; 1 << 20]);
+    for _ in 0..16 {
+        handle.send(chunk.clone()).unwrap();
+    }
+    assert!(matches!(
+        handle.send(chunk.clone()),
+        Err(QuicError::QueueFull)
+    ));
+    drop(queue.try_recv().unwrap());
+    handle.send(chunk).unwrap();
+}

@@ -64,8 +64,11 @@ fn tolerates_arbitrary_fragmentation() {
     pump(&mut client, &mut server, 1).unwrap();
     assert_eq!(server.app().take(), all);
 
+    assert!(server.peer_accepted());
+    assert!(!client.peer_accepted());
     server.write(&all).unwrap();
     pump(&mut server, &mut client, 3).unwrap();
+    assert!(client.peer_accepted());
     assert_eq!(client.app().take(), all);
 }
 

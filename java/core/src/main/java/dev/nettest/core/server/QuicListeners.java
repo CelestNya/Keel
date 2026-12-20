@@ -4,7 +4,6 @@ import dev.nettest.core.config.NetTestConfig;
 import dev.nettest.core.log.NetTestLog;
 import dev.nettest.core.nativeio.NativeException;
 import dev.nettest.core.nativeio.NativeLibrary;
-import dev.nettest.core.nativeio.QuicAcceptor;
 import dev.nettest.core.nativeio.QuicServer;
 
 import java.net.InetAddress;
@@ -16,15 +15,6 @@ import java.net.InetAddress;
  * unavailable, the port is taken, or the native library did not load.
  */
 public final class QuicListeners {
-    /**
-     * Refuses every connection. Used until QUIC connections are bridged into Minecraft's
-     * pipeline; returning {@code null} makes native code close the connection with code 1.
-     */
-    static final QuicAcceptor REFUSE_ALL = (connection, host, port) -> {
-        NetTestLog.debug("Refusing QUIC connection from " + host + ":" + port + " (not bridged yet)");
-        return null;
-    };
-
     private QuicListeners() {
     }
 
@@ -35,13 +25,14 @@ public final class QuicListeners {
      * @param tcpPort the TCP listener's port
      * @return the endpoint, or {@code null} if QUIC is disabled or could not be bound
      */
-    public static QuicServer open(NetTestConfig config, InetAddress address, int tcpPort) {
+    public static QuicServer open(NetTestConfig config, InetAddress address, int tcpPort,
+                                  QuicServer.Acceptor acceptor) {
         if (!config.quicEnabled() || !NativeLibrary.isAvailable()) {
             return null;
         }
         int port = config.quicPort() != 0 ? config.quicPort() : tcpPort;
         try {
-            QuicServer server = QuicServer.bind(address, port, config.congestion(), REFUSE_ALL);
+            QuicServer server = QuicServer.bind(address, port, config.congestion(), acceptor);
             NetTestLog.info("QUIC listening on udp/" + server.port());
             return server;
         } catch (NativeException e) {

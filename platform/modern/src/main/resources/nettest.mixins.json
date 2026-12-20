@@ -4,7 +4,7 @@
   "package": "dev.nettest.mc.mixin",
   "compatibilityLevel": "JAVA_${java}",
   "mixins": ["ServerConnectionListenerMixin"],
-  "client": [],
+  "client": ["ConnectionMixin"],
   "server": [],
   "injectors": {
     "defaultRequire": 1

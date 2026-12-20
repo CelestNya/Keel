@@ -133,6 +133,9 @@ pub enum QuicError {
     /// The connection attempt was rejected before any packet was sent.
     #[error(transparent)]
     Connect(#[from] quinn::ConnectError),
+    /// Queued writes have reached the per-connection memory budget.
+    #[error("QUIC send queue is full")]
+    QueueFull,
     /// The connection has already been closed.
     #[error("connection is closed")]
     Closed,

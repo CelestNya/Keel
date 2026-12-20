@@ -88,6 +88,17 @@ pub(super) extern "system" fn read(
     })
 }
 
+pub(super) extern "system" fn peer_accepted(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jboolean {
+    guard(&mut env, |_| {
+        // SAFETY: Java confines sessions to their channel's event loop.
+        Ok(jboolean::from(unsafe { session(handle)? }.peer_accepted()))
+    })
+}
+
 pub(super) extern "system" fn pending_wire(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

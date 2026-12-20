@@ -83,6 +83,10 @@ impl Decoder {
         result
     }
 
+    pub(super) fn ready(&self) -> bool {
+        matches!(self.state, State::Established(_))
+    }
+
     /// Byte counters of this half.
     #[must_use]
     pub fn stats(&self) -> SessionStats {

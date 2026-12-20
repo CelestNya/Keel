@@ -70,6 +70,12 @@ impl Session {
         matches!(self.state, State::Established { .. })
     }
 
+    /// True only after validating the peer hello, even for an optimistic client.
+    #[must_use]
+    pub fn peer_accepted(&self) -> bool {
+        matches!(&self.state, State::Established { decoder, .. } if decoder.ready())
+    }
+
     /// Encodes `payload` into frames queued in [`wire`](Self::wire).
     ///
     /// # Errors

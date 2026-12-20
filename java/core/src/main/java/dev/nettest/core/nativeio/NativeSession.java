@@ -46,6 +46,11 @@ public final class NativeSession implements AutoCloseable {
         return NativeBridge.sessionRead(handle(), src, offset, length);
     }
 
+    /** True once the peer hello has been received and validated. */
+    public boolean peerAccepted() throws NativeException {
+        return NativeBridge.sessionPeerAccepted(handle());
+    }
+
     public int pendingWire() throws NativeException {
         return NativeBridge.sessionPendingWire(handle());
     }
