@@ -20,7 +20,7 @@
 
 - 客户端优先尝试 QUIC。默认 250 毫秒后若握手仍未完成，TCP 并行建连，先就绪的一方负责登录。
   QUIC 提前失败时会立即尝试 TCP。`connect.tcpDelayMillis` 设为 0 可同时开始，设为 QUIC 超时时间可恢复串行等待。
-- 请将两端都升级到协议第 4 版。同一 IP 协议族内切换网络时，客户端会优先尝试迁移现有连接。
+- 同一 IP 协议族内切换网络时，客户端会优先尝试迁移现有连接。
   QUIC 空闲超时（默认 8 秒）或收到无状态重置后，Keel 最多再用 15 秒尝试恢复原会话。
   游戏界面会提示正在恢复连接，成功后提示保留 2 秒。
   F3 和 `/keel stats` 中的 `recovering` 表示恢复中，`resumed N` 表示已恢复 N 次。
@@ -36,14 +36,15 @@
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
 - `chunkCache.enabled=true` 默认开启[区块去重](docs/architecture.md#chunk-deduplication)，需要两端都支持。
   每条连接在两端各缓存最多 8 MiB 的区块数据，任一端设为 `false` 即可关闭。
-  F3 和 `/keel stats` 显示分块命中率、zstd 压缩前的净节省量和当前缓存数据量。
-  断线恢复保留缓存，重新登录会清空。
+  F3 和 `/keel stats` 显示分段命中率、跨登录缓存引用次数、zstd 压缩前的净节省量和会话缓存数据量。
+- 客户端默认开启 `chunkCache.persistent=true`，将地形和光照分段保存到 `.keel/terrain/`。
+  按服务器和玩家隔离，最多保留 8 份快照，每份最多 2 MiB 数据。再次登录时向该服发送最多 16 KiB 的内容摘要。
+  设为 `false` 可关闭磁盘读写和摘要发送。退出游戏后删除该目录即可清空缓存。
+- 服务端默认开启 `chunks.prioritize=true`，优先发送附近和视线前方的区块。QUIC 恢复期间或发送队列拥堵时暂停新批次。
 - 拥塞控制默认使用 `quic.congestion=cubic`。丢包较多时可以在发送端试用 `bbr`（区块下发时改服务端），
   用[弱网模拟器](docs/measurement.md#comparing-congestion-controllers)对比耗时和 UDP 流量。
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。
   窗口超过对端的 `compression.maxPeerWindowLog`（默认 24，即 16 MiB）时会回退到 TCP。
-
-从旧版升级时，请移除旧 Mod，并把自定义配置复制到 `config/keel.properties`。已有的 `.nttrace` 录制仍可使用。
 
 ## 构建
 

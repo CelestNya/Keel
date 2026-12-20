@@ -27,7 +27,7 @@ server's accepted address and port to the player's login log.
   races a pending QUIC handshake. A QUIC failure starts TCP immediately.
   Only the first ready transport starts Minecraft. Set the delay to 0 to
   start both together or to the QUIC timeout to wait for QUIC first.
-- Update both ends for protocol revision 4. A live connection can migrate
+- A live connection can migrate
   within one IP family. After a QUIC idle timeout (8 s by default) or stateless
   reset, Keel allows up to 15 s to restore the stream on a new connection.
   The HUD shows recovery in progress and briefly confirms success.
@@ -48,16 +48,21 @@ server's accepted address and port to the player's login log.
 - `chunkCache.enabled=true` enables [chunk deduplication](docs/architecture.md#chunk-deduplication)
   when both ends support it. The cache holds up to 8 MiB of payload per
   connection on each side. Set it to `false` on either end to opt out.
-  F3 and `/keel stats` show block hits, savings before zstd and retained bytes.
+  F3 and `/keel stats` show range hits, snapshot references, savings before
+  zstd and session cache bytes.
+- `chunkCache.persistent=true` stores terrain and light ranges under
+  `.keel/terrain/` on the client. Up to eight snapshots hold 2 MiB of data
+  each. Rejoining advertises up to 16 KiB of content digests to that server.
+  Set it to `false` to disable storage and sharing. Delete the directory
+  while the game is closed to clear existing snapshots.
+- `chunks.prioritize=true` favors nearby and forward chunks on QUIC and
+  pauses new batches during recovery or backpressure. Set it on the server.
 - `quic.congestion=cubic` is the default. On a lossy link, try `bbr` on the
   sending end (the server for chunks). Compare transfer times and UDP bytes
   with [the simulator](docs/measurement.md#comparing-congestion-controllers).
 - Each end controls its outgoing zstd level with `compression.level` (default 3)
   and window with `compression.windowLog` (22, or 4 MiB). Keep this at or below
   the other end's `compression.maxPeerWindowLog` (24, or 16 MiB) to avoid fallback.
-
-When upgrading from the prototype, remove the old mod jar and copy any custom
-settings into `config/keel.properties`. Existing `.nttrace` files still work.
 
 ## Supported platforms
 

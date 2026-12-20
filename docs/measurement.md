@@ -35,9 +35,16 @@ declarations, so its loss rate can exceed the rate a simulator was set to.
 ## Measuring chunk deduplication
 
 After the first eligible chunk, F3 and `/keel stats` report the fraction of
-4 KiB blocks sent by reference, the net byte reduction before length framing
-and zstd, and the current cached payload. The byte reduction includes record
-overhead and can be negative when visiting new terrain.
+semantic ranges sent by reference, the number resolved from the login
+snapshot (`disk`), net savings before framing and zstd, and session FIFO
+payload. Savings include record overhead and can be negative. The disk
+counter counts references, including repeated uses of one snapshot entry.
+
+For a cold/warm comparison, use a fresh test game directory, join a server,
+visit the test area, disconnect normally and rejoin with the same profile.
+Compare downlink and uplink separately. A manifest adds up to 16 KiB of
+digest data on the uplink. A high hit rate on identical light layers can
+produce little additional bandwidth saving after compression.
 
 Compare the same route in two fresh sessions, first with
 `chunkCache.enabled=false` and then with the default. Include a return trip

@@ -8,36 +8,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
-- Negotiate per-session chunk deduplication on QUIC. Set `chunkCache.enabled=false`
-  on either endpoint to opt out. F3 and `/keel stats` report cache usage.
-
-### Changed
-
-- Protocol revision 4 restores an interrupted QUIC stream on a new connection
-  without repeating Minecraft login. Recovery is bounded by a 15 s grace
-  period and a 2 MiB replay window per sender. Upgrade both ends together.
-- Added recovery status and a resumption count to F3 and `/keel stats`.
-- Show a localized recovery notice in the HUD. Configure the local grace
-  period with `quic.resumeGraceSeconds` (0–15, default 15).
-- Release confirmed replay data using optional QUIC progress datagrams.
-
-- Race TCP after a configurable QUIC head start (250 ms by default).
-- Shorten the QUIC keepalive interval to 500 ms and rebind the client
-  endpoint on source IP changes or when a missing route returns.
-- Attach native workers to the JVM before processing connection callbacks,
-  including cleanup of cancelled attempts.
-
-- Renamed the prototype to Keel. Use `config/keel.properties` and `/keel`.
-  Existing trace files remain readable.
-- Added event-driven QUIC write backpressure, a 1 MiB send window and a
-  higher packet reordering threshold. Added an opt-in CUBIC/BBR comparison.
-- QUIC revision 3 bypasses zstd for batches up to 16 bytes and consolidates
-  adjacent flushes on the Netty event loop. Update both ends together.
-- QUIC revision 2 uses streaming zstd with configurable per-direction windows
-  and levels. Minecraft login encryption runs after compression. TCP is unchanged.
-
-### Added
-
+- Keel protocol 1 with streaming zstd, small-batch bypass, flush consolidation
+  and Minecraft login encryption outside compression.
+- Semantic terrain and light deduplication, per-login client snapshots and
+  view-aware scheduling for pending chunks.
+- QUIC/TCP connection racing, route migration, bounded replay and session
+  recovery, localized recovery status and transport backpressure.
 - Native core (`keel-core`): wire protocol, zstd stream codec, sans-IO session and a
   QUIC byte-stream transport built on quinn.
 - JNI bindings (`keel-jni`) with explicit native registration, panic-to-exception

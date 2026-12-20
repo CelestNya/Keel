@@ -83,6 +83,7 @@ class QuicChannelTest {
                 CompletableFuture<Channel> accepted = new CompletableFuture<>();
                 ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
                     @Override protected void initChannel(Channel channel) {
+                        channel.pipeline().addLast("splitter", new ChannelInboundHandlerAdapter());
                         ChunkCache.install(channel, true, "splitter");
                         accepted.complete(channel);
                     }

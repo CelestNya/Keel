@@ -26,7 +26,7 @@ class ChunkCompressionTest {
     }
 
     private static long revisitBytes(byte[][] packets, boolean cache) throws Exception {
-        ChunkEncoder encoder = new ChunkEncoder();
+        ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest());
         ChunkStats stats = new ChunkStats();
         // The optimistic encoder is usable immediately. Both directions use the same codec.
         try (NativeSession session = NativeSession.client(NativeSession.ALGORITHM_ZSTD, 3, 16, 24)) {
@@ -37,7 +37,7 @@ class ChunkCompressionTest {
                     ByteBuf packet = Unpooled.directBuffer().writeBytes(bytes);
                     try {
                         if (cache) {
-                            encoder.encode(packet, stats);
+                            encoder.encode(packet, ChunkTestData.layout(packet), stats);
                         }
                         session.write(packet.nioBuffer(), 0, packet.readableBytes());
                     } finally {

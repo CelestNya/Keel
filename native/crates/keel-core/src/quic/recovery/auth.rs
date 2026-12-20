@@ -28,13 +28,13 @@ fn export<const N: usize>(connection: &Connection, label: &[u8]) -> Option<[u8; 
 }
 
 pub(super) fn binding(connection: &Connection) -> Option<Binding> {
-    export(connection, b"EXPORTER-Keel-v4-replacement")
+    export(connection, b"EXPORTER-Keel-v1-replacement")
 }
 
 impl Ticket {
     pub(super) fn issue(connection: &Connection) -> Option<Self> {
-        let id = export(connection, b"EXPORTER-Keel-v4-session-id")?;
-        let secret = export::<32>(connection, b"EXPORTER-Keel-v4-session-key")?;
+        let id = export(connection, b"EXPORTER-Keel-v1-session-id")?;
+        let secret = export::<32>(connection, b"EXPORTER-Keel-v1-session-key")?;
         Some(Self {
             id,
             key: hmac::Key::new(hmac::HMAC_SHA256, &secret),

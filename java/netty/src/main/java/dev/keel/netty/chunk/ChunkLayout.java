@@ -1,0 +1,139 @@
+package dev.keel.netty.chunk;
+
+import dev.keel.netty.chunk.storage.TerrainStore;
+import io.netty.buffer.ByteBuf;
+
+import java.util.Arrays;
+
+/** Ordered ranges of an encoded chunk. Only terrain and light ranges may cross logins. */
+final class ChunkLayout {
+    static final int MAX_PARTS = 512;
+    static final int PERSIST = 0x8000;
+    private int[] descriptors = new int[32];
+    private int count;
+
+    int count() {
+        return count;
+    }
+
+    int descriptor(int index) {
+        return descriptors[index];
+    }
+
+    void append(int length, boolean terrain) {
+        while (length > 0) {
+            if (count == MAX_PARTS) {
+                throw new IllegalArgumentException("Too many chunk parts");
+            }
+            if (count == descriptors.length) {
+                descriptors = Arrays.copyOf(descriptors, count * 2);
+            }
+            int size = Math.min(ChunkDictionary.BLOCK_SIZE, length);
+            descriptors[count++] = size | (terrain && size >= TerrainStore.MIN_BYTES ? PERSIST : 0);
+            length -= size;
+        }
+    }
+
+    /** Parse a read-only view. Unrecognized modded layouts keep the original packet. */
+    static ChunkLayout parse(ByteBuf packet, int sky, int block) {
+        try {
+            return read(packet.slice(), sky, block);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException unsupported) {
+            return null;
+        }
+    }
+
+    private static ChunkLayout read(ByteBuf in, int sky, int block) {
+        ChunkLayout layout = new ChunkLayout();
+        varInt(in);
+        in.skipBytes(8); // Chunk coordinates.
+        require(in.readUnsignedByte() == 10);
+        // Vanilla heightmaps are an unnamed compound of named long arrays.
+        for (int tag = in.readUnsignedByte(); tag != 0; tag = in.readUnsignedByte()) {
+            require(tag == 12);
+            in.skipBytes(in.readUnsignedShort());
+            longs(in, in.readInt());
+        }
+        int size = varInt(in);
+        layout.append(in.readerIndex(), false);
+        ByteBuf sections = in.readSlice(size);
+        int tiny = 0;
+        while (sections.isReadable()) {
+            int start = sections.readerIndex();
+            sections.skipBytes(2);
+            palette(sections, 8);
+            palette(sections, 3);
+            int length = sections.readerIndex() - start;
+            if (length < 64) {
+                tiny += length;
+            } else {
+                layout.append(tiny, true);
+                tiny = 0;
+                layout.append(length, true);
+            }
+        }
+        layout.append(tiny, true);
+
+        // Locate the two lists from the end, leaving entity NBT and masks opaque.
+        require(sky >= 0 && sky <= 256 && block >= 0 && block <= 256);
+        int lists = (sky + block) * 2050 + (sky < 128 ? 1 : 2) + (block < 128 ? 1 : 2);
+        int metadata = in.readableBytes() - lists;
+        require(metadata >= 0);
+        in.skipBytes(metadata);
+        layout.append(metadata, false);
+        light(layout, in, sky);
+        light(layout, in, block);
+        require(!in.isReadable());
+        return layout;
+    }
+
+    private static void light(ChunkLayout layout, ByteBuf in, int count) {
+        int start = in.readerIndex();
+        require(varInt(in) == count);
+        layout.append(in.readerIndex() - start, false);
+        for (int i = 0; i < count; i++) {
+            require(varInt(in) == 2048);
+            in.skipBytes(2048);
+            layout.append(2050, true);
+        }
+    }
+
+    private static void palette(ByteBuf in, int indirectBits) {
+        int bits = in.readUnsignedByte();
+        require(bits <= 32);
+        if (bits == 0) {
+            varInt(in);
+        } else if (bits <= indirectBits) {
+            int count = varInt(in);
+            require(count <= (1 << bits));
+            for (int i = 0; i < count; i++) {
+                varInt(in);
+            }
+        }
+        longs(in, varInt(in));
+    }
+
+    private static void longs(ByteBuf in, int count) {
+        require(count >= 0 && count <= in.readableBytes() / Long.BYTES);
+        in.skipBytes(count * Long.BYTES);
+    }
+
+    private static int varInt(ByteBuf in) {
+        int value = 0;
+        for (int shift = 0; shift <= 28; shift += 7) {
+            int b = in.readUnsignedByte();
+            require(shift != 28 || b < 8);
+            value |= (b & 127) << shift;
+            if (b < 128) {
+                return value;
+            }
+        }
+        throw new IllegalArgumentException("Invalid VarInt");
+    }
+
+    private static void require(boolean valid) {
+        if (!valid) {
+            throw new IllegalArgumentException("Unsupported chunk layout");
+        }
+    }
+}

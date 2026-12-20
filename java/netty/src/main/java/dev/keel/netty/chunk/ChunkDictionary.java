@@ -1,16 +1,20 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.handler.codec.CorruptedFrameException;
 
-/**
- * One FIFO per logical connection. Only literals advance the cursor, so a hit
- * requires no acknowledgement. Slots carry sequence numbers to detect eviction.
- */
-final class ChunkDictionary {
-    static final int BLOCK_SIZE = 4096;
-    static final int SLOTS = 2048;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.zip.CRC32;
 
-    static final class Block {
+/** Deterministic FIFO. Small sections consume slots, large ones consume the byte budget first. */
+final class ChunkDictionary {
+    static final int BLOCK_SIZE = TerrainStore.MAX_BYTES;
+    static final int SLOTS = 8192;
+    static final int BYTE_LIMIT = 8 << 20;
+
+    private static final class Block {
         final int id;
         final int hash;
         final byte[] bytes;
@@ -23,25 +27,50 @@ final class ChunkDictionary {
     }
 
     private final Block[] slots = new Block[SLOTS];
+    private final Map<Integer, Block> index = new HashMap<>();
+    private final CRC32 hash = new CRC32();
     private int next = 1;
+    private int oldest = 1;
     private int retained;
-
-    int nextId() {
-        return next;
-    }
 
     int retainedBytes() {
         return retained;
     }
 
-    /** Ownership of the array passes to the dictionary. Return the displaced block, if any. */
-    Block insert(byte[] bytes, int hash) {
-        int index = next % SLOTS;
-        Block previous = slots[index];
-        slots[index] = new Block(next, hash, bytes);
-        retained += bytes.length - (previous == null ? 0 : previous.bytes.length);
-        next = next == Integer.MAX_VALUE ? 1 : next + 1;
-        return previous;
+    /** Sender only. A hash collision can cost a miss but never selects different bytes. */
+    int intern(byte[] bytes) {
+        hash.reset();
+        hash.update(bytes);
+        int key = (int) hash.getValue();
+        Block candidate = index.get(key);
+        if (candidate != null && Arrays.equals(bytes, candidate.bytes)) {
+            return candidate.id;
+        }
+        index.put(key, insert(bytes, key));
+        return 0;
+    }
+
+    void acceptLiteral(byte[] bytes) {
+        insert(bytes, 0);
+    }
+
+    private Block insert(byte[] bytes, int key) {
+        while (slots[next % SLOTS] != null || retained + bytes.length > BYTE_LIMIT) {
+            Block old = slots[oldest % SLOTS];
+            slots[oldest % SLOTS] = null;
+            oldest = advance(oldest);
+            retained -= old.bytes.length;
+            index.remove(old.hash, old);
+        }
+        Block block = new Block(next, key, bytes);
+        slots[next % SLOTS] = block;
+        next = advance(next);
+        retained += bytes.length;
+        return block;
+    }
+
+    private static int advance(int id) {
+        return id == Integer.MAX_VALUE ? 1 : id + 1;
     }
 
     byte[] resolve(int id) {

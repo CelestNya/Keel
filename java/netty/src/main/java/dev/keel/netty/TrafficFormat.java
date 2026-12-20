@@ -49,7 +49,7 @@ public final class TrafficFormat {
         long saved = stats.savedBytes();
         String delta = saved < 0 ? bytes(-saved) + " overhead" : bytes(saved) + " saved";
         return "chunk cache " + percent(stats.hits(), stats.blocks()) + " hits, "
-                + delta + " before zstd, " + bytes(stats.retainedBytes()) + " held";
+                + stats.persistentHits() + " disk, " + delta + " before zstd, " + bytes(stats.retainedBytes()) + " held";
     }
 
     /** Formats a duration in milliseconds, e.g. {@code 1h02m} or {@code 45s}. */

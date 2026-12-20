@@ -57,23 +57,54 @@ The platform identifies `ClientboundLevelChunkWithLightPacket` by class. The
 server records the original bytes and passes the serialized packet to the
 cache before length framing. The client restores it immediately after the
 vanilla length splitter. Both the Minecraft decoder and trace writer therefore
-see the normal packet. The cache never needs to interpret coordinates, NBT,
-light arrays or modded registry IDs.
+see the normal packet.
 
-The `dev.keel.netty.chunk` package owns the [record format](protocol.md#chunk-records).
-`ChunkEncoder` uses a CRC32 index followed by exact byte comparison.
-`ChunkDecoder` validates references, sizes and a packet checksum. Both use
-`ChunkDictionary` with the same insertion order. Only literals occupy new
-slots. Hits can reference earlier blocks in the current packet. A changed
-block travels as a literal unless an identical copy already exists.
+### Semantic ranges
 
-The ordered channel owns both the dictionary and its counters. Transport
-recovery delivers the missing encoded suffix exactly once, preserving this
-order. A new login always starts empty. There is no disk cache or sharing
-between players. Each side retains at most 8 MiB of payload per negotiated
-connection plus metadata. The server also holds a bounded lookup index.
-Servers with many players should include this in their heap budget or set
-`chunkCache.enabled=false` before startup.
+`ChunkLayout` scans a view of the encoded packet. It skips the heightmap
+long arrays and walks the block-state and biome palettes of each vertical
+section. It groups adjacent tiny sections. The platform supplies sky and
+block light array counts, allowing the parser to locate the two lists from
+the end without interpreting block entities. Each light layer starts a fresh
+range. Ranges larger than 4 KiB split locally. A palette growing in one
+section therefore leaves later sections aligned. Unknown layouts bypass
+the transform before either dictionary changes.
+
+`ChunkEncoder` and `ChunkDecoder` share the [record format](protocol.md#chunk-records).
+The channel owns an 8192-slot FIFO limited to 8 MiB of payload per side plus
+metadata. The server indexes candidates by CRC32 and compares exact bytes.
+Transport recovery replays missing stream bytes in order, preserving this FIFO.
+A new login starts with an empty session dictionary.
+
+### Cross-login snapshots
+
+After login acknowledgement, `ChunkLogin` scopes a client file by game
+protocol, requested host and port, resolved endpoint and player identity.
+`TerrainStore` uses a single worker with a bounded queue. It checks every
+entry before advertising the snapshot. Missing, corrupt or unavailable
+files give a cold start. A busy worker may skip a load or save. No disk
+operation blocks the Netty loop.
+
+The client pins up to 512 advertised entries and separately tracks the
+512 most recently used distinct eligible ranges for the next login (up to
+2 MiB of payload per set). Only verified records update the latter.
+On disconnect the worker atomically replaces the file under
+`.keel/terrain/` and keeps up to eight scopes. A process exit before the
+background write completes may lose that update. The server retains only
+the digest index for the current connection. The manifest can reveal which
+terrain the client has seen. Disable `chunkCache.persistent` on the client
+to skip both disk operations and manifest transmission.
+
+### Scheduling
+
+`PlayerChunkSenderMixin` changes the comparators used to select pending
+QUIC chunks. The center and its eight neighbors have strict priority.
+The view direction discounts squared distance by at most 45% in front of
+the player. Every eighth selection from an oversubscribed queue uses
+vanilla distance. Backpressure and recovery pause new batches. Vanilla
+still owns quotas, acknowledgements, pending membership and batch boundaries.
+In-flight bytes never change order. Set `chunks.prioritize=false` on the
+server to restore the vanilla policy.
 
 ## Connection setup
 

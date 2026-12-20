@@ -5,12 +5,14 @@ public final class ChunkStats {
     private volatile long packets;
     private volatile long blocks;
     private volatile long hits;
+    private volatile long persistentHits;
     private volatile long saved;
     private volatile int retained;
 
-    void record(int count, int references, int delta, int bytes) {
+    void record(int count, int references, int persistent, int delta, int bytes) {
         blocks += count;
         hits += references;
+        persistentHits += persistent;
         saved += delta;
         retained = bytes;
         packets++;
@@ -26,6 +28,11 @@ public final class ChunkStats {
 
     public long hits() {
         return hits;
+    }
+
+    /** Subset of hits resolved against the previous login's snapshot. */
+    public long persistentHits() {
+        return persistentHits;
     }
 
     /** Net reduction before length framing and zstd. Can be negative for cold caches. */

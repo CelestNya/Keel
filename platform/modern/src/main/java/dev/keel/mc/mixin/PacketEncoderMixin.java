@@ -1,5 +1,6 @@
 package dev.keel.mc.mixin;
 
+import dev.keel.mc.chunk.ChunkLogin;
 import dev.keel.mc.metrics.PacketNames;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.chunk.ChunkCache;
@@ -23,8 +24,14 @@ abstract class PacketEncoderMixin {
         if (metrics != null) {
             metrics.packetSent(PacketNames.of(packet), out, out.readerIndex(), out.readableBytes());
         }
-        if (packet instanceof ClientboundLevelChunkWithLightPacket) {
-            ChunkCache.encode(ctx.channel(), out);
+        if (metrics == null || metrics.quic() == null) {
+            return;
+        }
+        if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
+            var light = chunk.getLightData();
+            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size());
+        } else if (!metrics.server()) {
+            ChunkLogin.observe(ctx.channel(), packet);
         }
     }
 }

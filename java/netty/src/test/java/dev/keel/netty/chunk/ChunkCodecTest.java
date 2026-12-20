@@ -14,10 +14,10 @@ import static dev.keel.netty.chunk.ChunkDictionary.BLOCK_SIZE;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChunkCodecTest {
-    private final ChunkEncoder encoder = new ChunkEncoder();
+    private final ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest());
     private final ChunkStats sent = new ChunkStats();
     private final ChunkStats received = new ChunkStats();
-    private final EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(received));
+    private final EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(received, null));
 
     @AfterEach
     void close() {
@@ -26,7 +26,7 @@ class ChunkCodecTest {
 
     private ByteBuf encode(byte[] data) {
         ByteBuf packet = Unpooled.directBuffer().writeShort(42).writeBytes(data).skipBytes(2);
-        encoder.encode(packet, sent);
+        encoder.encode(packet, ChunkTestData.layout(packet), sent);
         assertEquals(42, packet.getShort(0));
         assertEquals(2, packet.readerIndex());
         return packet;
@@ -55,7 +55,7 @@ class ChunkCodecTest {
     void exactAndPartialHitsIncludeShortTailAndPreservePacketBytes() {
         byte[] data = new byte[2 * BLOCK_SIZE + 13];
         new Random(31).nextBytes(data);
-        int header = ChunkCache.HEADER + 3 * Integer.BYTES;
+        int header = ChunkCache.HEADER + 3 * ChunkCache.TOKEN_BYTES;
         assertEquals(data.length + header, exchange(data));
         assertEquals(header, exchange(data));
         data[BLOCK_SIZE + 1] ^= 1;
@@ -92,7 +92,7 @@ class ChunkCodecTest {
             deliver(stale.retainedDuplicate(), first);
             Random random = new Random(85);
             byte[] burst = new byte[512 << 10];
-            for (int i = 0; i < ChunkDictionary.SLOTS * BLOCK_SIZE / burst.length; i++) {
+            for (int i = 0; i < ChunkDictionary.BYTE_LIMIT / burst.length; i++) {
                 random.nextBytes(burst);
                 exchange(burst);
             }
@@ -160,7 +160,7 @@ class ChunkCodecTest {
             assertNull(ChunkCache.stats(tcp));
             ByteBuf packet = Unpooled.buffer().writeZero(BLOCK_SIZE);
             try {
-                ChunkCache.encode(tcp, packet);
+                ChunkCache.encode(tcp, packet, 0, 0);
                 assertEquals(BLOCK_SIZE, packet.readableBytes());
                 assertEquals(0, packet.getInt(0));
             } finally {

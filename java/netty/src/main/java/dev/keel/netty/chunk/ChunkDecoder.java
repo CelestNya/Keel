@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.CorruptedFrameException;
@@ -14,12 +15,14 @@ import static dev.keel.netty.chunk.ChunkDictionary.BLOCK_SIZE;
 final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private static final int READ_BUDGET = 16 << 20;
     private final ChunkStats stats;
+    private final TerrainSnapshot snapshot;
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
     private int remaining = READ_BUDGET;
     private boolean failed;
 
-    ChunkDecoder(ChunkStats stats) {
+    ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot) {
+        this.snapshot = snapshot;
         this.stats = stats;
     }
 
@@ -54,11 +57,11 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         if (!ChunkCache.eligible(size) || size > remaining) {
             throw new CorruptedFrameException("Chunk output limit exceeded");
         }
-        int count = ChunkCache.blocks(size);
-        if (in.readableBytes() < count * Integer.BYTES) {
+        int count = in.readUnsignedShort();
+        if (count == 0 || count > ChunkLayout.MAX_PARTS || in.readableBytes() < count * ChunkCache.TOKEN_BYTES) {
             throw new CorruptedFrameException("Truncated chunk table");
         }
-        ByteBuf tokens = in.readSlice(count * Integer.BYTES);
+        ByteBuf tokens = in.readSlice(count * ChunkCache.TOKEN_BYTES);
         remaining -= size;
         if (dictionary == null) {
             dictionary = new ChunkDictionary();
@@ -66,33 +69,43 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         ByteBuf packet = ctx.alloc().buffer(size, size);
         boolean complete = false;
         try {
+            byte[][] remember = snapshot != null && snapshot.active() ? new byte[count][] : null;
             int hits = 0;
+            int persistentHits = 0;
             checksum.reset();
             for (int i = 0; i < count; i++) {
-                int length = Math.min(BLOCK_SIZE, size - i * BLOCK_SIZE);
+                int descriptor = tokens.readUnsignedShort();
+                int length = descriptor & ~ChunkLayout.PERSIST;
+                boolean terrain = (descriptor & ChunkLayout.PERSIST) != 0;
+                if (length < 1 || length > BLOCK_SIZE || length > packet.writableBytes()
+                        || (terrain && length < TerrainStore.MIN_BYTES)) {
+                    throw new CorruptedFrameException("Invalid chunk range");
+                }
                 int id = tokens.readInt();
-                byte[] bytes;
-                if (id == 0) {
-                    if (in.readableBytes() < length) {
-                        throw new CorruptedFrameException("Truncated chunk literal");
-                    }
-                    bytes = new byte[length];
-                    in.readBytes(bytes);
-                    dictionary.insert(bytes, 0);
-                } else {
-                    bytes = dictionary.resolve(id);
-                    if (bytes.length != length) {
-                        throw new CorruptedFrameException("Wrong chunk block length");
-                    }
+                byte[] bytes = readBlock(in, length, terrain, id);
+                if (id != 0) {
                     hits++;
+                    if (id < 0) {
+                        persistentHits++;
+                    }
+                }
+                if (terrain && remember != null) {
+                    remember[i] = bytes;
                 }
                 checksum.update(bytes);
                 packet.writeBytes(bytes);
             }
-            if (in.isReadable() || expected != (int) checksum.getValue()) {
+            if (packet.readableBytes() != size || in.isReadable() || expected != (int) checksum.getValue()) {
                 throw new CorruptedFrameException("Inconsistent chunk record");
             }
-            stats.record(count, hits, size - encoded, dictionary.retainedBytes());
+            if (remember != null) {
+                for (byte[] bytes : remember) {
+                    if (bytes != null) {
+                        snapshot.remember(bytes);
+                    }
+                }
+            }
+            stats.record(count, hits, persistentHits, size - encoded, dictionary.retainedBytes());
             complete = true;
             return packet;
         } finally {
@@ -100,6 +113,26 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                 packet.release();
             }
         }
+    }
+
+    private byte[] readBlock(ByteBuf in, int length, boolean terrain, int id) {
+        if (id == 0) {
+            if (in.readableBytes() < length) {
+                throw new CorruptedFrameException("Truncated chunk literal");
+            }
+            byte[] bytes = new byte[length];
+            in.readBytes(bytes);
+            dictionary.acceptLiteral(bytes);
+            return bytes;
+        }
+        if (id < 0 && (!terrain || snapshot == null)) {
+            throw new CorruptedFrameException("Unexpected persistent reference");
+        }
+        byte[] bytes = id < 0 ? snapshot.resolve(id) : dictionary.resolve(id);
+        if (bytes.length != length) {
+            throw new CorruptedFrameException("Wrong chunk block length");
+        }
+        return bytes;
     }
 
     @Override

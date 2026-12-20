@@ -2,26 +2,24 @@ package dev.keel.netty.chunk;
 
 import io.netty.buffer.ByteBuf;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.zip.CRC32;
 
-import static dev.keel.netty.chunk.ChunkDictionary.BLOCK_SIZE;
-
-/** Server-side lookup index. Hash collisions can cost a miss but never select different bytes. */
+/** Encode one record in packet order, preferring advertised terrain over session literals. */
 final class ChunkEncoder {
     private final ChunkDictionary dictionary = new ChunkDictionary();
-    private final Map<Integer, Integer> index = new HashMap<>();
-    private final CRC32 hash = new CRC32();
     private final CRC32 checksum = new CRC32();
+    private final TerrainManifest manifest;
 
-    void encode(ByteBuf packet, ChunkStats stats) {
+    ChunkEncoder(TerrainManifest manifest) {
+        this.manifest = manifest;
+    }
+
+    void encode(ByteBuf packet, ChunkLayout layout, ChunkStats stats) {
         int size = packet.readableBytes();
         if (!ChunkCache.eligible(size)) {
             return;
         }
-        int count = ChunkCache.blocks(size);
+        int count = layout.count();
         int start = packet.readerIndex();
         // Collect immutable literals first, then overwrite the packet in place.
         // No cached array aliases Netty's pooled buffers.
@@ -29,13 +27,20 @@ final class ChunkEncoder {
         int[] tokens = new int[count];
         checksum.reset();
         int hits = 0;
-        int encoded = ChunkCache.HEADER + count * Integer.BYTES;
+        int persistentHits = 0;
+        int offset = 0;
+        int encoded = ChunkCache.HEADER + count * ChunkCache.TOKEN_BYTES;
         for (int i = 0; i < count; i++) {
-            int offset = i * BLOCK_SIZE;
-            byte[] bytes = new byte[Math.min(BLOCK_SIZE, size - offset)];
+            int descriptor = layout.descriptor(i);
+            byte[] bytes = new byte[descriptor & ~ChunkLayout.PERSIST];
             packet.getBytes(start + offset, bytes);
             checksum.update(bytes);
-            tokens[i] = intern(bytes);
+            offset += bytes.length;
+            int disk = (descriptor & ChunkLayout.PERSIST) != 0 ? manifest.lookup(bytes) : 0;
+            if (disk != 0) {
+                persistentHits++;
+            }
+            tokens[i] = disk != 0 ? disk : dictionary.intern(bytes);
             if (tokens[i] == 0) {
                 literals[i] = bytes;
                 encoded += bytes.length;
@@ -45,31 +50,15 @@ final class ChunkEncoder {
         }
         packet.writerIndex(start).ensureWritable(encoded);
         packet.writeInt(-1).writeByte(0x0f).writeInt(size).writeInt((int) checksum.getValue());
-        for (int token : tokens) {
-            packet.writeInt(token);
+        packet.writeShort(count);
+        for (int i = 0; i < count; i++) {
+            packet.writeShort(layout.descriptor(i)).writeInt(tokens[i]);
         }
         for (byte[] literal : literals) {
             if (literal != null) {
                 packet.writeBytes(literal);
             }
         }
-        stats.record(count, hits, size - encoded, dictionary.retainedBytes());
-    }
-
-    private int intern(byte[] bytes) {
-        hash.reset();
-        hash.update(bytes);
-        int key = (int) hash.getValue();
-        Integer candidate = index.get(key);
-        if (candidate != null && Arrays.equals(bytes, dictionary.resolve(candidate))) {
-            return candidate;
-        }
-        int id = dictionary.nextId();
-        ChunkDictionary.Block old = dictionary.insert(bytes, key);
-        if (old != null) {
-            index.remove(old.hash, old.id);
-        }
-        index.put(key, id);
-        return 0;
+        stats.record(count, hits, persistentHits, size - encoded, dictionary.retainedBytes());
     }
 }

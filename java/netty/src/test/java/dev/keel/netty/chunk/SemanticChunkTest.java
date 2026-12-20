@@ -1,0 +1,132 @@
+package dev.keel.netty.chunk;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.CorruptedFrameException;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SemanticChunkTest {
+    private static void varInt(ByteBuf out, int value) {
+        while (value > 127) {
+            out.writeByte(value | 128);
+            value >>>= 7;
+        }
+        out.writeByte(value);
+    }
+
+    private static void section(ByteBuf out, int bits, int words) {
+        out.writeShort(10).writeByte(bits).writeByte(2).writeByte(0).writeByte(1);
+        varInt(out, words);
+        for (int i = 0; i < words; i++) {
+            out.writeLong(i);
+        }
+        out.writeZero(3); // Single-valued biome palette.
+    }
+
+    private static ByteBuf packet(boolean changed) {
+        ByteBuf out = Unpooled.buffer();
+        out.writeByte(39).writeInt(12).writeInt(-7).writeByte(10).writeByte(0);
+        ByteBuf sections = Unpooled.buffer();
+        try {
+            section(sections, changed ? 5 : 4, changed ? 342 : 256);
+            section(sections, 6, 410);
+            varInt(out, sections.readableBytes());
+            out.writeBytes(sections);
+        } finally {
+            sections.release();
+        }
+        out.writeZero(5); // Empty block entities and four light masks.
+        out.writeByte(1);
+        varInt(out, 2048);
+        return out.writeZero(2048).writeByte(0);
+    }
+
+    @Test
+    void changingPaletteWidthPreservesNextSectionAndLightAcrossLogins() {
+        TerrainSnapshot cold = new TerrainSnapshot();
+        cold.activate();
+        exchange(false, new TerrainManifest(), cold);
+        List<byte[]> entries = cold.entries();
+        assertEquals(3, entries.size(), "only terrain and light are eligible");
+
+        TerrainSnapshot warm = new TerrainSnapshot();
+        warm.activate();
+        TerrainManifest manifest = new TerrainManifest();
+        EmbeddedChannel server = new EmbeddedChannel(manifest);
+        try {
+            ByteBuf offer = Unpooled.buffer().writeInt(-1).writeByte(15);
+            warm.advertise(entries, offer);
+            assertFalse(server.writeInbound(offer));
+            ChunkStats stats = exchange(true, manifest, warm);
+            assertEquals(2, stats.persistentHits());
+            assertTrue(stats.savedBytes() > 5000);
+            assertEquals(3, warm.entries().size());
+        } finally {
+            server.finishAndReleaseAll();
+        }
+    }
+
+    private static ChunkStats exchange(boolean changed, TerrainManifest manifest, TerrainSnapshot snapshot) {
+        ByteBuf data = packet(changed);
+        byte[] original = ByteBufUtil.getBytes(data);
+        ChunkLayout layout = ChunkLayout.parse(data, 1, 0);
+        assertNotNull(layout);
+        ChunkStats sent = new ChunkStats();
+        new ChunkEncoder(manifest).encode(data, layout, sent);
+        ChunkStats received = new ChunkStats();
+        EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(received, snapshot));
+        try {
+            assertTrue(client.writeInbound(data));
+            ByteBuf result = client.readInbound();
+            try {
+                assertArrayEquals(original, ByteBufUtil.getBytes(result));
+                assertEquals(sent.persistentHits(), received.persistentHits());
+            } finally {
+                result.release();
+            }
+            return received;
+        } finally {
+            client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void unsupportedLayoutsLeavePacketUntouched() {
+        ByteBuf data = packet(false);
+        try {
+            byte[] original = ByteBufUtil.getBytes(data);
+            assertNull(ChunkLayout.parse(data, 0, 1));
+            assertArrayEquals(original, ByteBufUtil.getBytes(data));
+            data.setByte(10, 1);
+            assertNull(ChunkLayout.parse(data, 1, 0));
+        } finally {
+            data.release();
+        }
+    }
+
+    @Test
+    void manifestCannotBeReplacedDuringPlay() {
+        EmbeddedChannel server = new EmbeddedChannel(new TerrainManifest());
+        try {
+            assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(32)));
+            assertThrows(CorruptedFrameException.class, () ->
+                    server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(32)));
+            assertFalse(server.isOpen());
+        } finally {
+            server.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void unadvertisedReferencesAreRejected() {
+        TerrainSnapshot snapshot = new TerrainSnapshot();
+        assertThrows(CorruptedFrameException.class, () -> snapshot.resolve(-1));
+        assertThrows(CorruptedFrameException.class, () -> snapshot.resolve(Integer.MIN_VALUE));
+    }
+}

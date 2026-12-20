@@ -17,6 +17,7 @@ import java.nio.file.Paths;
 public final class KeelMod {
     private static final Logger LOGGER = LoggerFactory.getLogger(Keel.NAME);
     private static volatile KeelConfig config = KeelConfig.DEFAULTS;
+    private static volatile Path chunkDirectory;
     private static volatile Path traceDirectory = Paths.get("keel", "traces");
 
     private KeelMod() {
@@ -36,10 +37,15 @@ public final class KeelMod {
             KeelLog.error("Could not read configuration, using defaults", e);
         }
         NativeLibrary.load(gameDir.resolve(".keel").resolve("natives"));
+        chunkDirectory = gameDir.resolve(".keel").resolve("terrain");
         traceDirectory = gameDir.resolve("keel").resolve("traces");
         if (config.traceEnabled()) {
             ConnectionMetrics.setAutoTrace(traceSettings());
         }
+    }
+
+    public static Path chunkDirectory() {
+        return chunkDirectory;
     }
 
     /** Where packet traces are written, with the configured size limit. */

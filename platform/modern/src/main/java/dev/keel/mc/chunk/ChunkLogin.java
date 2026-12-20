@@ -1,0 +1,38 @@
+package dev.keel.mc.chunk;
+
+import dev.keel.mc.KeelMod;
+import dev.keel.netty.chunk.ChunkCache;
+import io.netty.channel.Channel;
+import io.netty.util.AttributeKey;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
+import net.minecraft.network.protocol.login.ServerboundHelloPacket;
+import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
+
+/** Isolate disk snapshots by virtual host, resolved endpoint, game version and player. */
+public final class ChunkLogin {
+    private static final AttributeKey<String> SCOPE = AttributeKey.valueOf("keel:chunk_scope");
+
+    private ChunkLogin() {
+    }
+
+    public static void observe(Channel channel, Packet<?> packet) {
+        if (!KeelMod.config().persistentChunks()) {
+            return;
+        }
+        if (packet instanceof ClientIntentionPacket intent) {
+            channel.attr(SCOPE).set(intent.protocolVersion() + "/" + intent.hostName().length() + "/"
+                    + intent.hostName() + "/" + intent.port() + "/" + channel.remoteAddress());
+        } else if (packet instanceof ServerboundHelloPacket hello) {
+            String host = channel.attr(SCOPE).get();
+            if (host != null) {
+                channel.attr(SCOPE).set(host + "/" + hello.profileId() + "/" + hello.name());
+            }
+        } else if (packet instanceof ServerboundLoginAcknowledgedPacket) {
+            String scope = channel.attr(SCOPE).getAndSet(null);
+            if (scope != null) {
+                ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
+            }
+        }
+    }
+}

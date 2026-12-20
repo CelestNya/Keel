@@ -1,11 +1,8 @@
-# Keel wire protocol (revision 4)
+# Keel wire protocol (revision 1)
 
-Keel carries one ordered byte stream over QUIC (ALPN `keel/4`). The Fabric
+Keel carries one ordered byte stream over QUIC (ALPN `keel/1`). The Fabric
 TCP fallback uses the vanilla protocol. Framing lives in `keel-core/src/protocol`
 and transport handoff in `keel-core/src/quic/recovery`.
-
-The Keel ALPN and hello magic replace the prototype identifiers. Older peers
-fall back to vanilla TCP. The capture file format remains unchanged.
 
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
 encoding (unsigned LEB128, at most 5 bytes).
@@ -24,9 +21,9 @@ Proof := generation:u64 | received:u64 | tag[32]
 ```
 
 All exporter contexts are empty. The original TLS channel supplies the
-16-byte ID (`EXPORTER-Keel-v4-session-id`) and a 32-byte key
-(`EXPORTER-Keel-v4-session-key`). The replacement TLS channel supplies the
-32-byte binding (`EXPORTER-Keel-v4-replacement`). Both sides compute
+16-byte ID (`EXPORTER-Keel-v1-session-id`) and a 32-byte key
+(`EXPORTER-Keel-v1-session-key`). The replacement TLS channel supplies the
+32-byte binding (`EXPORTER-Keel-v1-replacement`). Both sides compute
 `HMAC-SHA256(key, role || binding || generation || received)` with role byte
 1 for requests and 2 for replies. The key stays in memory. Generation starts
 at 1 and increases for each new attempt. The reply echoes the request generation.
@@ -56,9 +53,8 @@ The client sends its hello first. The protocol permits optimistic data. The Fabr
 1.21.1 client waits for an accepted reply before handing the channel to Minecraft
 so that a failed negotiation can still fall back to TCP.
 
-Revision 4 uses streaming zstd in both directions on Fabric. Each side advertises
-its own encoder parameters. Identity remains available to library users. Older
-peers cannot negotiate the new ALPN and use vanilla TCP instead.
+Fabric uses streaming zstd in both directions. Each side advertises its own
+encoder parameters. Identity remains available to library users.
 
 ```
 ClientHello := magic "\0KEL" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
@@ -78,8 +74,8 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   than `0` (accepted) ends the session after the reply is sent.
 - The client offers a bit mask. The server returns its intersection with local
   support. Only agreed features apply after acceptance. Bit 0 (`0x00000001`)
-  enables clientbound chunk records. Earlier revision 4 peers send zero and
-  keep the original framing. Ignore unknown bits and `ext`.
+  enables chunk records and an optional serverbound terrain manifest.
+  Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -111,31 +107,40 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
 
 ## Chunk records
 
-With capability bit 0, an eligible clientbound chunk packet can be replaced
-inside its normal Minecraft length prefix. The transform runs before zstd.
-The outer length counts the encoded record. All other packets pass through.
+With capability bit 0, both directions reserve the VarInt encoding of -1
+inside a normal Minecraft packet length prefix. Keel handles these records
+before zstd on send and after decompression and length splitting on receive.
+All other packets pass through unchanged.
 
 ```text
-record := FF FF FF FF 0F | size:u32 | crc32:u32 | token[count]:u32 | literals
-count  := ceil(size / 4096)
+client → server    FF FF FF FF 0F | sha256[32] ...
+server → client    FF FF FF FF 0F | size:u32 | crc32:u32 | count:u16 | part[count] | literals
+part            := descriptor:u16 | token:i32
 ```
 
-The marker encodes invalid packet ID -1. Size is the original packet length
-including its ID and excluding the outer length. CRC32 (IEEE) covers the
-same bytes. Size must be between 1024 and 524288 inclusive. Split at every
-4096 bytes starting at the packet ID. The final block may be shorter.
+The client may advertise one immutable list of 1–512 SHA-256 digests after
+login. The enclosing length determines the number of digests. The list is
+optional and never delays chunk delivery. Reject repeated or malformed lists.
 
-Process tokens left to right. Zero consumes the next block from the packed
-literal section and stores it in slot `next % 2048` with ID `next`. Start
-at 1 and increment after each insertion, wrapping from 2147483647 to 1.
-A positive reference retrieves the exact ID from its slot without changing
-the dictionary. Encoders must check byte equality before emitting a reference.
-A checksum provides a consistency check only.
+The original chunk size includes the packet ID and excludes the outer length.
+It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
+1–512 parts in order. Each descriptor stores the length in its low 15 bits
+(1–4096 bytes). The high bit marks terrain or lighting eligible for client
+storage and requires at least 256 bytes. Part lengths must sum to size.
 
-Close on a missing ID, wrong block length, truncated or trailing data,
-checksum mismatch or more than 16 MiB of reconstructed chunk bytes in a
-single Netty read cycle. The receiver releases no partial packet. Falling
-back mid-session would leave the two dictionaries out of sync.
+- Zero consumes the next literal of the declared length. Insert it into
+  session slot `next % 8192` with ID `next`. Start at 1 and increment after
+  insertion, wrapping from 2147483647 to 1. Before insertion evict the oldest
+  entries until the slot is free and total payload will fit in 8 MiB.
+- Positive tokens reference an exact session ID after the sender compares
+  candidate bytes for equality. Negative tokens reference the advertised
+  list, starting at -1, and require the terrain bit. The sender looks up
+  the digest of the current bytes. Neither reference advances the FIFO.
+
+Close on invalid references, wrong lengths, truncation, trailing data,
+checksum mismatch or more than 16 MiB of reconstructed chunks per Netty
+read cycle. Only complete, checked packets reach Minecraft. The checksum
+detects inconsistent reconstruction. It provides no authentication.
 
 ## Security
 
