@@ -1,5 +1,6 @@
 package dev.keel.mc.mixin;
 
+import dev.keel.core.chunk.ChunkMotion;
 import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.mc.KeelMod;
 import dev.keel.netty.QuicChannel;
@@ -23,13 +24,18 @@ import java.util.Comparator;
 @Mixin(PlayerChunkSender.class)
 abstract class PlayerChunkSenderMixin {
     @Shadow @Final private LongSet pendingChunks;
+    @Unique private final ChunkMotion keel$motion = new ChunkMotion();
     @Unique private ChunkPriority keel$priority;
     @Unique private int keel$batches;
 
     @Inject(method = "sendNextChunks", at = @At("HEAD"), cancellable = true)
     private void keel$prepare(ServerPlayer player, CallbackInfo ci) {
         keel$priority = null;
-        if (pendingChunks.isEmpty() || !KeelMod.config().prioritizeChunks()) {
+        if (!KeelMod.config().prioritizeChunks()) {
+            return;
+        }
+        keel$motion.sample(player.tickCount, player.getX(), player.getZ());
+        if (pendingChunks.isEmpty()) {
             return;
         }
         var connection = ((ServerListenerAccessor) player.connection).keel$connection();
@@ -43,7 +49,8 @@ abstract class PlayerChunkSenderMixin {
         }
         var center = player.chunkPosition();
         var view = player.getLookAngle();
-        keel$priority = new ChunkPriority(center.x, center.z, view.x, view.z);
+        keel$priority = keel$motion.priority(center.x, center.z, view.x, view.z,
+                stats == null ? 0 : stats.rttMicros());
     }
 
     @ModifyArg(method = "collectChunksToSend", index = 1,

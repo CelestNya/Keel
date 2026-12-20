@@ -85,9 +85,18 @@ entry before advertising the snapshot. Missing, corrupt or unavailable
 files give a cold start. A busy worker may skip a load or save. No disk
 operation blocks the Netty loop.
 
-The client pins up to 512 advertised entries and separately tracks the
-512 most recently used distinct eligible ranges for the next login (up to
-2 MiB of payload per set). Only verified records update the latter.
+The client pins up to 512 advertised entries and separately selects up to
+512 ranges for the next login (2 MiB of payload per set). Only verified
+records update the selection. The storage worker prepares compact IDs for
+the uplink, avoiding a second pass over the snapshot on the event loop.
+
+`TerrainSelection` estimates how much a range would cost to transmit by
+counting distinct buckets for four-byte words in a reusable 1024-bit bitmap.
+It skips ranges with fewer than 16 occupied buckets, such as uniform light.
+Each remaining observation ranks by sequence number plus 16 times the
+occupied bucket count, capped at 256 buckets. This favors varied terrain
+without permanently pinning stale data. The estimate only affects eviction.
+The session dictionary still deduplicates all eligible ranges.
 On disconnect the worker atomically replaces the file under
 `.keel/terrain/` and keeps up to eight scopes. A process exit before the
 background write completes may lose that update. The server retains only
@@ -99,8 +108,14 @@ to skip both disk operations and manifest transmission.
 
 `PlayerChunkSenderMixin` changes the comparators used to select pending
 QUIC chunks. The center and its eight neighbors have strict priority.
-The view direction discounts squared distance by at most 45% in front of
-the player. Every eighth selection from an oversubscribed queue uses
+At walking speed the view direction discounts squared distance by at most
+45%. `ChunkMotion` smooths horizontal position deltas measured on server
+ticks. It drops stale samples after a gap, teleport or reversal. Above 0.55
+blocks per tick it projects a path up to five chunks ahead using 12 ticks
+plus up to eight ticks of RTT. `ChunkPriority` ranks distance to that segment
+with a small cost for travel along it. The server only reorders pending
+chunks inside the existing view distance. It never forces terrain generation.
+Every eighth selection from an oversubscribed queue uses
 vanilla distance. Backpressure and recovery pause new batches. Vanilla
 still owns quotas, acknowledgements, pending membership and batch boundaries.
 In-flight bytes never change order. Set `chunks.prioritize=false` on the

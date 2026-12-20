@@ -38,9 +38,12 @@
   每条连接在两端各缓存最多 8 MiB 的区块数据，任一端设为 `false` 即可关闭。
   F3 和 `/keel stats` 显示分段命中率、跨登录缓存引用次数、zstd 压缩前的净节省量和会话缓存数据量。
 - 客户端默认开启 `chunkCache.persistent=true`，将地形和光照分段保存到 `.keel/terrain/`。
-  按服务器和玩家隔离，最多保留 8 份快照，每份最多 2 MiB 数据。再次登录时向该服发送最多 16 KiB 的内容摘要。
+  按服务器和玩家隔离，最多保留 8 份快照，每份最多 2 MiB 数据。优先保留重复度低的分段。
+  再次登录时向该服发送最多 8 KiB 的分段标识。
   设为 `false` 可关闭磁盘读写和摘要发送。退出游戏后删除该目录即可清空缓存。
-- 服务端默认开启 `chunks.prioritize=true`，优先发送附近和视线前方的区块。QUIC 恢复期间或发送队列拥堵时暂停新批次。
+- 服务端默认开启 `chunks.prioritize=true`，优先发送玩家附近的区块。
+  高速移动时根据实际位移和往返延迟预测路线，侧头观察时仍优先发送沿途区块。
+  QUIC 恢复期间或发送队列拥堵时暂停新批次。
 - 拥塞控制默认使用 `quic.congestion=cubic`。丢包较多时可以在发送端试用 `bbr`（区块下发时改服务端），
   用[弱网模拟器](docs/measurement.md#comparing-congestion-controllers)对比耗时和 UDP 流量。
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。

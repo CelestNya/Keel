@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file. The format foll
   and Minecraft login encryption outside compression.
 - Semantic terrain and light deduplication, per-login client snapshots and
   view-aware scheduling for pending chunks.
+- Cost-aware terrain snapshots, compact client manifests and movement-based
+  chunk scheduling during fast travel.
 - QUIC/TCP connection racing, route migration, bounded replay and session
   recovery, localized recovery status and transport backpressure.
 - Native core (`keel-core`): wire protocol, zstd stream codec, sans-IO session and a

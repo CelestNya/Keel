@@ -44,24 +44,28 @@ class SemanticChunkTest {
         out.writeZero(5); // Empty block entities and four light masks.
         out.writeByte(1);
         varInt(out, 2048);
-        return out.writeZero(2048).writeByte(0);
+        for (int i = 0; i < 512; i++) {
+            out.writeInt(i);
+        }
+        return out.writeByte(0);
     }
 
     @Test
     void changingPaletteWidthPreservesNextSectionAndLightAcrossLogins() {
         TerrainSnapshot cold = new TerrainSnapshot();
         cold.activate();
-        exchange(false, new TerrainManifest(), cold);
+        exchange(false, new TerrainManifest(new ChunkStats()), cold);
         List<byte[]> entries = cold.entries();
         assertEquals(3, entries.size(), "only terrain and light are eligible");
 
         TerrainSnapshot warm = new TerrainSnapshot();
         warm.activate();
-        TerrainManifest manifest = new TerrainManifest();
+        TerrainManifest manifest = new TerrainManifest(new ChunkStats());
         EmbeddedChannel server = new EmbeddedChannel(manifest);
         try {
             ByteBuf offer = Unpooled.buffer().writeInt(-1).writeByte(15);
-            warm.advertise(entries, offer);
+            warm.pin(entries);
+            offer.writeBytes(TerrainManifest.identifiers(entries));
             assertFalse(server.writeInbound(offer));
             ChunkStats stats = exchange(true, manifest, warm);
             assertEquals(2, stats.persistentHits());
@@ -112,11 +116,11 @@ class SemanticChunkTest {
 
     @Test
     void manifestCannotBeReplacedDuringPlay() {
-        EmbeddedChannel server = new EmbeddedChannel(new TerrainManifest());
+        EmbeddedChannel server = new EmbeddedChannel(new TerrainManifest(new ChunkStats()));
         try {
-            assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(32)));
+            assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(TerrainManifest.ID_BYTES)));
             assertThrows(CorruptedFrameException.class, () ->
-                    server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(32)));
+                    server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(TerrainManifest.ID_BYTES)));
             assertFalse(server.isOpen());
         } finally {
             server.finishAndReleaseAll();

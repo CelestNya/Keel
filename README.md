@@ -52,11 +52,13 @@ server's accepted address and port to the player's login log.
   zstd and session cache bytes.
 - `chunkCache.persistent=true` stores terrain and light ranges under
   `.keel/terrain/` on the client. Up to eight snapshots hold 2 MiB of data
-  each. Rejoining advertises up to 16 KiB of content digests to that server.
+  each. Keel favors varied ranges that cost more to transmit. Rejoining sends
+  up to 8 KiB of range identifiers to that server.
   Set it to `false` to disable storage and sharing. Delete the directory
   while the game is closed to clear existing snapshots.
-- `chunks.prioritize=true` favors nearby and forward chunks on QUIC and
-  pauses new batches during recovery or backpressure. Set it on the server.
+- `chunks.prioritize=true` keeps nearby chunks first. At speed, the server
+  prioritizes terrain along the player's travel direction, even when looking
+  sideways. Recovery and backpressure pause new QUIC batches.
 - `quic.congestion=cubic` is the default. On a lossy link, try `bbr` on the
   sending end (the server for chunks). Compare transfer times and UDP bytes
   with [the simulator](docs/measurement.md#comparing-congestion-controllers).

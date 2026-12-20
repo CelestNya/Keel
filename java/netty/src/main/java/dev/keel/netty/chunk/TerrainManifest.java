@@ -13,10 +13,26 @@ import java.util.Map;
 
 /** Server-side control record consumed between the length splitter and Minecraft decoder. */
 final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
+    // Wire identifiers only. Snapshot files always verify the full SHA-256 digest.
+    static final int ID_BYTES = 16;
     private final Map<ByteBuffer, Integer> tokens = new HashMap<>();
+    private final ChunkStats stats;
+
+    TerrainManifest(ChunkStats stats) {
+        this.stats = stats;
+    }
+
+    /** Prepare the compact lookup IDs on the storage worker. */
+    static byte[] identifiers(List<byte[]> entries) {
+        ByteBuffer ids = ByteBuffer.allocate(entries.size() * ID_BYTES);
+        for (byte[] data : entries) {
+            ids.put(TerrainStore.digest(data), 0, ID_BYTES);
+        }
+        return ids.array();
+    }
 
     int lookup(byte[] data) {
-        return tokens.isEmpty() ? 0 : tokens.getOrDefault(ByteBuffer.wrap(TerrainStore.digest(data)), 0);
+        return tokens.isEmpty() ? 0 : tokens.getOrDefault(ByteBuffer.wrap(TerrainStore.digest(data), 0, ID_BYTES), 0);
     }
 
     @Override
@@ -28,13 +44,14 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
         }
         in.skipBytes(5);
         int length = in.readableBytes();
-        if (!tokens.isEmpty() || length == 0 || length % TerrainStore.DIGEST_BYTES != 0
-                || length > TerrainStore.LIMIT * TerrainStore.DIGEST_BYTES) {
+        if (!tokens.isEmpty() || length == 0 || length % ID_BYTES != 0
+                || length > TerrainStore.LIMIT * ID_BYTES) {
             ctx.close();
             throw new CorruptedFrameException("Invalid or repeated terrain manifest");
         }
+        stats.manifest(length + 5);
         for (int id = -1; in.isReadable(); id--) {
-            byte[] hash = new byte[TerrainStore.DIGEST_BYTES];
+            byte[] hash = new byte[ID_BYTES];
             in.readBytes(hash);
             tokens.put(ByteBuffer.wrap(hash), id);
         }

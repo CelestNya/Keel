@@ -46,10 +46,11 @@ public final class TrafficFormat {
 
     /** These byte deltas precede zstd and do not estimate UDP traffic. */
     public static String chunks(ChunkStats stats) {
-        long saved = stats.savedBytes();
+        long saved = stats.savedBytes() - stats.manifestBytes();
         String delta = saved < 0 ? bytes(-saved) + " overhead" : bytes(saved) + " saved";
         return "chunk cache " + percent(stats.hits(), stats.blocks()) + " hits, "
-                + stats.persistentHits() + " disk, " + delta + " before zstd, " + bytes(stats.retainedBytes()) + " held";
+                + stats.persistentHits() + " disk, " + delta + " net before zstd, "
+                + bytes(stats.retainedBytes()) + " held";
     }
 
     /** Formats a duration in milliseconds, e.g. {@code 1h02m} or {@code 45s}. */

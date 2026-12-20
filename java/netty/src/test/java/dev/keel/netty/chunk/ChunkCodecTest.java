@@ -14,7 +14,7 @@ import static dev.keel.netty.chunk.ChunkDictionary.BLOCK_SIZE;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChunkCodecTest {
-    private final ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest());
+    private final ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest(new ChunkStats()));
     private final ChunkStats sent = new ChunkStats();
     private final ChunkStats received = new ChunkStats();
     private final EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(received, null));

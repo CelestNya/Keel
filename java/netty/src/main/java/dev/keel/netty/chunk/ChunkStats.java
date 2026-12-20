@@ -8,6 +8,7 @@ public final class ChunkStats {
     private volatile long persistentHits;
     private volatile long saved;
     private volatile int retained;
+    private volatile int manifestBytes;
 
     void record(int count, int references, int persistent, int delta, int bytes) {
         blocks += count;
@@ -16,6 +17,15 @@ public final class ChunkStats {
         saved += delta;
         retained = bytes;
         packets++;
+    }
+
+    void manifest(int length) {
+        manifestBytes = length;
+    }
+
+    /** Uplink control bytes before length framing and zstd. */
+    public int manifestBytes() {
+        return manifestBytes;
     }
 
     public long packets() {

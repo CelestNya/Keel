@@ -42,7 +42,7 @@ public final class ChunkCache {
             return;
         }
         if (server) {
-            cache.manifest = new TerrainManifest();
+            cache.manifest = new TerrainManifest(cache.stats);
             channel.pipeline().addAfter(splitter, "keel_manifest", cache.manifest);
         } else {
             cache.snapshot = new TerrainSnapshot();
@@ -67,7 +67,8 @@ public final class ChunkCache {
         cache.store.load(entries -> {
             if (!entries.isEmpty() && channel.isActive()) {
                 try {
-                    channel.eventLoop().execute(() -> cache.announce(channel, entries));
+                    byte[] ids = TerrainManifest.identifiers(entries);
+                    channel.eventLoop().execute(() -> cache.announce(channel, entries, ids));
                 } catch (RejectedExecutionException ignored) {
                     // The loop stopped while the snapshot was loading.
                 }
@@ -75,13 +76,13 @@ public final class ChunkCache {
         });
     }
 
-    private void announce(Channel channel, List<byte[]> entries) {
+    private void announce(Channel channel, List<byte[]> entries, byte[] ids) {
         ChannelHandlerContext ctx = channel.pipeline().context(ChunkDecoder.class);
         if (ctx == null || !channel.isActive()) {
             return;
         }
         // Write from the splitter side of the pipeline, below the packet encoder.
-        int length = 5 + entries.size() * TerrainStore.DIGEST_BYTES;
+        int length = 5 + ids.length;
         ByteBuf frame = ctx.alloc().buffer(length + 3);
         int value = length;
         while (value >= 128) {
@@ -89,7 +90,9 @@ public final class ChunkCache {
             value >>>= 7;
         }
         frame.writeByte(value).writeInt(-1).writeByte(15);
-        snapshot.advertise(entries, frame);
+        frame.writeBytes(ids);
+        snapshot.pin(entries);
+        stats.manifest(length);
         ctx.writeAndFlush(frame).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
     }
 

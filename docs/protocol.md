@@ -113,14 +113,16 @@ before zstd on send and after decompression and length splitting on receive.
 All other packets pass through unchanged.
 
 ```text
-client → server    FF FF FF FF 0F | sha256[32] ...
+client → server    FF FF FF FF 0F | rangeId[16] ...
 server → client    FF FF FF FF 0F | size:u32 | crc32:u32 | count:u16 | part[count] | literals
 part            := descriptor:u16 | token:i32
 ```
 
-The client may advertise one immutable list of 1–512 SHA-256 digests after
-login. The enclosing length determines the number of digests. The list is
-optional and never delays chunk delivery. Reject repeated or malformed lists.
+After login the client may advertise one immutable list of 1–512 range IDs.
+Each ID is the first 16 bytes of SHA-256 over the original range. The enclosing
+length determines the number of IDs. Reject repeated lists, partial IDs and
+out-of-range counts. IDs are lookup keys. Local files retain the complete
+32-byte digest for validation. Chunk delivery never waits for a list.
 
 The original chunk size includes the packet ID and excludes the outer length.
 It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
@@ -135,7 +137,7 @@ storage and requires at least 256 bytes. Part lengths must sum to size.
 - Positive tokens reference an exact session ID after the sender compares
   candidate bytes for equality. Negative tokens reference the advertised
   list, starting at -1, and require the terrain bit. The sender looks up
-  the digest of the current bytes. Neither reference advances the FIFO.
+  the ID of the current bytes. Neither reference advances the FIFO.
 
 Close on invalid references, wrong lengths, truncation, trailing data,
 checksum mismatch or more than 16 MiB of reconstructed chunks per Netty

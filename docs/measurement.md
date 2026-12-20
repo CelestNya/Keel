@@ -37,13 +37,14 @@ declarations, so its loss rate can exceed the rate a simulator was set to.
 After the first eligible chunk, F3 and `/keel stats` report the fraction of
 semantic ranges sent by reference, the number resolved from the login
 snapshot (`disk`), net savings before framing and zstd, and session FIFO
-payload. Savings include record overhead and can be negative. The disk
+payload. Savings subtract both chunk record overhead and the upload
+manifest, including its marker. They can be negative. The disk
 counter counts references, including repeated uses of one snapshot entry.
 
 For a cold/warm comparison, use a fresh test game directory, join a server,
 visit the test area, disconnect normally and rejoin with the same profile.
-Compare downlink and uplink separately. A manifest adds up to 16 KiB of
-digest data on the uplink. A high hit rate on identical light layers can
+Compare downlink and uplink separately. A manifest adds up to 8 KiB of
+range IDs on the uplink. A high hit rate on identical light layers can
 produce little additional bandwidth saving after compression.
 
 Compare the same route in two fresh sessions, first with
@@ -54,6 +55,43 @@ totals for comparable workloads, then compare stream bytes and UDP totals.
 Zstd already compresses repeated bytes, so hit rate alone cannot predict
 bandwidth savings. The Rust `keel-trace bench` command models the baseline
 without the optional Java packet transform.
+
+### Local replay example
+
+A 449-chunk server capture was replayed twice through separate sessions
+with the original outbound batch boundaries, zstd level 3 and a 4 MiB
+window. Only the selected snapshot crossed the login boundary. Each
+reconstructed packet was compared byte for byte. The totals below include
+the compressed downlink and the incremental framed manifest upload.
+They exclude unrelated uplink, handshakes and UDP overhead.
+
+| Replay | Downlink (B) | Manifest (B) | Combined (B) |
+| --- | ---: | ---: | ---: |
+| Cold session | 2,863,883 | 0 | 2,863,883 |
+| Warm, recency alone | 2,549,836 | 16,405 | 2,566,241 |
+| Warm, variety and recency | 2,282,831 | 8,211 | 2,291,042 |
+
+This route was also used to tune selection. A login in an unrelated region
+can pay the manifest cost without reusing any of the advertised ranges.
+
+## Measuring flight scheduling
+
+Use a pre-generated route with the same view distance and client chunk
+budget in each run. Fly both ways, looking across the route. Record the
+first decoded packet time for each chunk and the first movement update
+inside that chunk on the same client clock. Subtract arrival time from
+entry time. Positive values measure how early terrain bytes were available.
+This excludes mesh construction and rendering. Report missing chunks and
+exclude the initial view and runs with server position corrections.
+
+In a local Fabric 1.21.1 test, a headless client moved three blocks per
+update about every 50 ms, with a view distance of seven and a target of
+two chunks per tick. The two legs each covered 336 blocks. For the 13
+centerline chunks beyond the starting view in each direction (26 total),
+median lead time increased from 1,116 ms with view-only ranking to 1,611 ms
+with motion prediction. All 26 arrived before entry under both policies.
+These timings measure scheduling headroom on this route. They do not
+predict rendering performance or terrain generation speed.
 
 ## Packet traces
 
