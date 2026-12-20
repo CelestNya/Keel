@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nettest-core", "crates/nettest-jni"]
+members = ["crates/nettest-core", "crates/nettest-jni", "crates/nettest-tools"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ publish = false
 nettest-core = { path = "crates/nettest-core" }
 
 bytes = "1.12"
+flate2 = "1.1"
 jni = "0.21.1"
 log = { version = "0.4", features = ["std"] }
 quinn = { version = "0.11.12", default-features = false, features = ["log", "runtime-tokio", "rustls-ring"] }

@@ -24,6 +24,15 @@ public final class QuicConnection implements AutoCloseable {
         NativeBridge.quicSend(handle, bytes, bytes.position(), bytes.remaining());
     }
 
+    /** Current transport statistics, or {@code null} before the handshake or after close. */
+    public synchronized QuicStats stats() throws NativeException {
+        if (handle == 0) {
+            return null;
+        }
+        long[] values = new long[QuicStats.FIELDS];
+        return NativeBridge.quicStats(handle, values) ? new QuicStats(values) : null;
+    }
+
     @Override
     public synchronized void close() throws NativeException {
         if (handle != 0) {

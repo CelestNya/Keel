@@ -10,7 +10,7 @@ versions and mod loaders.
 │                entrypoints + mixins that only delegate               │
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/netty     Netty integration (Java 8, Netty API from Minecraft)  │
-│                QuicChannel · FallbackConnector                       │
+│                QuicChannel · FallbackConnector · ConnectionMetrics   │
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/core      config · logging facade · native loader · JNI wrappers│
 ├──────────────────────── JNI (RegisterNatives) ───────────────────────┤
@@ -72,6 +72,7 @@ to load, NetTest disables itself.
 |------|----------|
 | `native/crates/nettest-core` | Wire protocol, codec, sans-IO session, QUIC transport |
 | `native/crates/nettest-jni`  | JNI bindings (`cdylib`) |
+| `native/crates/nettest-tools` | Weak-network simulator, trace reader and benchmark (not shipped in the mod) |
 | `native/build.gradle.kts`    | Builds the library and stages it as `natives/<os>-<arch>/` resources |
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |

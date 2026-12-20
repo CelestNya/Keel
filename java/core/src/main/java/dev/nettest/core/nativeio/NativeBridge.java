@@ -54,7 +54,7 @@ final class NativeBridge {
 
     static native void quicClose(long connection, int code, String reason) throws NativeException;
 
-    static native void quicStats(long connection, long[] out) throws NativeException;
+    static native boolean quicStats(long connection, long[] out) throws NativeException;
 
     static native void quicFree(long connection);
 

@@ -12,3 +12,13 @@ dependencies {
     testImplementation(libs.netty.transport)
     testImplementation(libs.netty.codec)
 }
+
+// TraceWriterTest compares its output with the fixture read by nettest-tools' Rust tests.
+// Regenerate it with `./gradlew :java:netty:test -PupdateFixtures`.
+tasks.test {
+    val fixtures = rootProject.layout.projectDirectory.dir("native/crates/nettest-tools/tests/fixtures")
+    systemProperty("nettest.fixtures", fixtures.asFile.absolutePath)
+    if (providers.gradleProperty("updateFixtures").isPresent) {
+        systemProperty("nettest.updateFixtures", "true")
+    }
+}

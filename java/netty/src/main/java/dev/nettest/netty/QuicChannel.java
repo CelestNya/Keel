@@ -7,6 +7,7 @@ import dev.nettest.core.nativeio.NativeSession;
 import dev.nettest.core.nativeio.QuicConnection;
 import dev.nettest.core.nativeio.QuicConnectionListener;
 import dev.nettest.core.nativeio.QuicServer;
+import dev.nettest.core.nativeio.QuicStats;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.AbstractChannel;
 import io.netty.channel.ChannelConfig;
@@ -45,7 +46,9 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private final AtomicInteger queued = new AtomicInteger();
     private volatile boolean open = true;
     private volatile boolean active;
-    private QuicConnection connection;
+    private volatile QuicConnection connection;
+    private volatile long wireBytesSent;
+    private volatile long wireBytesReceived;
     private NativeSession session;
     private ScheduledFuture<?> timeout;
     private boolean manualRead;
@@ -152,6 +155,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     private void receive(ByteBuf bytes) throws IOException {
+        wireBytesReceived += bytes.readableBytes();
         int count;
         try {
             count = session.read(bytes.nioBuffer(), 0, bytes.readableBytes());
@@ -237,10 +241,31 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 ByteBuffer buffer = wire.nioBuffer(0, count);
                 session.drainWire(buffer, 0, count);
                 connection.send(buffer);
+                wireBytesSent += count;
             } finally {
                 wire.release();
             }
         }
+    }
+
+    /** QUIC transport statistics, or {@code null} before the handshake and after close. Thread-safe. */
+    public QuicStats quicStats() {
+        QuicConnection current = connection;
+        try {
+            return current == null ? null : current.stats();
+        } catch (NativeException e) {
+            return null;
+        }
+    }
+
+    /** NetTest stream bytes handed to QUIC, including frame headers and the handshake. */
+    public long wireBytesSent() {
+        return wireBytesSent;
+    }
+
+    /** NetTest stream bytes received from QUIC, including frame headers and the handshake. */
+    public long wireBytesReceived() {
+        return wireBytesReceived;
     }
 
     boolean initializerStarted() {

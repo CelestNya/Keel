@@ -3,6 +3,7 @@ package dev.nettest.netty;
 import dev.nettest.core.config.NetTestConfig;
 import dev.nettest.core.nativeio.NativeLibrary;
 import dev.nettest.core.nativeio.QuicServer;
+import dev.nettest.core.nativeio.QuicStats;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -102,7 +103,14 @@ class QuicChannelTest {
                 client.config().setAutoRead(true);
                 complete.get(5, TimeUnit.SECONDS);
                 assertArrayEquals(sent, received);
+                QuicChannel quic = (QuicChannel) client;
+                assertTrue(quic.wireBytesSent() > sent.length, "hello and frame headers are counted");
+                assertTrue(quic.wireBytesReceived() > sent.length);
+                QuicStats stats = quic.quicStats();
+                assertNotNull(stats);
+                assertTrue(stats.udpBytesSent() > quic.wireBytesSent(), "UDP adds QUIC overhead");
                 client.close().sync();
+                assertNull(quic.quicStats());
                 assertTrue(peer.closeFuture().await(5, TimeUnit.SECONDS));
             } finally {
                 client.close().sync();

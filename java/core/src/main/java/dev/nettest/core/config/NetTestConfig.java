@@ -24,6 +24,8 @@ public final class NetTestConfig {
     private final int compressionLevel;
     private final int compressionWindowLog;
     private final int maxPeerWindowLog;
+    private final boolean traceEnabled;
+    private final int traceMaxMegabytes;
 
     private NetTestConfig(Properties properties) {
         this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
@@ -33,6 +35,8 @@ public final class NetTestConfig {
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
         this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
         this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
+        this.traceEnabled = Boolean.parseBoolean(properties.getProperty("trace.enabled", "false"));
+        this.traceMaxMegabytes = intValue(properties, "trace.maxMegabytes", 512, 1, 65536);
     }
 
     /** Loads {@code file}, writing a file with defaults first if it does not exist. */
@@ -89,6 +93,16 @@ public final class NetTestConfig {
         return maxPeerWindowLog;
     }
 
+    /** Whether to record a packet trace of every remote connection from startup. */
+    public boolean traceEnabled() {
+        return traceEnabled;
+    }
+
+    /** Size limit of each trace file in MiB; recording stops when it is reached. */
+    public int traceMaxMegabytes() {
+        return traceMaxMegabytes;
+    }
+
     Properties toProperties() {
         Properties properties = new Properties();
         properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
@@ -98,6 +112,8 @@ public final class NetTestConfig {
         properties.setProperty("compression.level", Integer.toString(compressionLevel));
         properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));
         properties.setProperty("compression.maxPeerWindowLog", Integer.toString(maxPeerWindowLog));
+        properties.setProperty("trace.enabled", Boolean.toString(traceEnabled));
+        properties.setProperty("trace.maxMegabytes", Integer.toString(traceMaxMegabytes));
         return properties;
     }
 

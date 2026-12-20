@@ -20,6 +20,8 @@
 
 - 客户端默认等待 1500 毫秒。QUIC 或 NetTest 握手失败、超时时自动改用原版 TCP。游戏中掉线不会自动重连。
 - 未安装 Mod 的玩家仍可通过原版 TCP 进服。
+- 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/nettest stats`、`/nettest packets`
+  和 `/nettest trace`，详见[网络测量](docs/measurement.md)。
 - 在 `config/nettest.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
@@ -39,6 +41,7 @@ mod jar 输出在 `platform/modern/versions/<版本>/build/libs/`。
 
 - [架构](docs/architecture.md)
 - [线协议](docs/protocol.md)
+- [网络测量](docs/measurement.md)：统计信息、数据包录制与弱网模拟器
 - [贡献指南](CONTRIBUTING.md)
 
 ## 许可证

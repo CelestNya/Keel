@@ -62,6 +62,13 @@ class NativeSmokeTest {
             assertNotNull(echoed);
             assertArrayEquals(payload, (byte[]) echoed);
 
+            QuicStats stats = new QuicConnection(client).stats();
+            assertNotNull(stats);
+            assertTrue(stats.rttMicros() > 0 && stats.rttMicros() < 1_000_000, "rtt " + stats.rttMicros());
+            assertTrue(stats.minRttMicros() <= stats.rttMicros());
+            assertTrue(stats.sentPackets() > 0 && stats.udpBytesSent() > 0 && stats.udpBytesReceived() > 0);
+            assertTrue(stats.congestionWindow() > 0 && stats.mtu() >= 1200, "mtu " + stats.mtu());
+
             NativeBridge.quicClose(client, 0, "done");
             assertEquals("closed: closed locally", events.poll(10, TimeUnit.SECONDS));
             NativeBridge.quicFree(client);

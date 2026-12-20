@@ -18,3 +18,10 @@ All notable changes to this project are documented in this file. The format foll
   TCP listener. Fabric 1.21.1 clients and servers use Minecraft's existing Netty initializers over QUIC.
 - Automatic fallback to vanilla TCP on QUIC or NetTest handshake failure, bounded
   transport queues and regression tests for the Netty bridge.
+- Traffic measurement for every remote connection: uncompressed bytes per packet type,
+  stream bytes and QUIC path statistics (RTT, loss, congestion window, MTU). Shown on
+  the F3 screen and by the `/nettest stats` and `/nettest packets` commands.
+- Packet traces (`/nettest trace start|stop|status` or `trace.enabled`), and the
+  `nettest-trace` tool that compares vanilla zlib with zstd stream encodings on them.
+- `nettest-netsim`, a weak-network simulator for UDP and TCP on one port, and CI tests
+  that run QUIC through loss, delay, outages and bandwidth limits.

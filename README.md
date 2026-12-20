@@ -26,6 +26,9 @@ server's accepted address and port to the player's login log.
 - The client waits up to 1500 ms for QUIC and a compatible NetTest reply, then
   tries vanilla TCP. A dropped game connection is never replayed over TCP.
 - Unmodified clients still use the original TCP listener.
+- Press F3 to see the transport, RTT, loss and traffic rates. Operators can use
+  `/nettest stats`, `/nettest packets` and `/nettest trace`. See
+  [Measuring network behaviour](docs/measurement.md).
 - In `config/nettest.properties`, set `quic.enabled=false` to disable QUIC or
   change `connect.quicTimeoutMillis` to tune the deadline. Set `quic.port` on
   both ends to use a separate UDP port. The default `0` follows the TCP port.
@@ -58,6 +61,8 @@ Mod jars are written to `platform/modern/versions/<version>/build/libs/`.
 
 - [Architecture](docs/architecture.md): how the layers fit together
 - [Wire protocol](docs/protocol.md): handshake, frames and security notes
+- [Measuring network behaviour](docs/measurement.md): statistics, packet traces and
+  the weak-network simulator
 - [Contributing](CONTRIBUTING.md)
 
 ## License

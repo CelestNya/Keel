@@ -7,7 +7,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JLongArray, JObject, JString};
-use jni::sys::{jint, jlong};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jlong};
 use nettest_core::quic::{self, Congestion, QuicConnection, QuicServer, TransportSettings};
 
 use super::direct_slice;
@@ -144,27 +144,36 @@ pub(super) extern "system" fn close(
     });
 }
 
+/// Fills `out` and returns `true`, or returns `false` before the handshake completed.
 pub(super) extern "system" fn stats(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     handle: jlong,
     out: JLongArray<'_>,
-) {
+) -> jboolean {
     guard(&mut env, |env| {
         // SAFETY: Java only passes live connection handles.
-        let stats = unsafe { connection(handle)? }.stats().unwrap_or_default();
+        let Some(stats) = unsafe { connection(handle)? }.stats() else {
+            return Ok(JNI_FALSE);
+        };
+        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        // Order mirrors the indices in `dev.nettest.core.nativeio.QuicStats`.
         let values = [
-            u64::try_from(stats.rtt.as_micros()).unwrap_or(u64::MAX),
+            micros(stats.rtt),
+            micros(stats.min_rtt),
             stats.congestion_window,
+            stats.congestion_events,
             stats.sent_packets,
             stats.lost_packets,
+            stats.lost_bytes,
             stats.udp_tx_bytes,
             stats.udp_rx_bytes,
+            u64::from(stats.mtu),
         ]
         .map(|value| jlong::try_from(value).unwrap_or(jlong::MAX));
         env.set_long_array_region(&out, 0, &values)?;
-        Ok(())
-    });
+        Ok(JNI_TRUE)
+    })
 }
 
 pub(super) extern "system" fn free(_env: JNIEnv<'_>, _class: JClass<'_>, handle: jlong) {

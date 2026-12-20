@@ -5,16 +5,19 @@ import dev.nettest.core.config.NetTestConfig;
 import dev.nettest.core.log.LogLevel;
 import dev.nettest.core.log.NetTestLog;
 import dev.nettest.core.nativeio.NativeLibrary;
+import dev.nettest.netty.ConnectionMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 /** Loader-independent bootstrap shared by every platform entrypoint. */
 public final class NetTestMod {
     private static final Logger LOGGER = LoggerFactory.getLogger(NetTest.NAME);
     private static volatile NetTestConfig config = NetTestConfig.DEFAULTS;
+    private static volatile Path traceDirectory = Paths.get("nettest", "traces");
 
     private NetTestMod() {
     }
@@ -33,6 +36,15 @@ public final class NetTestMod {
             NetTestLog.error("Could not read configuration, using defaults", e);
         }
         NativeLibrary.load(gameDir.resolve(".nettest").resolve("natives"));
+        traceDirectory = gameDir.resolve("nettest").resolve("traces");
+        if (config.traceEnabled()) {
+            ConnectionMetrics.setAutoTrace(traceSettings());
+        }
+    }
+
+    /** Where packet traces are written, with the configured size limit. */
+    public static ConnectionMetrics.TraceSettings traceSettings() {
+        return new ConnectionMetrics.TraceSettings(traceDirectory, (long) config.traceMaxMegabytes() << 20);
     }
 
     /** The active configuration. */
