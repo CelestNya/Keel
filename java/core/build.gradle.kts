@@ -1,5 +1,5 @@
 plugins {
-    id("nettest.java-library")
+    id("keel.java-library")
 }
 
 description = "Loader-independent runtime: configuration, logging and the native bridge."

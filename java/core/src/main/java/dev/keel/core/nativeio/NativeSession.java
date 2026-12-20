@@ -1,0 +1,90 @@
+package dev.keel.core.nativeio;
+
+import java.nio.ByteBuffer;
+
+/**
+ * Java view of a sans-IO Keel session (handshake, framing and compression).
+ *
+ * <p>Not thread-safe: confine each instance to one thread, typically a Netty event loop.
+ * All buffers must be direct.
+ */
+public final class NativeSession implements AutoCloseable {
+    /** Codec algorithm ordinals shared with native code. */
+    public static final int ALGORITHM_IDENTITY = 0;
+    public static final int ALGORITHM_ZSTD = 1;
+
+    private long handle;
+
+    private NativeSession(long handle) {
+        this.handle = handle;
+    }
+
+    /** Creates a client session; its hello is immediately pending in the wire output. */
+    public static NativeSession client(int algorithm, int level, int windowLog, int maxPeerWindowLog)
+            throws NativeException {
+        return new NativeSession(NativeBridge.sessionCreate(false, algorithm, level, windowLog, maxPeerWindowLog));
+    }
+
+    /** Creates a server session that waits for the client's hello. */
+    public static NativeSession server(int algorithm, int level, int windowLog, int maxPeerWindowLog)
+            throws NativeException {
+        return new NativeSession(NativeBridge.sessionCreate(true, algorithm, level, windowLog, maxPeerWindowLog));
+    }
+
+    /** Encodes Minecraft bytes; returns the number of wire bytes now pending. */
+    public int write(ByteBuffer src, int offset, int length) throws NativeException {
+        return NativeBridge.sessionWrite(handle(), src, offset, length);
+    }
+
+    /**
+     * Decodes peer bytes; returns the number of Minecraft bytes now pending.
+     *
+     * <p>If the handshake is rejected this throws, but the rejection may still be pending
+     * in the wire output and should be flushed before closing.
+     */
+    public int read(ByteBuffer src, int offset, int length) throws NativeException {
+        return NativeBridge.sessionRead(handle(), src, offset, length);
+    }
+
+    /** True once the peer hello has been received and validated. */
+    public boolean peerAccepted() throws NativeException {
+        return NativeBridge.sessionPeerAccepted(handle());
+    }
+
+    public int pendingWire() throws NativeException {
+        return NativeBridge.sessionPendingWire(handle());
+    }
+
+    public int pendingApp() throws NativeException {
+        return NativeBridge.sessionPendingApp(handle());
+    }
+
+    public int drainWire(ByteBuffer dst, int offset, int length) throws NativeException {
+        return NativeBridge.sessionDrainWire(handle(), dst, offset, length);
+    }
+
+    public int drainApp(ByteBuffer dst, int offset, int length) throws NativeException {
+        return NativeBridge.sessionDrainApp(handle(), dst, offset, length);
+    }
+
+    /** Returns {@code [appBytesOut, wireBytesOut, appBytesIn, wireBytesIn]}. */
+    public long[] stats() throws NativeException {
+        long[] out = new long[4];
+        NativeBridge.sessionStats(handle(), out);
+        return out;
+    }
+
+    @Override
+    public void close() {
+        long h = handle;
+        handle = 0;
+        NativeBridge.sessionFree(h);
+    }
+
+    private long handle() {
+        if (handle == 0) {
+            throw new IllegalStateException("session is closed");
+        }
+        return handle;
+    }
+}

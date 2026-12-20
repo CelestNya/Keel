@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in NetTest!
+Thanks for your interest in Keel!
 
 ## Development setup
 
@@ -22,9 +22,9 @@ The active Stonecutter version is set in `platform/modern/stonecutter.gradle.kts
   in those modules must stay Java 8 compatible and must not reference Minecraft
   classes.
 - **Protocol changes** need an update to `docs/protocol.md` and a protocol version
-  bump, plus tests in `nettest-core`.
+  bump, plus tests in `keel-core`.
 - **Native API changes** must keep `NativeBridge.java` and
-  `nettest-jni/src/natives/mod.rs` in sync.
+  `keel-jni/src/natives/mod.rs` in sync.
 - Rust code passes `cargo clippy -D warnings` and `cargo fmt`. Every `unsafe` block
   carries a `// SAFETY:` comment.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages

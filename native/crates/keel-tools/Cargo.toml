@@ -1,0 +1,20 @@
+[package]
+name = "keel-tools"
+description = "Measurement tools for Keel: a weak-network simulator and packet trace analysis."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes.workspace = true
+flate2.workspace = true
+keel-core.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "signal"] }
+zstd.workspace = true
+
+[lints]
+workspace = true

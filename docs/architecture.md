@@ -1,6 +1,6 @@
 # Architecture
 
-NetTest keeps everything that does not depend on Minecraft out of the
+Keel keeps everything that does not depend on Minecraft out of the
 Minecraft-specific code. Only the thin `platform` layer changes between game
 versions and mod loaders.
 
@@ -14,8 +14,8 @@ versions and mod loaders.
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/core      config · logging facade · native loader · JNI wrappers│
 ├──────────────────────── JNI (RegisterNatives) ───────────────────────┤
-│ native/nettest-jni   handles, panic guard, log bridge, callbacks     │
-│ native/nettest-core  protocol · codec · sans-IO session · QUIC       │
+│ native/keel-jni   handles, panic guard, log bridge, callbacks     │
+│ native/keel-core  protocol · codec · sans-IO session · QUIC       │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -41,11 +41,11 @@ codec before encryption on outbound data. TCP uses the original Minecraft pipeli
 
 **Server.** After TCP bind, the mod uses the actual bound address and port to open
 a QUIC endpoint. Each accepted stream uses the TCP bootstrap's child event loop
-group and channel initializer. A valid NetTest hello is required before creating
+group and channel initializer. A valid Keel hello is required before creating
 a game connection. Stopping the listener closes its QUIC endpoints too.
 
-**Client.** The client sends its NetTest hello immediately. The combined QUIC and
-NetTest handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
+**Client.** The client sends its Keel hello immediately. The combined QUIC and
+Keel handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
 Only after validating the reply does the channel run Minecraft's initializer and
 fire the active event. Earlier failure starts the original TCP bootstrap. Canceling
 the attempt closes the selected channel. After game initialization begins, the
@@ -64,15 +64,15 @@ Java 11+). A single library of our own:
 The JNI layer registers its natives explicitly and caches every class and method ID in
 `JNI_OnLoad`. Callbacks from I/O threads therefore never touch a class loader, which
 matters under mod loaders. Panics become `NativeException`s, and if the library fails
-to load, NetTest disables itself.
+to load, Keel disables itself.
 
 ## Repository layout
 
 | Path | Contents |
 |------|----------|
-| `native/crates/nettest-core` | Wire protocol, codec, sans-IO session, QUIC transport |
-| `native/crates/nettest-jni`  | JNI bindings (`cdylib`) |
-| `native/crates/nettest-tools` | Weak-network simulator, trace reader and benchmark (not shipped in the mod) |
+| `native/crates/keel-core` | Wire protocol, codec, sans-IO session, QUIC transport |
+| `native/crates/keel-jni`  | JNI bindings (`cdylib`) |
+| `native/crates/keel-tools` | Weak-network simulator, trace reader and benchmark (not shipped in the mod) |
 | `native/build.gradle.kts`    | Builds the library and stages it as `natives/<os>-<arch>/` resources |
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |

@@ -12,7 +12,7 @@ plugins {
     id("dev.kikugie.stonecutter") version "0.10.1"
 }
 
-rootProject.name = "nettest"
+rootProject.name = "keel"
 
 include(":native", ":java:core", ":java:netty")
 

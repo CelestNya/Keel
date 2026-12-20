@@ -324,6 +324,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "keel-core"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "log",
+ "quinn",
+ "rcgen",
+ "rustls",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
+name = "keel-jni"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "jni",
+ "keel-core",
+ "log",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "keel-tools"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "keel-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -378,45 +417,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "nettest-core"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "log",
- "quinn",
- "rcgen",
- "rustls",
- "socket2",
- "thiserror 2.0.21",
- "tokio",
- "zstd",
-]
-
-[[package]]
-name = "nettest-jni"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "jni",
- "log",
- "nettest-core",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "nettest-tools"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "flate2",
- "nettest-core",
- "thiserror 2.0.21",
- "tokio",
- "zstd",
 ]
 
 [[package]]

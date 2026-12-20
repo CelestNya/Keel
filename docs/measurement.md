@@ -1,6 +1,6 @@
 # Measuring network behaviour
 
-NetTest's optimizations are judged by measurements, not guesses. This page covers
+Keel's optimizations are judged by measurements, not guesses. This page covers
 the three tools: live statistics in the game, packet traces with an offline
 benchmark, and a weak-network simulator.
 
@@ -10,14 +10,14 @@ Every remote connection (QUIC or TCP) is measured on three layers:
 
 | Layer | Meaning | Where |
 |-------|---------|-------|
-| packets | Uncompressed packet bytes per packet type, before vanilla compression | `/nettest packets` |
-| stream | Bytes Minecraft hands to the transport, after vanilla compression and encryption | F3, `/nettest stats` |
-| transport | QUIC only: RTT, loss, congestion window, path MTU and UDP bytes | F3, `/nettest stats` |
+| packets | Uncompressed packet bytes per packet type, before vanilla compression | `/keel packets` |
+| stream | Bytes Minecraft hands to the transport, after vanilla compression and encryption | F3, `/keel stats` |
+| transport | QUIC only: RTT, loss, congestion window, path MTU and UDP bytes | F3, `/keel stats` |
 
 **Client.** The F3 screen shows two extra lines while connected to a server:
 
 ```
-NetTest QUIC: rx 61.2 KiB/s tx 2.1 KiB/s | rx vanilla ratio 21.5% | REC
+Keel QUIC: rx 61.2 KiB/s tx 2.1 KiB/s | rx vanilla ratio 21.5% | REC
 QUIC rtt 112.4 ms (min 102.9) loss 3.17% cwnd 2.84 KiB mtu 1452 | udp rx 70.3 KiB/s tx 4.0 KiB/s
 ```
 
@@ -26,8 +26,8 @@ The vanilla ratio compares received stream bytes with uncompressed packet bytes.
 
 **Server.** Operators (permission level 2) can use:
 
-- `/nettest stats`: per player, the transport, the connection age, stream totals and average rates, plus QUIC path statistics.
-- `/nettest packets [sent|received]`: the packet types with the most uncompressed bytes since startup, across all connections.
+- `/keel stats`: per player, the transport, the connection age, stream totals and average rates, plus QUIC path statistics.
+- `/keel packets [sent|received]`: the packet types with the most uncompressed bytes since startup, across all connections.
 
 QUIC counts a packet as lost when it is declared lost, including spurious
 declarations, so its loss rate can exceed the rate a simulator was set to.
@@ -40,24 +40,24 @@ through other encodings without having to play again.
 
 Start recording with one of:
 
-- `/nettest trace start` (permission level 4) records every current and future
-  server connection until `/nettest trace stop`. Use `/nettest trace status` to check.
-- `trace.enabled=true` in `config/nettest.properties` records every remote
+- `/keel trace start` (permission level 4) records every current and future
+  server connection until `/keel trace stop`. Use `/keel trace status` to check.
+- `trace.enabled=true` in `config/keel.properties` records every remote
   connection from startup, on clients and servers alike.
 
-Files are written to `<game dir>/nettest/traces/`. Recording stops when a file reaches
+Files are written to `<game dir>/keel/traces/`. Recording stops when a file reaches
 `trace.maxMegabytes` (default 512).
 
 > [!CAUTION]
 > Traces contain everything sent over the connection, including chat messages and
 > player names. Treat them as private data.
 
-Analyse them with `nettest-trace`:
+Analyse them with `keel-trace`:
 
 ```sh
 cd native
-cargo run --release -p nettest-tools --bin nettest-trace -- summary ../run/nettest/traces/*.nttrace
-cargo run --release -p nettest-tools --bin nettest-trace -- bench TRACE [--threshold 256] [--levels 1,3,6] [--window-log 22]
+cargo run --release -p keel-tools --bin keel-trace -- summary ../run/keel/traces/*.nttrace
+cargo run --release -p keel-tools --bin keel-trace -- bench TRACE [--threshold 256] [--levels 1,3,6] [--window-log 22]
 ```
 
 `summary` lists packet counts and bytes per type. `bench` encodes each direction
@@ -67,7 +67,7 @@ in several ways and reports the size and encoder throughput of each:
 |----------|----------------|
 | `raw` | Vanilla framing without compression |
 | `vanilla zlib` | Vanilla: each packet at or above the threshold is zlib-compressed on its own (level 6) |
-| `zstd stream` | NetTest: one zstd stream per direction, flushed per batch, using the real `nettest-core` codec. Results are verified by decoding. |
+| `zstd stream` | Keel: one zstd stream per direction, flushed per batch, using the real `keel-core` codec. Results are verified by decoding. |
 | `vanilla + zstd stream` | A zstd stream on top of vanilla compression |
 | `zstd per packet` | zstd without shared context, as a reference |
 
@@ -78,13 +78,13 @@ approximates the sender's flushes. The trace format is documented in
 
 ## Weak-network simulator
 
-`nettest-netsim` forwards UDP and TCP on one port to an upstream server, like a
-NetTest server does. It can add delay, jitter, random UDP loss, a bandwidth limit
+`keel-netsim` forwards UDP and TCP on one port to an upstream server, like a
+Keel server does. It can add delay, jitter, random UDP loss, a bandwidth limit
 with a tail-drop queue, and periodic outages:
 
 ```sh
 cd native
-cargo run --release -p nettest-tools --bin nettest-netsim -- \
+cargo run --release -p keel-tools --bin keel-netsim -- \
     --listen 127.0.0.1:25566 --upstream 127.0.0.1:25565 \
     --delay 50ms --jitter 10ms --loss 1% --down-bandwidth 10mbit
 ```
@@ -98,17 +98,17 @@ options.
 On TCP the simulator never drops data. It cannot simulate loss there, and during
 an outage it holds data back instead. Timers have about 1 ms resolution.
 
-The same simulator powers `native/crates/nettest-tools/tests/weak_network.rs`. Those
+The same simulator powers `native/crates/keel-tools/tests/weak_network.rs`. Those
 tests run QUIC through loss, delay, outages and a bandwidth limit on every CI run.
 
 ## A typical session
 
 1. Start the dev server: `./gradlew :platform:modern:1.21.1-fabric:runServer`.
    Set `online-mode=false` in `run/server.properties` to use dev accounts.
-2. Start the simulator in front of it (see above), then type `nettest trace start`
+2. Start the simulator in front of it (see above), then type `keel trace start`
    in the server console.
 3. Join the server through the simulator:
    `./gradlew :platform:modern:1.21.1-fabric:runClient --args="--quickPlayMultiplayer 127.0.0.1:25566"`.
    Play the scenario you want to measure: flying through new chunks, a mob farm,
    redstone, and so on.
-4. Compare encodings with `nettest-trace bench` on the recorded trace.
+4. Compare encodings with `keel-trace bench` on the recorded trace.

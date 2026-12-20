@@ -1,0 +1,55 @@
+//! The sending half of a session.
+
+use super::{MAX_BATCH_LEN, SessionError, SessionStats};
+use crate::codec::Compressor;
+use crate::protocol::frame::{self, FrameKind};
+
+/// Encodes Minecraft bytes into Keel data frames.
+#[derive(Debug)]
+pub struct Encoder {
+    compressor: Compressor,
+    scratch: Vec<u8>,
+    stats: SessionStats,
+}
+
+impl Encoder {
+    pub(super) fn new(compressor: Compressor, handshake_bytes: usize) -> Self {
+        let stats = SessionStats {
+            wire_bytes_out: handshake_bytes as u64,
+            ..SessionStats::default()
+        };
+        Self {
+            compressor,
+            scratch: Vec::new(),
+            stats,
+        }
+    }
+
+    /// Encodes `payload` as one batch (split into several frames if it exceeds
+    /// [`MAX_BATCH_LEN`]) and appends the frames to `out`.
+    ///
+    /// Callers should hand over everything that was written between two flushes in a
+    /// single call: larger batches compress better and cost fewer frame headers.
+    ///
+    /// # Errors
+    ///
+    /// Propagates compressor failures, after which the encoder must be discarded.
+    pub fn encode(&mut self, payload: &[u8], out: &mut Vec<u8>) -> Result<(), SessionError> {
+        let start = out.len();
+        for batch in payload.chunks(MAX_BATCH_LEN) {
+            self.scratch.clear();
+            self.compressor.compress(batch, &mut self.scratch)?;
+            frame::put_header(out, FrameKind::Data, self.scratch.len());
+            out.extend_from_slice(&self.scratch);
+        }
+        self.stats.app_bytes_out += payload.len() as u64;
+        self.stats.wire_bytes_out += (out.len() - start) as u64;
+        Ok(())
+    }
+
+    /// Byte counters of this half.
+    #[must_use]
+    pub fn stats(&self) -> SessionStats {
+        self.stats
+    }
+}

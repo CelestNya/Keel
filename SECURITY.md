@@ -1,6 +1,6 @@
 # Security Policy
 
-NetTest handles untrusted network input in native code. Please report suspected
+Keel handles untrusted network input in native code. Please report suspected
 vulnerabilities (memory safety, decompression bombs, authentication bypasses, ...)
 **privately** through GitHub's
 [security advisories](https://github.com/nettest-mc/nettest/security/advisories/new)

@@ -1,8 +1,11 @@
-# NetTest wire protocol (revision 1)
+# Keel wire protocol (revision 1)
 
 The protocol runs on top of a reliable, ordered byte stream: a TCP connection or the
-single bidirectional stream of a QUIC connection (ALPN `nettest/1`). The reference
-implementation lives in `native/crates/nettest-core/src/protocol`.
+single bidirectional stream of a QUIC connection (ALPN `keel/1`). The reference
+implementation lives in `native/crates/keel-core/src/protocol`.
+
+The Keel ALPN and hello magic replace the prototype identifiers. Older peers
+fall back to vanilla TCP. The capture file format remains unchanged.
 
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
 encoding (unsigned LEB128, at most 5 bytes).
@@ -15,7 +18,7 @@ so that a failed negotiation can still fall back to TCP. Both endpoints currentl
 require identity frames and retain vanilla compression and encryption.
 
 ```
-ClientHello := magic "\0NTP" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
+ClientHello := magic "\0KEL" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
 ServerHello := status:u8     | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
 codec       := algorithm:u8 | level:i8 | window_log:u8
 ```
@@ -62,7 +65,7 @@ QUIC provides TLS 1.3, but Minecraft servers have no certificate identity. Clien
 accept any certificate and verify only the handshake signatures.
 
 Online-mode sessions therefore still rely on **Minecraft's own login encryption** for
-protection against an active man-in-the-middle. NetTest leaves it enabled inside the
+protection against an active man-in-the-middle. Keel leaves it enabled inside the
 identity frames. A future revision will bind the QUIC TLS exporter to the login
 shared secret. Vanilla encryption can then be dropped on QUIC without weakening
 authentication.

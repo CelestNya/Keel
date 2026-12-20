@@ -1,0 +1,182 @@
+//! Natives backing `dev.keel.core.nativeio.QuicServer` and `QuicConnection`.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use jni::JNIEnv;
+use jni::objects::{JByteBuffer, JClass, JLongArray, JObject, JString};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jlong};
+use keel_core::quic::{self, Congestion, QuicConnection, QuicServer, TransportSettings};
+
+use super::direct_slice;
+use crate::callbacks::{JavaAcceptor, JavaConnectionListener};
+use crate::error::{Error, Result, guard};
+use crate::{handle, runtime};
+
+/// Mirrors `CongestionControl` ordinals.
+fn settings(congestion: jint) -> Result<TransportSettings> {
+    let congestion = match congestion {
+        0 => Congestion::Cubic,
+        1 => Congestion::Bbr,
+        2 => Congestion::NewReno,
+        other => {
+            return Err(Error::invalid(format!(
+                "unknown congestion controller {other}"
+            )));
+        }
+    };
+    Ok(TransportSettings {
+        congestion,
+        ..TransportSettings::default()
+    })
+}
+
+fn socket_addr(env: &mut JNIEnv<'_>, host: &JString<'_>, port: jint) -> Result<SocketAddr> {
+    let host: String = env.get_string(host)?.into();
+    let ip = if host.is_empty() {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        host.parse()
+            .map_err(|_| Error::invalid(format!("not an IP literal: {host}")))?
+    };
+    let port = u16::try_from(port).map_err(|_| Error::invalid(format!("invalid port {port}")))?;
+    Ok(SocketAddr::new(ip, port))
+}
+
+/// # Safety
+/// `handle` must be a live connection handle.
+unsafe fn connection<'a>(handle: jlong) -> Result<&'a Arc<QuicConnection>> {
+    // SAFETY: forwarded from the caller.
+    unsafe { handle::as_ref::<Arc<QuicConnection>>(handle) }
+}
+
+pub(super) extern "system" fn bind(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    host: JString<'_>,
+    port: jint,
+    congestion: jint,
+    acceptor: JObject<'_>,
+) -> jlong {
+    guard(&mut env, |env| {
+        let addr = socket_addr(env, &host, port)?;
+        let acceptor = Arc::new(JavaAcceptor::new(env, &acceptor)?);
+        let server = QuicServer::bind(runtime::handle()?, addr, &settings(congestion)?, acceptor)?;
+        Ok(handle::into_raw(server))
+    })
+}
+
+pub(super) extern "system" fn server_port(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    guard(&mut env, |_| {
+        // SAFETY: Java only passes live server handles.
+        let server = unsafe { handle::as_ref::<QuicServer>(handle)? };
+        Ok(jint::from(server.local_addr().port()))
+    })
+}
+
+pub(super) extern "system" fn server_close(_env: JNIEnv<'_>, _class: JClass<'_>, handle: jlong) {
+    // SAFETY: Java frees each server handle exactly once. Dropping closes the endpoint.
+    unsafe { handle::drop_raw::<QuicServer>(handle) };
+}
+
+pub(super) extern "system" fn connect(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    host: JString<'_>,
+    port: jint,
+    server_name: JString<'_>,
+    congestion: jint,
+    timeout_millis: jint,
+    listener: JObject<'_>,
+) -> jlong {
+    guard(&mut env, |env| {
+        let remote = socket_addr(env, &host, port)?;
+        let server_name: String = env.get_string(&server_name)?.into();
+        let listener = Arc::new(JavaConnectionListener::new(env, &listener)?);
+        let timeout = Duration::from_millis(u64::try_from(timeout_millis).unwrap_or(0));
+        let connection = quic::connect(
+            runtime::handle()?,
+            remote,
+            &server_name,
+            &settings(congestion)?,
+            timeout,
+            listener,
+        )?;
+        Ok(handle::into_raw(connection))
+    })
+}
+
+pub(super) extern "system" fn send(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    src: JByteBuffer<'_>,
+    offset: jint,
+    length: jint,
+) {
+    guard(&mut env, |env| {
+        // SAFETY: Java only passes live connection handles.
+        let connection = unsafe { connection(handle)? };
+        let data = Bytes::copy_from_slice(direct_slice(env, &src, offset, length)?);
+        Ok(connection.send(data)?)
+    });
+}
+
+pub(super) extern "system" fn close(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    code: jint,
+    reason: JString<'_>,
+) {
+    guard(&mut env, |env| {
+        // SAFETY: Java only passes live connection handles.
+        let connection = unsafe { connection(handle)? };
+        let reason: String = env.get_string(&reason)?.into();
+        connection.close(code.unsigned_abs(), &reason);
+        Ok(())
+    });
+}
+
+/// Fills `out` and returns `true`, or returns `false` before the handshake completed.
+pub(super) extern "system" fn stats(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    out: JLongArray<'_>,
+) -> jboolean {
+    guard(&mut env, |env| {
+        // SAFETY: Java only passes live connection handles.
+        let Some(stats) = unsafe { connection(handle)? }.stats() else {
+            return Ok(JNI_FALSE);
+        };
+        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        // Order mirrors the indices in `dev.keel.core.nativeio.QuicStats`.
+        let values = [
+            micros(stats.rtt),
+            micros(stats.min_rtt),
+            stats.congestion_window,
+            stats.congestion_events,
+            stats.sent_packets,
+            stats.lost_packets,
+            stats.lost_bytes,
+            stats.udp_tx_bytes,
+            stats.udp_rx_bytes,
+            u64::from(stats.mtu),
+        ]
+        .map(|value| jlong::try_from(value).unwrap_or(jlong::MAX));
+        env.set_long_array_region(&out, 0, &values)?;
+        Ok(JNI_TRUE)
+    })
+}
+
+pub(super) extern "system" fn free(_env: JNIEnv<'_>, _class: JClass<'_>, handle: jlong) {
+    // SAFETY: Java frees each connection handle exactly once.
+    unsafe { handle::drop_raw::<Arc<QuicConnection>>(handle) };
+}

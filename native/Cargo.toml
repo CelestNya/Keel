@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nettest-core", "crates/nettest-jni", "crates/nettest-tools"]
+members = ["crates/keel-core", "crates/keel-jni", "crates/keel-tools"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +11,7 @@ repository = "https://github.com/nettest-mc/nettest"
 publish = false
 
 [workspace.dependencies]
-nettest-core = { path = "crates/nettest-core" }
+keel-core = { path = "crates/keel-core" }
 
 bytes = "1.12"
 flate2 = "1.1"

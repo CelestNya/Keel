@@ -1,6 +1,6 @@
 <div align="center">
 
-# NetTest
+# Keel（龙骨）
 
 **为 Minecraft 多人游戏提供 QUIC 传输。**
 
@@ -10,7 +10,7 @@
 
 > [!WARNING]
 > 项目处于早期开发阶段。Fabric 1.21.1 已支持通过 QUIC 登录和游玩。
-> 当前沿用原版压缩和加密，原生 zstd 编解码器仅在测试中使用。NetTest 是暂定名。
+> 当前沿用原版压缩和加密，原生 zstd 编解码器仅在测试中使用。
 
 ## 试用 QUIC
 
@@ -18,11 +18,11 @@
 客户端日志会显示 `QUIC connected to`，服务端会显示 `QUIC accepted from`。
 服务器列表刷新也会建立 QUIC 连接，验证进服时请核对服务端接收连接的地址、端口与玩家登录日志是否一致。
 
-- 客户端默认等待 1500 毫秒。QUIC 或 NetTest 握手失败、超时时自动改用原版 TCP。游戏中掉线不会自动重连。
+- 客户端默认等待 1500 毫秒。QUIC 或 Keel 握手失败、超时时自动改用原版 TCP。游戏中掉线不会自动重连。
 - 未安装 Mod 的玩家仍可通过原版 TCP 进服。
-- 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/nettest stats`、`/nettest packets`
-  和 `/nettest trace`，详见[网络测量](docs/measurement.md)。
-- 在 `config/nettest.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
+- 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/keel stats`、`/keel packets`
+  和 `/keel trace`，详见[网络测量](docs/measurement.md)。
+- 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
 

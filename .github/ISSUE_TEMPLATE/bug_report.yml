@@ -6,8 +6,8 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: NetTest, Minecraft and mod loader versions, OS and architecture
-      placeholder: NetTest 0.1.0, Minecraft 1.21.1, Fabric 0.17.3, Windows 11 x86_64
+      description: Keel, Minecraft and mod loader versions, OS and architecture
+      placeholder: Keel 0.1.0, Minecraft 1.21.1, Fabric 0.17.3, Windows 11 x86_64
     validations:
       required: true
   - type: textarea

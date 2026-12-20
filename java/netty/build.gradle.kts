@@ -1,5 +1,5 @@
 plugins {
-    id("nettest.java-library")
+    id("keel.java-library")
 }
 
 description = "Netty integration: QUIC channels, the session codec and transport selection."
@@ -13,12 +13,12 @@ dependencies {
     testImplementation(libs.netty.codec)
 }
 
-// TraceWriterTest compares its output with the fixture read by nettest-tools' Rust tests.
+// TraceWriterTest compares its output with the fixture read by keel-tools' Rust tests.
 // Regenerate it with `./gradlew :java:netty:test -PupdateFixtures`.
 tasks.test {
-    val fixtures = rootProject.layout.projectDirectory.dir("native/crates/nettest-tools/tests/fixtures")
-    systemProperty("nettest.fixtures", fixtures.asFile.absolutePath)
+    val fixtures = rootProject.layout.projectDirectory.dir("native/crates/keel-tools/tests/fixtures")
+    systemProperty("keel.fixtures", fixtures.asFile.absolutePath)
     if (providers.gradleProperty("updateFixtures").isPresent) {
-        systemProperty("nettest.updateFixtures", "true")
+        systemProperty("keel.updateFixtures", "true")
     }
 }
