@@ -14,7 +14,7 @@ Every remote connection (QUIC or TCP) is measured on three layers:
 | stream | Keel hello and encoded frames on QUIC, vanilla stream bytes on TCP | F3, `/keel stats` |
 | transport | QUIC only: RTT, loss, congestion window, path MTU and UDP bytes | F3, `/keel stats` |
 
-**Client.** The F3 screen shows two extra lines while connected to a server:
+**Client.** The F3 screen shows connection statistics while connected to a server.
 
 ```
 Keel QUIC: rx 61.2 KiB/s tx 2.1 KiB/s | rx stream ratio 21.5% | REC
@@ -31,6 +31,22 @@ The stream ratio compares received stream bytes with uncompressed packet bytes.
 
 QUIC counts a packet as lost when it is declared lost, including spurious
 declarations, so its loss rate can exceed the rate a simulator was set to.
+
+## Measuring chunk deduplication
+
+After the first eligible chunk, F3 and `/keel stats` report the fraction of
+4 KiB blocks sent by reference, the net byte reduction before length framing
+and zstd, and the current cached payload. The byte reduction includes record
+overhead and can be negative when visiting new terrain.
+
+Compare the same route in two fresh sessions, first with
+`chunkCache.enabled=false` and then with the default. Include a return trip
+after enough chunk traffic to exceed the zstd window. Keep view distance,
+movement speed, world state and compression settings fixed. Check packet
+totals for comparable workloads, then compare stream bytes and UDP totals.
+Zstd already compresses repeated bytes, so hit rate alone cannot predict
+bandwidth savings. The Rust `keel-trace bench` command models the baseline
+without the optional Java packet transform.
 
 ## Packet traces
 

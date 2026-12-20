@@ -1,6 +1,7 @@
 package dev.keel.netty;
 
 import dev.keel.core.nativeio.QuicStats;
+import dev.keel.netty.chunk.ChunkStats;
 
 import java.util.Locale;
 
@@ -41,6 +42,14 @@ public final class TrafficFormat {
                 bytes(stats.congestionWindow()), stats.mtu())
                 + (stats.recovering() ? " | recovering" : "")
                 + (stats.resumptions() == 0 ? "" : " | resumed " + stats.resumptions());
+    }
+
+    /** These byte deltas precede zstd and do not estimate UDP traffic. */
+    public static String chunks(ChunkStats stats) {
+        long saved = stats.savedBytes();
+        String delta = saved < 0 ? bytes(-saved) + " overhead" : bytes(saved) + " saved";
+        return "chunk cache " + percent(stats.hits(), stats.blocks()) + " hits, "
+                + delta + " before zstd, " + bytes(stats.retainedBytes()) + " held";
     }
 
     /** Formats a duration in milliseconds, e.g. {@code 1h02m} or {@code 45s}. */

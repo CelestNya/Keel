@@ -1,0 +1,40 @@
+package dev.keel.netty.chunk;
+
+/** One event-loop writer. Readers on other threads may observe slightly stale counters. */
+public final class ChunkStats {
+    private volatile long packets;
+    private volatile long blocks;
+    private volatile long hits;
+    private volatile long saved;
+    private volatile int retained;
+
+    void record(int count, int references, int delta, int bytes) {
+        blocks += count;
+        hits += references;
+        saved += delta;
+        retained = bytes;
+        packets++;
+    }
+
+    public long packets() {
+        return packets;
+    }
+
+    public long blocks() {
+        return blocks;
+    }
+
+    public long hits() {
+        return hits;
+    }
+
+    /** Net reduction before length framing and zstd. Can be negative for cold caches. */
+    public long savedBytes() {
+        return saved;
+    }
+
+    /** Payload storage only, excluding the index and object headers. */
+    public int retainedBytes() {
+        return retained;
+    }
+}

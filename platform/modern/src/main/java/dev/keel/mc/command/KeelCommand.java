@@ -6,6 +6,7 @@ import dev.keel.mc.KeelMod;
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.TrafficFormat;
+import dev.keel.netty.chunk.ChunkStats;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.Connection;
@@ -63,6 +64,10 @@ public final class KeelCommand {
             if (quic != null) {
                 line.append(" | ").append(TrafficFormat.quic(quic))
                         .append(" udp tx ").append(TrafficFormat.bytes(quic.udpBytesSent()));
+            }
+            ChunkStats chunks = metrics.chunkStats();
+            if (chunks != null && chunks.packets() > 0) {
+                line.append(" | ").append(TrafficFormat.chunks(chunks));
             }
             if (metrics.tracing()) {
                 line.append(" | REC");

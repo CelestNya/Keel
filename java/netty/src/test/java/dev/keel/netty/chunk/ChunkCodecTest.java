@@ -1,0 +1,179 @@
+package dev.keel.netty.chunk;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.CorruptedFrameException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+
+import static dev.keel.netty.chunk.ChunkDictionary.BLOCK_SIZE;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ChunkCodecTest {
+    private final ChunkEncoder encoder = new ChunkEncoder();
+    private final ChunkStats sent = new ChunkStats();
+    private final ChunkStats received = new ChunkStats();
+    private final EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(received));
+
+    @AfterEach
+    void close() {
+        client.finishAndReleaseAll();
+    }
+
+    private ByteBuf encode(byte[] data) {
+        ByteBuf packet = Unpooled.directBuffer().writeShort(42).writeBytes(data).skipBytes(2);
+        encoder.encode(packet, sent);
+        assertEquals(42, packet.getShort(0));
+        assertEquals(2, packet.readerIndex());
+        return packet;
+    }
+
+    private int exchange(byte[] data) {
+        return deliver(encode(data), data);
+    }
+
+    private int deliver(ByteBuf record, byte[] data) {
+        int length = record.readableBytes();
+        assertTrue(client.writeInbound(record));
+        ByteBuf restored = client.readInbound();
+        try {
+            assertArrayEquals(data, ByteBufUtil.getBytes(restored));
+            assertEquals(sent.hits(), received.hits());
+            assertEquals(sent.savedBytes(), received.savedBytes());
+            assertEquals(sent.retainedBytes(), received.retainedBytes());
+        } finally {
+            restored.release();
+        }
+        return length;
+    }
+
+    @Test
+    void exactAndPartialHitsIncludeShortTailAndPreservePacketBytes() {
+        byte[] data = new byte[2 * BLOCK_SIZE + 13];
+        new Random(31).nextBytes(data);
+        int header = ChunkCache.HEADER + 3 * Integer.BYTES;
+        assertEquals(data.length + header, exchange(data));
+        assertEquals(header, exchange(data));
+        data[BLOCK_SIZE + 1] ^= 1;
+        assertEquals(header + BLOCK_SIZE, exchange(data));
+        data[data.length - 1] ^= 1;
+        assertEquals(header + 13, exchange(data));
+        assertEquals(7, received.hits());
+        assertEquals(12, received.blocks());
+    }
+
+    @Test
+    void identicalBlocksWithinOnePacketShareStorage() {
+        byte[] data = new byte[512 << 10];
+        exchange(data);
+        assertEquals(BLOCK_SIZE, received.retainedBytes());
+        assertEquals(data.length / BLOCK_SIZE - 1, received.hits());
+    }
+
+    @Test
+    void outOfRangePacketsPassThroughWithoutTouchingHistory() {
+        for (int length : new int[]{1, 1023, (512 << 10) + 1}) {
+            assertEquals(length, exchange(new byte[length]));
+        }
+        assertEquals(0, sent.packets());
+        assertEquals(0, received.packets());
+    }
+
+    @Test
+    void fifoWrapsWithoutReusingStaleIds() {
+        byte[] first = new byte[BLOCK_SIZE];
+        exchange(first);
+        ByteBuf stale = encode(first);
+        try {
+            deliver(stale.retainedDuplicate(), first);
+            Random random = new Random(85);
+            byte[] burst = new byte[512 << 10];
+            for (int i = 0; i < ChunkDictionary.SLOTS * BLOCK_SIZE / burst.length; i++) {
+                random.nextBytes(burst);
+                exchange(burst);
+            }
+            assertEquals(8 << 20, received.retainedBytes());
+            assertTrue(exchange(first) > first.length);
+            reject(stale.retain());
+        } finally {
+            stale.release();
+        }
+    }
+
+    @Test
+    void referencesCannotCrossConnections() {
+        encode(new byte[BLOCK_SIZE]).release();
+        reject(encode(new byte[BLOCK_SIZE]));
+    }
+
+    @Test
+    void corruptLiteralNeverReachesPacketDecoder() {
+        ByteBuf record = encode(new byte[BLOCK_SIZE]);
+        record.setByte(record.writerIndex() - 1, 1);
+        reject(record);
+    }
+
+    @Test
+    void rejectsTruncatedTable() {
+        ByteBuf record = encode(new byte[BLOCK_SIZE]);
+        reject(record.writerIndex(record.readerIndex() + ChunkCache.HEADER + 3));
+    }
+
+    @Test
+    void rejectsOversizedExpansionBeforeAllocating() {
+        ByteBuf record = encode(new byte[BLOCK_SIZE]);
+        reject(record.setInt(record.readerIndex() + 5, Integer.MAX_VALUE));
+    }
+
+    @Test
+    void rejectsTrailingBytes() {
+        reject(encode(new byte[BLOCK_SIZE]).writeByte(1));
+    }
+
+    @Test
+    void limitsAggregateExpansionWithinOneRead() {
+        byte[] data = new byte[512 << 10];
+        exchange(data);
+        ByteBuf repeated = encode(data);
+        try {
+            for (int i = 0; i < 32; i++) {
+                client.pipeline().fireChannelRead(repeated.retainedDuplicate());
+                ByteBuf packet = client.readInbound();
+                assertEquals(data.length, packet.readableBytes());
+                packet.release();
+            }
+            reject(repeated.retainedDuplicate());
+        } finally {
+            repeated.release();
+        }
+    }
+
+    @Test
+    void nonQuicChannelsNeverInstallOrTransform() {
+        EmbeddedChannel tcp = new EmbeddedChannel();
+        try {
+            ChunkCache.install(tcp, false, "missing");
+            assertNull(ChunkCache.stats(tcp));
+            ByteBuf packet = Unpooled.buffer().writeZero(BLOCK_SIZE);
+            try {
+                ChunkCache.encode(tcp, packet);
+                assertEquals(BLOCK_SIZE, packet.readableBytes());
+                assertEquals(0, packet.getInt(0));
+            } finally {
+                packet.release();
+            }
+        } finally {
+            tcp.finishAndReleaseAll();
+        }
+    }
+
+    private void reject(ByteBuf record) {
+        assertThrows(CorruptedFrameException.class, () -> client.writeInbound(record));
+        assertFalse(client.isOpen());
+        assertNull(client.readInbound());
+    }
+}

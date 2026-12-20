@@ -33,9 +33,10 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
         &[
             native!("nativeVersion", "()Ljava/lang/String;", system::native_version),
             native!("initialize", "(II)V", system::initialize),
-            native!("sessionCreate", "(ZIIII)J", session::create),
+            native!("sessionCreate", "(ZIIIII)J", session::create),
             native!("sessionWrite", "(JLjava/nio/ByteBuffer;II)I", session::write),
             native!("sessionRead", "(JLjava/nio/ByteBuffer;II)I", session::read),
+            native!("sessionCapabilities", "(J)I", session::capabilities),
             native!("sessionPeerAccepted", "(J)Z", session::peer_accepted),
             native!("sessionPendingWire", "(J)I", session::pending_wire),
             native!("sessionPendingApp", "(J)I", session::pending_app),

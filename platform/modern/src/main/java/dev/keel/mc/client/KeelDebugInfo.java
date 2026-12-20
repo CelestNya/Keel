@@ -5,6 +5,7 @@ import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.PacketCounter;
 import dev.keel.netty.TrafficFormat;
+import dev.keel.netty.chunk.ChunkStats;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 
@@ -48,6 +49,10 @@ public final class KeelDebugInfo {
         if (quic != null) {
             lines.add("QUIC " + TrafficFormat.quic(quic) + " | udp rx " + TrafficFormat.rate(rates[2])
                     + " tx " + TrafficFormat.rate(rates[3]));
+        }
+        ChunkStats chunks = metrics.chunkStats();
+        if (chunks != null && chunks.packets() > 0) {
+            lines.add("Keel " + TrafficFormat.chunks(chunks));
         }
     }
 

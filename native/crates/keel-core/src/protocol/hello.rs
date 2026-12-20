@@ -34,7 +34,7 @@ const SERVER_FIXED_LEN: usize = 1 + 2 + 4 + CODEC_LEN + 2;
 pub struct ClientHello {
     /// Protocol revision spoken by the client.
     pub version: u16,
-    /// Capability bits advertised by the client. No bits are defined yet.
+    /// Capability bits advertised by the client.
     pub capabilities: u32,
     /// Codec the client uses for client-to-server frames.
     pub codec: CodecParams,

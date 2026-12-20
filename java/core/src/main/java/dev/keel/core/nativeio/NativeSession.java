@@ -13,6 +13,9 @@ public final class NativeSession implements AutoCloseable {
     public static final int ALGORITHM_IDENTITY = 0;
     public static final int ALGORITHM_ZSTD = 1;
 
+    /** Hello capability for clientbound chunk records on the ordered stream. */
+    public static final int CAPABILITY_CHUNK_CACHE = 1;
+
     private long handle;
 
     private NativeSession(long handle) {
@@ -22,13 +25,25 @@ public final class NativeSession implements AutoCloseable {
     /** Creates a client session; its hello is immediately pending in the wire output. */
     public static NativeSession client(int algorithm, int level, int windowLog, int maxPeerWindowLog)
             throws NativeException {
-        return new NativeSession(NativeBridge.sessionCreate(false, algorithm, level, windowLog, maxPeerWindowLog));
+        return create(false, algorithm, level, windowLog, maxPeerWindowLog, 0);
     }
 
     /** Creates a server session that waits for the client's hello. */
     public static NativeSession server(int algorithm, int level, int windowLog, int maxPeerWindowLog)
             throws NativeException {
-        return new NativeSession(NativeBridge.sessionCreate(true, algorithm, level, windowLog, maxPeerWindowLog));
+        return create(true, algorithm, level, windowLog, maxPeerWindowLog, 0);
+    }
+
+    /** Creates a session advertising the optional features implemented by its application. */
+    public static NativeSession create(boolean server, int algorithm, int level, int windowLog,
+                                       int maxPeerWindowLog, int capabilities) throws NativeException {
+        return new NativeSession(NativeBridge.sessionCreate(server, algorithm, level, windowLog,
+                maxPeerWindowLog, capabilities));
+    }
+
+    /** Features selected by both peers, or zero before acceptance. */
+    public int capabilities() throws NativeException {
+        return NativeBridge.sessionCapabilities(handle());
     }
 
     /** Encodes Minecraft bytes; returns the number of wire bytes now pending. */

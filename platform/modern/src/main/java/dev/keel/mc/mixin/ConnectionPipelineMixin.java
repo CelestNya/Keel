@@ -1,6 +1,7 @@
 package dev.keel.mc.mixin;
 
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.chunk.ChunkCache;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
@@ -10,9 +11,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Measures every remote connection, over QUIC or TCP. */
+/** Installs per-connection handlers after vanilla has configured the pipeline. */
 @Mixin(Connection.class)
-abstract class ConnectionMetricsMixin {
+abstract class ConnectionPipelineMixin {
     @Shadow
     public abstract boolean isMemoryConnection();
 
@@ -20,9 +21,11 @@ abstract class ConnectionMetricsMixin {
     public abstract PacketFlow getReceiving();
 
     @Inject(method = "channelActive", at = @At("TAIL"))
-    private void keel$measure(ChannelHandlerContext ctx, CallbackInfo ci) {
+    private void keel$install(ChannelHandlerContext ctx, CallbackInfo ci) {
         if (!isMemoryConnection()) {
-            ConnectionMetrics.install(ctx.channel(), getReceiving() == PacketFlow.SERVERBOUND);
+            boolean server = getReceiving() == PacketFlow.SERVERBOUND;
+            ConnectionMetrics.install(ctx.channel(), server);
+            ChunkCache.install(ctx.channel(), server, "splitter");
         }
     }
 }

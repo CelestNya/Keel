@@ -20,12 +20,15 @@ final class NativeBridge {
 
     static native void initialize(int logLevel, int ioThreads) throws NativeException;
 
-    static native long sessionCreate(boolean server, int algorithm, int level, int windowLog, int maxPeerWindowLog)
+    static native long sessionCreate(boolean server, int algorithm, int level, int windowLog, int maxPeerWindowLog,
+                                     int capabilities)
             throws NativeException;
 
     static native int sessionWrite(long session, ByteBuffer src, int offset, int length) throws NativeException;
 
     static native int sessionRead(long session, ByteBuffer src, int offset, int length) throws NativeException;
+
+    static native int sessionCapabilities(long session) throws NativeException;
 
     static native boolean sessionPeerAccepted(long session) throws NativeException;
 

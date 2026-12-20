@@ -34,6 +34,10 @@
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
 - `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
+- `chunkCache.enabled=true` 默认开启[区块去重](docs/architecture.md#chunk-deduplication)，需要两端都支持。
+  每条连接在两端各缓存最多 8 MiB 的区块数据，任一端设为 `false` 即可关闭。
+  F3 和 `/keel stats` 显示分块命中率、zstd 压缩前的净节省量和当前缓存数据量。
+  断线恢复保留缓存，重新登录会清空。
 - 拥塞控制默认使用 `quic.congestion=cubic`。丢包较多时可以在发送端试用 `bbr`（区块下发时改服务端），
   用[弱网模拟器](docs/measurement.md#comparing-congestion-controllers)对比耗时和 UDP 流量。
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。

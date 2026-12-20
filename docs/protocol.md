@@ -76,8 +76,10 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
 - The server rejects the client's codec (`status = 2`) if `window_log` exceeds its
   memory limit. A version it does not speak gets `status = 1`. Every status other
   than `0` (accepted) ends the session after the reply is sent.
-- No capability bits are defined yet. `ext` is reserved for future revisions and
-  must be ignored.
+- The client offers a bit mask. The server returns its intersection with local
+  support. Only agreed features apply after acceptance. Bit 0 (`0x00000001`)
+  enables clientbound chunk records. Earlier revision 4 peers send zero and
+  keep the original framing. Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -106,6 +108,34 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
   batches can still reference earlier data. Frames therefore have to be decoded
   strictly in order. The decoder rejects more than 16 MiB of buffered output
   across batches, including multiple frames delivered by one transport read.
+
+## Chunk records
+
+With capability bit 0, an eligible clientbound chunk packet can be replaced
+inside its normal Minecraft length prefix. The transform runs before zstd.
+The outer length counts the encoded record. All other packets pass through.
+
+```text
+record := FF FF FF FF 0F | size:u32 | crc32:u32 | token[count]:u32 | literals
+count  := ceil(size / 4096)
+```
+
+The marker encodes invalid packet ID -1. Size is the original packet length
+including its ID and excluding the outer length. CRC32 (IEEE) covers the
+same bytes. Size must be between 1024 and 524288 inclusive. Split at every
+4096 bytes starting at the packet ID. The final block may be shorter.
+
+Process tokens left to right. Zero consumes the next block from the packed
+literal section and stores it in slot `next % 2048` with ID `next`. Start
+at 1 and increment after each insertion, wrapping from 2147483647 to 1.
+A positive reference retrieves the exact ID from its slot without changing
+the dictionary. Encoders must check byte equality before emitting a reference.
+A checksum provides a consistency check only.
+
+Close on a missing ID, wrong block length, truncated or trailing data,
+checksum mismatch or more than 16 MiB of reconstructed chunk bytes in a
+single Netty read cycle. The receiver releases no partial packet. Falling
+back mid-session would leave the two dictionaries out of sync.
 
 ## Security
 

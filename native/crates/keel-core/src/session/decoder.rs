@@ -10,6 +10,7 @@ use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ServerHello};
 pub struct Decoder {
     state: State,
     max_peer_window_log: u8,
+    capabilities: u32,
     pending: Vec<u8>,
     stats: SessionStats,
 }
@@ -23,23 +24,30 @@ enum State {
 }
 
 impl Decoder {
-    pub(super) fn awaiting_server_hello(max_peer_window_log: u8) -> Self {
-        Self::with_state(State::AwaitingServerHello, max_peer_window_log, 0)
+    pub(super) fn awaiting_server_hello(max_peer_window_log: u8, offered: u32) -> Self {
+        Self::with_state(State::AwaitingServerHello, max_peer_window_log, 0, offered)
     }
 
     pub(super) fn established(
         decompressor: Decompressor,
         max_peer_window_log: u8,
         handshake_bytes: usize,
+        capabilities: u32,
     ) -> Self {
         Self::with_state(
             State::Established(decompressor),
             max_peer_window_log,
             handshake_bytes,
+            capabilities,
         )
     }
 
-    fn with_state(state: State, max_peer_window_log: u8, handshake_bytes: usize) -> Self {
+    fn with_state(
+        state: State,
+        max_peer_window_log: u8,
+        handshake_bytes: usize,
+        capabilities: u32,
+    ) -> Self {
         let stats = SessionStats {
             wire_bytes_in: handshake_bytes as u64,
             ..SessionStats::default()
@@ -47,6 +55,7 @@ impl Decoder {
         Self {
             state,
             max_peer_window_log,
+            capabilities,
             pending: Vec::new(),
             stats,
         }
@@ -87,6 +96,12 @@ impl Decoder {
         matches!(self.state, State::Established(_))
     }
 
+    /// Application features agreed by both peers. Zero until the reply is validated.
+    #[must_use]
+    pub fn capabilities(&self) -> u32 {
+        if self.ready() { self.capabilities } else { 0 }
+    }
+
     /// Byte counters of this half.
     #[must_use]
     pub fn stats(&self) -> SessionStats {
@@ -105,6 +120,7 @@ impl Decoder {
                         return Ok(consumed);
                     };
                     self.state = State::Established(self.accept_server_hello(&hello)?);
+                    self.capabilities &= hello.capabilities;
                     consumed += len;
                 }
                 State::Established(decompressor) => {

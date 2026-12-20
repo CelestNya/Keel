@@ -22,7 +22,7 @@ versions and mod loaders.
 ## Fabric 1.21.1 data path
 
 ```
-Minecraft packet handlers ↔ vanilla framing
+Minecraft packet handlers ↔ optional chunk cache ↔ vanilla framing
                           ↔ QuicChannel ↔ NativeSession (streaming zstd)
                           ↔ Minecraft login ciphers when enabled
                           ↔ one bidirectional QUIC stream
@@ -50,6 +50,30 @@ passing larger buffers individually. It hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.
 TCP uses the original Minecraft pipeline.
+
+## Chunk deduplication
+
+The platform identifies `ClientboundLevelChunkWithLightPacket` by class. The
+server records the original bytes and passes the serialized packet to the
+cache before length framing. The client restores it immediately after the
+vanilla length splitter. Both the Minecraft decoder and trace writer therefore
+see the normal packet. The cache never needs to interpret coordinates, NBT,
+light arrays or modded registry IDs.
+
+The `dev.keel.netty.chunk` package owns the [record format](protocol.md#chunk-records).
+`ChunkEncoder` uses a CRC32 index followed by exact byte comparison.
+`ChunkDecoder` validates references, sizes and a packet checksum. Both use
+`ChunkDictionary` with the same insertion order. Only literals occupy new
+slots. Hits can reference earlier blocks in the current packet. A changed
+block travels as a literal unless an identical copy already exists.
+
+The ordered channel owns both the dictionary and its counters. Transport
+recovery delivers the missing encoded suffix exactly once, preserving this
+order. A new login always starts empty. There is no disk cache or sharing
+between players. Each side retains at most 8 MiB of payload per negotiated
+connection plus metadata. The server also holds a bounded lookup index.
+Servers with many players should include this in their heap budget or set
+`chunkCache.enabled=false` before startup.
 
 ## Connection setup
 

@@ -57,6 +57,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private volatile long wireBytesSent;
     private volatile long wireBytesReceived;
     private NativeSession session;
+    private int capabilities;
     private Cipher decrypt;
     private Cipher encrypt;
     private ScheduledFuture<?> timeout;
@@ -108,8 +109,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             int level = settings.compressionLevel();
             int window = settings.compressionWindowLog();
             int limit = settings.maxPeerWindowLog();
-            session = server ? NativeSession.server(NativeSession.ALGORITHM_ZSTD, level, window, limit)
-                    : NativeSession.client(NativeSession.ALGORITHM_ZSTD, level, window, limit);
+            int offer = settings.chunkCacheEnabled() ? NativeSession.CAPABILITY_CHUNK_CACHE : 0;
+            session = NativeSession.create(server, NativeSession.ALGORITHM_ZSTD, level, window, limit, offer);
             if (!server) {
                 connection = QuicConnection.connect(remote, settings.congestion(), deadline,
                         settings.resumeGraceSeconds(), this);
@@ -234,6 +235,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 return;
             }
             claim = null;
+            capabilities = session.capabilities();
             // Merge adjacent flushes until read-complete or the next event-loop task.
             // Netty also flushes on close, loss of writability or the 32nd request.
             pipeline().addFirst("keel_flush", new FlushConsolidationHandler(32, true));
@@ -344,6 +346,11 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 wire.release();
             }
         }
+    }
+
+    /** Negotiated application features, available when the pipeline becomes active. */
+    public boolean supports(int feature) {
+        return (capabilities & feature) == feature;
     }
 
     /** QUIC transport statistics, or {@code null} before the handshake and after close. Thread-safe. */

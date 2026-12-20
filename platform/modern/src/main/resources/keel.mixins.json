@@ -7,7 +7,7 @@
     "CommandsMixin",
     "ConnectionAccessor",
     "ConnectionEncryptionMixin",
-    "ConnectionMetricsMixin",
+    "ConnectionPipelineMixin",
     "PacketDecoderMixin",
     "PacketEncoderMixin",
     "ServerKeepAliveMixin",

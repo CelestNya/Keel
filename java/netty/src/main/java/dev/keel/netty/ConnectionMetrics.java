@@ -2,6 +2,8 @@ package dev.keel.netty;
 
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.QuicStats;
+import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.chunk.ChunkStats;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
@@ -187,6 +189,11 @@ public final class ConnectionMetrics {
     public QuicStats quicStats() {
         QuicChannel quic = quic();
         return quic == null ? null : quic.quicStats();
+    }
+
+    /** Session-local chunk counters, or null when the feature is inactive. */
+    public ChunkStats chunkStats() {
+        return ChunkCache.stats(channel);
     }
 
     public SocketAddress remoteAddress() {

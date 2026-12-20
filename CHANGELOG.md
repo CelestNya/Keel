@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Negotiate per-session chunk deduplication on QUIC. Set `chunkCache.enabled=false`
+  on either endpoint to opt out. F3 and `/keel stats` report cache usage.
+
 ### Changed
 
 - Protocol revision 4 restores an interrupted QUIC stream on a new connection

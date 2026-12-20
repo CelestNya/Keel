@@ -76,6 +76,15 @@ impl Session {
         matches!(&self.state, State::Established { decoder, .. } if decoder.ready())
     }
 
+    /// Application features selected by the handshake.
+    #[must_use]
+    pub fn capabilities(&self) -> u32 {
+        match &self.state {
+            State::Established { decoder, .. } => decoder.capabilities(),
+            _ => 0,
+        }
+    }
+
     /// Encodes `payload` into frames queued in [`wire`](Self::wire).
     ///
     /// # Errors

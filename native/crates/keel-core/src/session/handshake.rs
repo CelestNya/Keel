@@ -19,12 +19,14 @@ pub fn client_handshake(
 ) -> Result<(Vec<u8>, Encoder, Decoder), SessionError> {
     let compressor = Compressor::new(config.codec)?;
     let mut hello = Vec::new();
-    ClientHello::new(config.codec).encode(&mut hello);
+    let mut offer = ClientHello::new(config.codec);
+    offer.capabilities = config.capabilities;
+    offer.encode(&mut hello);
     let encoder = Encoder::new(compressor, hello.len());
     Ok((
         hello,
         encoder,
-        Decoder::awaiting_server_hello(config.max_peer_window_log),
+        Decoder::awaiting_server_hello(config.max_peer_window_log, config.capabilities),
     ))
 }
 
@@ -91,7 +93,9 @@ impl ServerHandshake {
         let compressor = Compressor::new(self.config.codec)?;
 
         let mut reply = Vec::new();
-        ServerHello::accepted(self.config.codec).encode(&mut reply);
+        let mut answer = ServerHello::accepted(self.config.codec);
+        answer.capabilities = hello.capabilities & self.config.capabilities;
+        answer.encode(&mut reply);
         let mut leftover = std::mem::take(&mut self.buffer);
         leftover.drain(..len);
         Ok(Some(Accepted {
@@ -100,6 +104,7 @@ impl ServerHandshake {
                 decompressor,
                 self.config.max_peer_window_log,
                 handshake_in,
+                answer.capabilities,
             ),
             reply,
             leftover,

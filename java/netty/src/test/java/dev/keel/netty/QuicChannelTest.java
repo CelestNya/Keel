@@ -4,6 +4,7 @@ import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.core.nativeio.QuicStats;
+import dev.keel.netty.chunk.ChunkCache;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -69,6 +70,40 @@ class QuicChannelTest {
                     }
                 });
         return FallbackConnector.connect(bootstrap, host, port, settings);
+    }
+
+    @Test
+    void eitherEndpointCanDisableChunkCachingWithoutLosingQuic(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("keel.properties");
+        Files.write(file, java.util.Collections.singletonList("chunkCache.enabled=false"));
+        KeelConfig off = KeelConfig.load(file);
+        KeelConfig on = KeelConfig.DEFAULTS;
+        for (KeelConfig serverSettings : new KeelConfig[]{on, off}) {
+            for (KeelConfig clientSettings : new KeelConfig[]{on, off}) {
+                CompletableFuture<Channel> accepted = new CompletableFuture<>();
+                ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+                    @Override protected void initChannel(Channel channel) {
+                        ChunkCache.install(channel, true, "splitter");
+                        accepted.complete(channel);
+                    }
+                };
+                try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                        QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, serverSettings))) {
+                    Channel client = connect(server.port(), channel -> {
+                        channel.pipeline().addLast("splitter", new ChannelInboundHandlerAdapter());
+                        ChunkCache.install(channel, false, "splitter");
+                    }, clientSettings).sync().channel();
+                    try {
+                        assertInstanceOf(QuicChannel.class, client);
+                        boolean expected = serverSettings == on && clientSettings == on;
+                        assertEquals(expected, ChunkCache.stats(client) != null);
+                        assertEquals(expected, ChunkCache.stats(accepted.get(3, TimeUnit.SECONDS)) != null);
+                    } finally {
+                        client.close().sync();
+                    }
+                }
+            }
+        }
     }
 
     @Test
@@ -332,9 +367,10 @@ class QuicChannelTest {
         }
     }
 
-    private static KeelConfig raceConfig(Path dir) throws IOException {
+    private static KeelConfig raceConfig(Path dir, int quicPort) throws IOException {
         Path file = dir.resolve("keel.properties");
-        Files.write(file, java.util.Arrays.asList("connect.quicTimeoutMillis=10000", "connect.tcpDelayMillis=0"));
+        Files.write(file, java.util.Arrays.asList("connect.quicTimeoutMillis=10000",
+                "connect.tcpDelayMillis=0", "quic.port=" + quicPort));
         return KeelConfig.load(file);
     }
 
@@ -349,7 +385,7 @@ class QuicChannelTest {
                             active.incrementAndGet();
                             ctx.fireChannelActive();
                         }
-                    }), raceConfig(dir));
+                    }), raceConfig(dir, 0));
             assertTrue(attempt.await(3, TimeUnit.SECONDS), "TCP waited for the 10s QUIC timeout");
             Channel winner = attempt.sync().channel();
             try (Socket peer = tcp.accept()) {
@@ -368,9 +404,14 @@ class QuicChannelTest {
         ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
             @Override protected void initChannel(Channel channel) {}
         };
-        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
-                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
-            Channel winner = connect(server.port(), channel -> {}, raceConfig(dir)).sync().channel();
+        // A random UDP port can have a live TCP listener. Reserve an independent
+        // non-listening TCP port so the failure is deterministic.
+        try (Socket reserved = new Socket();
+             QuicServer server = QuicServer.bind(host, 0, "cubic",
+                     QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            reserved.bind(new InetSocketAddress(host, 0));
+            Channel winner = connect(reserved.getLocalPort(), channel -> {}, raceConfig(dir, server.port()))
+                    .sync().channel();
             try {
                 assertInstanceOf(QuicChannel.class, winner);
                 assertEquals(1, initialized.get());

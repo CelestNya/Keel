@@ -40,6 +40,7 @@ pub(super) extern "system" fn create(
     level: jint,
     window_log: jint,
     max_peer_window_log: jint,
+    capabilities: jint,
 ) -> jlong {
     guard(&mut env, |_| {
         let role = if server != 0 {
@@ -48,6 +49,7 @@ pub(super) extern "system" fn create(
             Role::Client
         };
         let config = SessionConfig {
+            capabilities: u32::from_ne_bytes(capabilities.to_ne_bytes()),
             codec: codec_params(algorithm, level, window_log)?,
             max_peer_window_log: u8::try_from(max_peer_window_log)
                 .map_err(|_| Error::invalid("max peer window log out of range"))?,
@@ -85,6 +87,19 @@ pub(super) extern "system" fn read(
         let session = unsafe { session(handle)? };
         session.read(direct_slice(env, &src, offset, length)?)?;
         Ok(to_jint(session.app().len()))
+    })
+}
+
+pub(super) extern "system" fn capabilities(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    guard(&mut env, |_| {
+        // SAFETY: Java confines sessions to their channel's event loop.
+        Ok(jint::from_ne_bytes(
+            unsafe { session(handle)? }.capabilities().to_ne_bytes(),
+        ))
     })
 }
 

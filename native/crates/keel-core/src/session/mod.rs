@@ -46,6 +46,8 @@ pub enum Role {
 /// Local settings of a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionConfig {
+    /// Optional application features supported by the caller.
+    pub capabilities: u32,
     /// Codec used for frames this side sends.
     pub codec: CodecParams,
     /// Largest zstd window (as a base-2 logarithm) the peer may ask us to allocate.
@@ -55,6 +57,7 @@ pub struct SessionConfig {
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
+            capabilities: 0,
             codec: CodecParams::Zstd {
                 level: 3,
                 window_log: 22,

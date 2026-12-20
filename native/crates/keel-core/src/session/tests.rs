@@ -10,6 +10,7 @@ const ZSTD: CodecParams = CodecParams::Zstd {
 fn config(codec: CodecParams) -> SessionConfig {
     SessionConfig {
         codec,
+        capabilities: 0,
         max_peer_window_log: 24,
     }
 }
@@ -194,4 +195,33 @@ fn tiny_batches_preserve_stream_history_and_size_limits() {
     }
     assert!(frame::decode(&[1, 2], 1024).is_err());
     assert!(server.read(&[18, 2]).is_err());
+}
+
+#[test]
+fn features_require_both_peers_and_a_complete_reply() {
+    for (offer, supported, agreed) in [(0, 1, 0), (1, 0, 0), (5, 3, 1), (1, 1, 1)] {
+        let mut client = Session::new(
+            Role::Client,
+            SessionConfig {
+                capabilities: offer,
+                ..config(ZSTD)
+            },
+        )
+        .unwrap();
+        let mut server = Session::new(
+            Role::Server,
+            SessionConfig {
+                capabilities: supported,
+                ..config(ZSTD)
+            },
+        )
+        .unwrap();
+        assert_eq!(client.capabilities(), 0);
+        assert_eq!(server.capabilities(), 0);
+        pump(&mut client, &mut server, 1).unwrap();
+        assert_eq!(server.capabilities(), agreed);
+        assert_eq!(client.capabilities(), 0);
+        pump(&mut server, &mut client, 1).unwrap();
+        assert_eq!(client.capabilities(), agreed);
+    }
 }
