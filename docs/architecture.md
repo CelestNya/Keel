@@ -34,6 +34,14 @@ manual reads while auto-read is disabled. The transport limits queued writes to
 16 MiB per peer, charging at least 256 bytes per write. The Java side also limits
 queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
 
+The QUIC send window limits unacknowledged data to 1 MiB. Once the native
+queue reaches 256 KiB of charged writes, the channel marks itself unwritable
+and leaves subsequent buffers in Netty. The write that crosses the threshold
+can be larger. Once quinn accepts that batch, a native callback schedules a
+retry of already flushed writes on the event loop. No polling is needed.
+A flush with more than 16 MiB pending in Netty closes the channel. The
+packet-based loss threshold is 12 to tolerate reordering under jitter.
+
 On QUIC the server skips the login compression packet, so neither side installs
 vanilla zlib. Netty consolidates up to 32 flushes, draining at read completion,
 on the next event-loop task outside reads, on lost writability or on close.

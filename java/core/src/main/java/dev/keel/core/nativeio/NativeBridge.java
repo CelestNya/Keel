@@ -50,7 +50,7 @@ final class NativeBridge {
     static native long quicConnect(String host, int port, String serverName, int congestion, int timeoutMillis,
                                    QuicConnectionListener listener) throws NativeException;
 
-    static native void quicSend(long connection, ByteBuffer src, int offset, int length) throws NativeException;
+    static native boolean quicSend(long connection, ByteBuffer src, int offset, int length) throws NativeException;
 
     static native void quicClose(long connection, int code, String reason) throws NativeException;
 

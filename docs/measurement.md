@@ -102,6 +102,33 @@ an outage it holds data back instead. Timers have about 1 ms resolution.
 The same simulator powers `native/crates/keel-tools/tests/weak_network.rs`. Those
 tests run QUIC through loss, delay, outages and a bandwidth limit on every CI run.
 
+## Comparing congestion controllers
+
+Run the opt-in transport comparison from the repository root.
+
+```sh
+cd native
+cargo test --locked -p keel-tools --test weak_network compare_congestion -- --ignored --nocapture
+```
+
+Each run echoes 256 KiB over an established QUIC connection using the same
+controller at both ends. The simulator gives each direction 25 ms delay,
+2 MB/s bandwidth and a 64 KiB queue. Each row below shows medians over three
+seeds in one local run. TX counts client UDP bytes including handshake and
+retransmissions. Elapsed time starts after a one-byte warm-up echo.
+
+| Extra jitter | Random loss | CUBIC ms | BBR ms | CUBIC TX bytes | BBR TX bytes |
+|---|---:|---:|---:|---:|---:|
+| None | 0% | 1061 | 248 | 278836 | 330854 |
+| 0–5 ms | 0% | 1705 | 258 | 285918 | 350524 |
+| 0–5 ms | 1% | 2864 | 377 | 294735 | 316274 |
+| 0–5 ms | 5% | 2736 | 383 | 297328 | 313870 |
+
+BBR finished faster in this burst test and sent more bytes. CUBIC remains
+the default. Random loss excludes queue drops, and reordered packets can be
+declared lost by QUIC. Scheduling varies between runs. This test does not
+measure multiplayer fairness, game latency or sustained throughput.
+
 ## A typical session
 
 1. Start the dev server: `./gradlew :platform:modern:1.21.1-fabric:runServer`.

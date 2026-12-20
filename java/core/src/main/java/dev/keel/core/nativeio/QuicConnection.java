@@ -17,11 +17,12 @@ public final class QuicConnection implements AutoCloseable {
                 "keel.invalid", QuicServer.congestionCode(congestion), timeoutMillis, listener));
     }
 
-    public synchronized void send(ByteBuffer bytes) throws NativeException {
+    /** Returns true when the producer should pause until onWritable or close. */
+    public synchronized boolean send(ByteBuffer bytes) throws NativeException {
         if (handle == 0) {
             throw new IllegalStateException("connection is closed");
         }
-        NativeBridge.quicSend(handle, bytes, bytes.position(), bytes.remaining());
+        return NativeBridge.quicSend(handle, bytes, bytes.position(), bytes.remaining());
     }
 
     /** Current transport statistics, or {@code null} before the handshake or after close. */

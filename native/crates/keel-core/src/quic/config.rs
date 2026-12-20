@@ -47,7 +47,7 @@ impl Default for TransportSettings {
             // them to one window per round trip.
             stream_receive_window: 4 << 20,
             receive_window: 8 << 20,
-            send_window: 8 << 20,
+            send_window: 1 << 20,
         }
     }
 }
@@ -63,6 +63,8 @@ impl TransportSettings {
             .stream_receive_window(VarInt::from_u32(self.stream_receive_window))
             .receive_window(VarInt::from_u32(self.receive_window))
             .send_window(self.send_window)
+            // Allow brief reordering on jittery paths before packet-based loss detection.
+            .packet_threshold(12)
             .max_concurrent_bidi_streams(VarInt::from_u32(1))
             .max_concurrent_uni_streams(VarInt::from_u32(0));
         match self.congestion {

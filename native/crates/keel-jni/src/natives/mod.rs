@@ -55,7 +55,7 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
                 "(Ljava/lang/String;ILjava/lang/String;IILdev/keel/core/nativeio/QuicConnectionListener;)J",
                 quic::connect
             ),
-            native!("quicSend", "(JLjava/nio/ByteBuffer;II)V", quic::send),
+            native!("quicSend", "(JLjava/nio/ByteBuffer;II)Z", quic::send),
             native!("quicClose", "(JILjava/lang/String;)V", quic::close),
             native!("quicStats", "(J[J)Z", quic::stats),
             native!("quicFree", "(J)V", quic::free),

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use keel_core::quic::{
-    self, AcceptHandler, CloseReason, ConnectionEvents, QuicConnection, QuicServer,
+    self, AcceptHandler, CloseReason, Congestion, ConnectionEvents, QuicConnection, QuicServer,
     TransportSettings,
 };
 use keel_tools::netsim::{LinkConfig, Netsim, NetsimConfig};
@@ -83,7 +83,15 @@ struct QuicSetup {
 }
 
 async fn quic_through(up: LinkConfig, down: LinkConfig) -> QuicSetup {
-    let settings = TransportSettings::default();
+    quic_with(up, down, TransportSettings::default(), 0x5eed).await
+}
+
+async fn quic_with(
+    up: LinkConfig,
+    down: LinkConfig,
+    settings: TransportSettings,
+    seed: u64,
+) -> QuicSetup {
     let server = QuicServer::bind(
         &Handle::current(),
         localhost(),
@@ -92,6 +100,7 @@ async fn quic_through(up: LinkConfig, down: LinkConfig) -> QuicSetup {
     )
     .unwrap();
     let mut config = NetsimConfig::new(localhost(), server.local_addr());
+    config.seed = seed;
     config.up = up;
     config.down = down;
     config.tcp = false;
@@ -256,4 +265,41 @@ async fn tcp_is_delayed_paced_and_intact() {
         elapsed >= Duration::from_millis(250),
         "{elapsed:?} at 1 MB/s"
     );
+}
+
+/// Manual comparison, since elapsed time depends on host scheduling.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run explicitly with --ignored --nocapture"]
+async fn compare_congestion() {
+    let data = payload(256 * 1024);
+    for (jitter, loss) in [(0, 0.0), (5, 0.0), (5, 0.01), (5, 0.05)] {
+        for seed in [100, 101, 102] {
+            for congestion in [Congestion::Cubic, Congestion::Bbr] {
+                let settings = TransportSettings {
+                    congestion,
+                    ..TransportSettings::default()
+                };
+                let path = LinkConfig {
+                    jitter: Duration::from_millis(jitter),
+                    bandwidth: Some(2_000_000),
+                    queue: 64 * 1024,
+                    ..link(25, loss)
+                };
+                let mut setup = quic_with(path, path, settings, seed).await;
+                let started = Instant::now();
+                send_chunked(&setup.client, &data);
+                assert_eq!(receive(&mut setup.events, data.len()).await, data);
+                let elapsed = started.elapsed().as_millis();
+                let stats = setup.client.stats().unwrap();
+                eprintln!(
+                    "{congestion:?} jitter={jitter} loss={loss} seed={seed} ms={elapsed} tx={} sent={} lost={} rtt_ms={}",
+                    stats.udp_tx_bytes,
+                    stats.sent_packets,
+                    stats.lost_packets,
+                    stats.rtt.as_millis()
+                );
+                setup.client.close(0, "done");
+            }
+        }
+    }
 }

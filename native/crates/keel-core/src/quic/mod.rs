@@ -35,6 +35,9 @@ pub trait ConnectionEvents: Send + Sync + 'static {
     /// The client finished the QUIC handshake and opened its stream.
     fn on_connected(&self) {}
 
+    /// The writer handed a pressure-marked batch to quinn. Resume queued writes.
+    fn on_writable(&self) {}
+
     /// Bytes arrived on the stream. `data` is only valid for the duration of the call.
     fn on_data(&self, data: &[u8]);
 

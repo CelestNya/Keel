@@ -119,13 +119,13 @@ pub(super) extern "system" fn send(
     src: JByteBuffer<'_>,
     offset: jint,
     length: jint,
-) {
+) -> jboolean {
     guard(&mut env, |env| {
         // SAFETY: Java only passes live connection handles.
         let connection = unsafe { connection(handle)? };
         let data = Bytes::copy_from_slice(direct_slice(env, &src, offset, length)?);
-        Ok(connection.send(data)?)
-    });
+        Ok(jboolean::from(connection.send_with_pressure(data)?))
+    })
 }
 
 pub(super) extern "system" fn close(

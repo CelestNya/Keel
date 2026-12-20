@@ -72,6 +72,10 @@ impl ConnectionEvents for JavaConnectionListener {
         self.call(|jvm| jvm.on_connected, Args::None);
     }
 
+    fn on_writable(&self) {
+        self.call(|jvm| jvm.on_writable, Args::None);
+    }
+
     fn on_data(&self, data: &[u8]) {
         self.call(|jvm| jvm.on_data, Args::Data(data));
     }

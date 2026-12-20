@@ -16,6 +16,7 @@ const MAX_WRITE_BATCH: usize = 64;
 
 // Account for queued messages (including small writes) until quinn accepts them.
 const SEND_BUDGET: usize = 16 << 20;
+const HIGH_WATER: usize = 256 << 10;
 
 /// A handle to a QUIC connection, shared between the transport and its owner.
 #[derive(Debug)]
@@ -31,7 +32,7 @@ pub struct QuicConnection {
 
 #[derive(Debug)]
 pub(super) enum Command {
-    Send(Bytes, OwnedSemaphorePermit),
+    Send(Bytes, OwnedSemaphorePermit, bool),
     Close { code: u32, reason: String },
 }
 
@@ -89,6 +90,20 @@ impl QuicConnection {
     /// Returns [`QuicError::Closed`] once the connection has terminated, or
     /// [`QuicError::QueueFull`] when a slow peer exhausts the send budget.
     pub fn send(&self, data: Bytes) -> Result<(), QuicError> {
+        self.enqueue(data, false).map(|_| ())
+    }
+
+    /// Queues a write from a single producer. On true, wait for
+    /// [`ConnectionEvents::on_writable`] or close before submitting more.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::send`].
+    pub fn send_with_pressure(&self, data: Bytes) -> Result<bool, QuicError> {
+        self.enqueue(data, true)
+    }
+
+    fn enqueue(&self, data: Bytes, monitor: bool) -> Result<bool, QuicError> {
         if self.is_closed() || self.closing.load(Ordering::Acquire) {
             return Err(QuicError::Closed);
         }
@@ -98,9 +113,12 @@ impl QuicConnection {
             .clone()
             .try_acquire_many_owned(cost)
             .map_err(|_| QuicError::QueueFull)?;
+        // Mark the command itself so even an immediate drain cannot lose the wakeup.
+        let pause = monitor && self.budget.available_permits() <= SEND_BUDGET - HIGH_WATER;
         self.commands
-            .send(Command::Send(data, permit))
-            .map_err(|_| QuicError::Closed)
+            .send(Command::Send(data, permit, pause))
+            .map_err(|_| QuicError::Closed)?;
+        Ok(pause)
     }
 
     /// Closes the connection after flushing queued data. Idempotent.
@@ -161,7 +179,7 @@ impl QuicConnection {
     ) {
         let reason = tokio::select! {
             reason = read_loop(recv, events) => reason,
-            reason = write_loop(&connection, send, commands) => reason,
+            reason = write_loop(&connection, send, commands, events) => reason,
         };
         if reason != CloseReason::Local {
             connection.close(VarInt::from_u32(0), b"");
@@ -197,16 +215,19 @@ async fn write_loop(
     connection: &quinn::Connection,
     mut send: SendStream,
     mut commands: mpsc::UnboundedReceiver<Command>,
+    events: &dyn ConnectionEvents,
 ) -> CloseReason {
     let mut batch = Vec::with_capacity(MAX_WRITE_BATCH);
     let mut permits = Vec::with_capacity(MAX_WRITE_BATCH);
     while let Some(first) = commands.recv().await {
         // Coalesce everything already queued into one vectored write.
         let mut close = None;
+        let mut notify = false;
         let mut next = Some(first);
         while let Some(command) = next.take() {
             match command {
-                Command::Send(data, permit) => {
+                Command::Send(data, permit, pause) => {
+                    notify |= pause;
                     batch.push(data);
                     permits.push(permit);
                 }
@@ -225,6 +246,9 @@ async fn write_loop(
             }
             batch.clear();
             permits.clear();
+            if notify {
+                events.on_writable();
+            }
         }
         if let Some((code, reason)) = close {
             // An immediate CONNECTION_CLOSE can discard a final status or disconnect packet.

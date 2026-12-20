@@ -20,6 +20,9 @@ public interface QuicConnectionListener {
      */
     void onData(ByteBuffer data);
 
+    /** A pressure-marked write has drained into the QUIC send window. */
+    default void onWritable() {}
+
     /** The connection ended. Called exactly once. */
     void onClosed(String reason);
 }

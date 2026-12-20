@@ -126,6 +126,52 @@ class QuicChannelTest {
     }
 
     @Test
+    void nativePressurePausesThenResumesFlushedWritesInOrder() throws Exception {
+        byte[] payload = new byte[2 << 20];
+        new Random(43).nextBytes(payload);
+        CompletableFuture<byte[]> received = new CompletableFuture<>();
+        ChannelInitializer<Channel> sink = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                channel.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                    private final byte[] data = new byte[payload.length];
+                    private int offset;
+
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf bytes) {
+                        int length = bytes.readableBytes();
+                        bytes.readBytes(data, offset, length);
+                        offset += length;
+                        if (offset == data.length) {
+                            received.complete(data);
+                        }
+                    }
+                });
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), sink, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> {}).sync().channel();
+            try {
+                CompletableFuture<Boolean> paused = new CompletableFuture<>();
+                CompletableFuture<Boolean> drained = new CompletableFuture<>();
+                client.eventLoop().execute(() -> {
+                    // Raise the ordinary Netty watermark to isolate the native signal.
+                    client.config().setWriteBufferWaterMark(new io.netty.channel.WriteBufferWaterMark(3 << 20, 4 << 20));
+                    client.write(Unpooled.wrappedBuffer(payload, 0, 1 << 20)).addListener(done ->
+                            paused.complete(done.isSuccess() && !client.isWritable()));
+                    client.writeAndFlush(Unpooled.wrappedBuffer(payload, 1 << 20, 1 << 20)).addListener(done ->
+                            drained.complete(done.isSuccess()));
+                });
+                assertTrue(paused.get(5, TimeUnit.SECONDS));
+                assertTrue(drained.get(5, TimeUnit.SECONDS));
+                assertArrayEquals(payload, received.get(8, TimeUnit.SECONDS));
+                assertTrue(client.eventLoop().submit(client::isWritable).sync().getNow());
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
     void mergesAdjacentFlushesAndDrainsTheLastWriteWithoutAnotherTick() throws Exception {
         CompletableFuture<Long> sent = new CompletableFuture<>();
         CompletableFuture<Integer> received = new CompletableFuture<>();

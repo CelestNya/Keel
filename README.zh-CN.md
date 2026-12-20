@@ -25,6 +25,8 @@
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
+- 拥塞控制默认使用 `quic.congestion=cubic`。丢包较多时可以在发送端试用 `bbr`（区块下发时改服务端），
+  用[弱网模拟器](docs/measurement.md#comparing-congestion-controllers)对比耗时和 UDP 流量。
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。
   窗口超过对端的 `compression.maxPeerWindowLog`（默认 24，即 16 MiB）时会回退到 TCP。
 

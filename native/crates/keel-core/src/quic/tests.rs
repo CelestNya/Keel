@@ -244,7 +244,10 @@ async fn close_while_connecting_is_immediate() {
 fn queued_writes_have_a_byte_limit() {
     let (handle, mut queue) = QuicConnection::new(localhost());
     let chunk = Bytes::from(vec![0; 1 << 20]);
-    for _ in 0..16 {
+    assert!(!handle.send_with_pressure(Bytes::from_static(b"x")).unwrap());
+    drop(queue.try_recv().unwrap());
+    assert!(handle.send_with_pressure(chunk.clone()).unwrap());
+    for _ in 1..16 {
         handle.send(chunk.clone()).unwrap();
     }
     assert!(matches!(

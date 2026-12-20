@@ -32,6 +32,9 @@ server's accepted address and port to the player's login log.
 - In `config/keel.properties`, set `quic.enabled=false` to disable QUIC or
   change `connect.quicTimeoutMillis` to tune the deadline. Set `quic.port` on
   both ends to use a separate UDP port. The default `0` follows the TCP port.
+- `quic.congestion=cubic` is the default. On a lossy link, try `bbr` on the
+  sending end (the server for chunks). Compare transfer times and UDP bytes
+  with [the simulator](docs/measurement.md#comparing-congestion-controllers).
 - Each end controls its outgoing zstd level with `compression.level` (default 3)
   and window with `compression.windowLog` (22, or 4 MiB). Keep this at or below
   the other end's `compression.maxPeerWindowLog` (24, or 16 MiB) to avoid fallback.

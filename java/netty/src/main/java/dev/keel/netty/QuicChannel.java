@@ -40,6 +40,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class QuicChannel extends AbstractChannel implements QuicConnectionListener {
     private static final ChannelMetadata METADATA = new ChannelMetadata(false);
     private static final int GATHER_LIMIT = 256 << 10;
+    private static final int WRITE_LIMIT = 16 << 20;
+    private static final int QUIC_WRITABILITY = 1;
     private static final int READ_LIMIT = 16 << 20;
     private final ChannelConfig config = new DefaultChannelConfig(this);
     private final EventLoop loop;
@@ -57,6 +59,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private Cipher decrypt;
     private Cipher encrypt;
     private ScheduledFuture<?> timeout;
+    private boolean writePaused;
     private boolean manualRead;
     private boolean initializerStarted;
     private boolean overflow;
@@ -149,6 +152,21 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             });
         } catch (RejectedExecutionException e) {
             copy.release();
+        }
+    }
+
+    @Override
+    public void onWritable() {
+        // Always enqueue, even if quinn accepted the write before JNI returned.
+        try {
+            loop.execute(() -> {
+                if (open && writePaused) {
+                    writePaused = false;
+                    ((QuicUnsafe) unsafe()).resumeWrites();
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // The event loop is already shutting down.
         }
     }
 
@@ -259,7 +277,10 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
 
     @Override
     protected void doWrite(ChannelOutboundBuffer out) throws Exception {
-        while (out.current() != null) {
+        if (out.totalPendingWriteBytes() > WRITE_LIMIT) {
+            throw new IOException("QUIC outbound queue full");
+        }
+        while (!writePaused && out.current() != null) {
             ByteBuf first = (ByteBuf) out.current();
             if (!first.isReadable()) {
                 out.remove();
@@ -288,6 +309,9 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                     batch.release();
                 }
             }
+            if (writePaused) {
+                out.setUserDefinedWritability(QUIC_WRITABILITY, false);
+            }
             out.removeBytes(length);
         }
     }
@@ -299,11 +323,11 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 ByteBuffer buffer = wire.nioBuffer(0, count);
                 session.drainWire(buffer, 0, count);
                 if (encrypt == null) {
-                    connection.send(buffer);
+                    writePaused = connection.send(buffer);
                 } else {
                     ByteBuf encrypted = alloc().directBuffer(count);
                     try {
-                        connection.send(transform(encrypt, buffer, encrypted));
+                        writePaused = connection.send(transform(encrypt, buffer, encrypted));
                     } finally {
                         encrypted.release();
                     }
@@ -366,12 +390,22 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     @Override protected AbstractUnsafe newUnsafe() {
-        return new AbstractUnsafe() {
-            @Override
-            public void connect(SocketAddress remote, SocketAddress local, ChannelPromise promise) {
-                promise.tryFailure(new UnsupportedOperationException("already attached to a QUIC stream"));
+        return new QuicUnsafe();
+    }
+
+    private final class QuicUnsafe extends AbstractUnsafe {
+        void resumeWrites() {
+            // flush() would also promote writes for which the application never flushed.
+            flush0();
+            if (open && !writePaused && outboundBuffer() != null) {
+                outboundBuffer().setUserDefinedWritability(QUIC_WRITABILITY, true);
             }
-        };
+        }
+
+        @Override
+        public void connect(SocketAddress remote, SocketAddress local, ChannelPromise promise) {
+            promise.tryFailure(new UnsupportedOperationException("already attached to a QUIC stream"));
+        }
     }
 
     @Override public boolean isOpen() { return open; }
