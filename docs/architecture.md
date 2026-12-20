@@ -60,10 +60,29 @@ a game connection. Stopping the listener closes its QUIC endpoints too.
 
 **Client.** The client sends its Keel hello immediately. The combined QUIC and
 Keel handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
-Only after validating the reply does the channel run Minecraft's initializer and
-fire the active event. Earlier failure starts the original TCP bootstrap. Canceling
-the attempt closes the selected channel. After game initialization begins, the
-connection never switches transports.
+After `connect.tcpDelayMillis` (default 250 ms), or immediately on QUIC
+failure, the client starts TCP with a temporary handler. Both candidates use
+one event loop. TCP can claim the game initializer at channel activation and
+QUIC can claim it after validating the Keel reply. The winner closes the
+other channel before Minecraft starts. Cancellation closes both candidates.
+A TCP failure leaves a pending QUIC attempt alive until its own deadline.
+
+## Short outages and route changes
+
+The transport requests a QUIC keepalive after 500 ms of inactivity. This adds
+idle traffic but can elicit an acknowledgement sooner after an outage. It
+does not cap the probe timeout or change the 30 s transport idle deadline.
+
+Once per second an established client asks the OS for the source IP it would
+use to reach the server. The temporary UDP socket sends no packets. A source
+IP change or return of a previously unavailable route triggers endpoint
+rebinding with a fresh ephemeral port. The server allows QUIC path validation
+and migration. The same stream, compression history and login state survive.
+The native peer address follows the path. Minecraft retains the login address.
+
+The server address and IP family remain fixed. A switch that preserves the
+source IP without a sampled outage may rely on ordinary routing and NAT
+rebinding. Migration cannot restore an already closed session.
 
 ## Why Rust + JNI
 

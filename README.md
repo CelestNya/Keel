@@ -23,8 +23,13 @@ usual. The server logs `QUIC accepted from` and the client logs `QUIC connected 
 A server-list ping can also open a QUIC stream. To verify gameplay, match the
 server's accepted address and port to the player's login log.
 
-- The client waits up to 1500 ms for QUIC and a compatible Keel reply, then
-  tries vanilla TCP. A dropped game connection is never replayed over TCP.
+- QUIC starts first. After `connect.tcpDelayMillis` (default 250 ms), TCP
+  races a pending QUIC handshake. A QUIC failure starts TCP immediately.
+  Only the first ready transport starts Minecraft. Set the delay to 0 to
+  start both together or to the QUIC timeout to wait for QUIC first.
+- Active QUIC sessions can migrate to a new local address in the same IP
+  family. The server must remain reachable before either side times out.
+  Keel does not replay a disconnected game session over TCP.
 - Unmodified clients still use the original TCP listener.
 - Press F3 to see the transport, RTT, loss and traffic rates. Operators can use
   `/keel stats`, `/keel packets` and `/keel trace`. See

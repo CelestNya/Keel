@@ -1,6 +1,6 @@
 //! QUIC client connections.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,6 +33,31 @@ pub fn connect(
     timeout: Duration,
     events: Arc<dyn ConnectionEvents>,
 ) -> Result<Arc<QuicConnection>, QuicError> {
+    connect_with_route(
+        runtime,
+        remote,
+        server_name,
+        settings,
+        timeout,
+        events,
+        move || {
+            // UDP connect asks the OS to select a source address. No packet is sent.
+            let probe = socket::bind_client(remote).ok()?;
+            probe.connect(remote).ok()?;
+            Some(probe.local_addr().ok()?.ip())
+        },
+    )
+}
+
+pub(super) fn connect_with_route(
+    runtime: &Handle,
+    remote: SocketAddr,
+    server_name: &str,
+    settings: &TransportSettings,
+    timeout: Duration,
+    events: Arc<dyn ConnectionEvents>,
+    route: impl FnMut() -> Option<IpAddr> + Send + 'static,
+) -> Result<Arc<QuicConnection>, QuicError> {
     let config = tls::client_config(settings)?;
     let socket = socket::bind_client(remote).map_err(QuicError::Bind)?;
     // Both calls spawn background tasks and must run inside the runtime's context.
@@ -53,6 +78,7 @@ pub fn connect(
         commands,
         timeout,
         events,
+        route,
     ));
     Ok(handle)
 }
@@ -64,6 +90,7 @@ async fn run(
     commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     timeout: Duration,
     events: Arc<dyn ConnectionEvents>,
+    route: impl FnMut() -> Option<IpAddr>,
 ) {
     let establish = async {
         let connection = connecting.await?;
@@ -82,11 +109,39 @@ async fn run(
         Ok((connection, send, recv)) => {
             handle.attach(connection.clone());
             events.on_connected();
-            handle
-                .drive(connection, send, recv, commands, &*events)
-                .await;
+            tokio::select! {
+                () = handle.drive(connection, send, recv, commands, &*events) => {}
+                () = watch_route(&endpoint, handle.remote_address(), route) => {}
+            }
         }
         Err(reason) => handle.finish(&*events, &reason),
     }
     let _ = tokio::time::timeout(DRAIN_TIMEOUT, endpoint.wait_idle()).await;
+}
+
+/// Runs only while the connected client owns this endpoint. Retain the old
+/// socket through outages and retry a failed rebind on the next sample.
+async fn watch_route(
+    endpoint: &Endpoint,
+    remote: SocketAddr,
+    mut route: impl FnMut() -> Option<IpAddr>,
+) {
+    let mut previous = route();
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Some(source) = route() else {
+            previous = None;
+            continue;
+        };
+        if previous == Some(source) {
+            continue;
+        }
+        match socket::bind_client(remote).and_then(|socket| endpoint.rebind(socket)) {
+            Ok(()) => {
+                previous = Some(source);
+                log::info!("Rebound QUIC client socket after a route change");
+            }
+            Err(error) => log::debug!("Could not rebind QUIC client socket: {error}"),
+        }
+    }
 }

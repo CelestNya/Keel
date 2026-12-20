@@ -8,6 +8,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Race TCP after a configurable QUIC head start (250 ms by default).
+- Shorten the QUIC keepalive interval to 500 ms and rebind the client
+  endpoint on source IP changes or when a missing route returns.
+- Attach native workers to the JVM before processing connection callbacks,
+  including cleanup of cancelled attempts.
+
 - Renamed the prototype to Keel. Use `config/keel.properties` and `/keel`.
   Existing trace files remain readable.
 - Added event-driven QUIC write backpressure, a 1 MiB send window and a

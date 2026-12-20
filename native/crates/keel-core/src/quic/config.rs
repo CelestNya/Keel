@@ -42,7 +42,7 @@ impl Default for TransportSettings {
         Self {
             congestion: Congestion::default(),
             idle_timeout: Duration::from_secs(30),
-            keep_alive_interval: Duration::from_secs(5),
+            keep_alive_interval: Duration::from_millis(500),
             // Chunk loading produces multi-megabyte bursts; small windows would throttle
             // them to one window per round trip.
             stream_receive_window: 4 << 20,

@@ -257,3 +257,63 @@ fn queued_writes_have_a_byte_limit() {
     drop(queue.try_recv().unwrap());
     handle.send(chunk).unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn route_changes_rebind_without_reopening_the_stream() {
+    let handler = Arc::new(EchoHandler::default());
+    let runtime = tokio::runtime::Handle::current();
+    let settings = TransportSettings::default();
+    let server = QuicServer::bind(&runtime, localhost(), &settings, handler.clone()).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    // Simulate OS route observations only. Socket replacement and QUIC path
+    // validation use a real server and fresh loopback UDP ports.
+    let (routes, current) = tokio::sync::watch::channel(Some(Ipv4Addr::LOCALHOST.into()));
+    let (sampled, mut samples) = mpsc::unbounded_channel();
+    let client = client::connect_with_route(
+        &runtime,
+        server.local_addr(),
+        FALLBACK_SERVER_NAME,
+        &settings,
+        Duration::from_secs(5),
+        Arc::new(ChannelEvents(tx)),
+        move || {
+            let source = *current.borrow();
+            let _ = sampled.send(source);
+            source
+        },
+    )
+    .unwrap();
+    client.send(Bytes::from_static(b"before")).unwrap();
+    assert!(matches!(next(&mut rx).await, Event::Connected));
+    assert!(matches!(next(&mut rx).await, Event::Data(d) if d == b"before"));
+    let peer = handler.connections.lock().unwrap()[0].clone();
+    let mut addr = peer.remote_address();
+    for route in [
+        Some(Ipv4Addr::new(127, 0, 0, 2).into()),
+        None,
+        Some(Ipv4Addr::new(127, 0, 0, 2).into()),
+    ] {
+        routes.send(route).unwrap();
+        if route.is_none() {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while samples.recv().await.unwrap().is_some() {}
+            })
+            .await
+            .unwrap();
+            assert_eq!(peer.remote_address(), addr);
+            continue;
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while peer.remote_address() == addr {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        addr = peer.remote_address();
+        client.send(Bytes::from_static(b"after")).unwrap();
+        assert!(matches!(next(&mut rx).await, Event::Data(d) if d == b"after"));
+    }
+    assert_eq!(handler.connections.lock().unwrap().len(), 1);
+    client.close(0, "done");
+}

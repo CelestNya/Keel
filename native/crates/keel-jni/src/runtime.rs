@@ -16,6 +16,13 @@ pub(crate) fn initialize(io_threads: usize) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(io_threads.max(1))
         .thread_name("keel-io")
+        // A cancelled race may drop a listener on a different worker than
+        // the one that invoked its Java callback. Attach both before use.
+        .on_thread_start(|| {
+            if let Some(jvm) = crate::jvm::get() {
+                jvm.with_env(|_| Ok(()));
+            }
+        })
         .enable_all()
         .build()
         .map_err(|error| Error::invalid(format!("cannot start I/O runtime: {error}")))?;

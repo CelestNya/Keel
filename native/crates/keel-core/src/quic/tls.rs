@@ -45,7 +45,9 @@ pub(super) fn server_config(
 
     let crypto = QuicServerConfig::try_from(tls).map_err(config_error)?;
     let mut config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    config.transport_config(settings.to_quinn()?);
+    config
+        .migration(true)
+        .transport_config(settings.to_quinn()?);
     Ok(config)
 }
 

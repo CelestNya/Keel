@@ -32,6 +32,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /**
  * One ordered QUIC stream. The assigned event loop owns all session and pipeline state.
@@ -61,7 +62,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private ScheduledFuture<?> timeout;
     private boolean writePaused;
     private boolean manualRead;
-    private boolean initializerStarted;
+    private BooleanSupplier claim;
     private boolean overflow;
 
     private QuicChannel(EventLoop loop, InetSocketAddress remote, InetSocketAddress local, ChannelHandler initializer) {
@@ -84,7 +85,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             QuicChannel channel = new QuicChannel(loop, new InetSocketAddress(host, port), local, initializer);
             channel.connection = connection;
             try {
-                loop.execute(() -> channel.start(settings));
+                loop.execute(() -> channel.start(settings, () -> true));
                 return channel;
             } catch (RejectedExecutionException e) {
                 return null; // Native code still owns the handle when acceptance fails.
@@ -96,7 +97,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         return new QuicChannel(loop, remote, null, initializer);
     }
 
-    ChannelPromise start(KeelConfig settings) {
+    ChannelPromise start(KeelConfig settings, BooleanSupplier claim) {
+        this.claim = claim;
         boolean server = local != null;
         try {
             loop.register(this).syncUninterruptibly();
@@ -226,7 +228,11 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         }
         if (!active && session.peerAccepted()) {
             timeout.cancel(false);
-            initializerStarted = true;
+            if (!claim.getAsBoolean()) {
+                close();
+                return;
+            }
+            claim = null;
             // Merge adjacent flushes until read-complete or the next event-loop task.
             // Netty also flushes on close, loss of writability or the 32nd request.
             pipeline().addFirst("keel_flush", new FlushConsolidationHandler(32, true));
@@ -357,10 +363,6 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     /** Keel stream bytes received from QUIC, including frame headers and the handshake. */
     public long wireBytesReceived() {
         return wireBytesReceived;
-    }
-
-    boolean initializerStarted() {
-        return initializerStarted;
     }
 
     private void fail(Exception cause) {

@@ -21,6 +21,7 @@ public final class KeelConfig {
     private final int quicPort;
     private final String congestion;
     private final int quicTimeoutMillis;
+    private final int tcpDelayMillis;
     private final int compressionLevel;
     private final int compressionWindowLog;
     private final int maxPeerWindowLog;
@@ -32,6 +33,7 @@ public final class KeelConfig {
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
         this.congestion = properties.getProperty("quic.congestion", "cubic");
         this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
+        this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
         this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
         this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
@@ -70,10 +72,12 @@ public final class KeelConfig {
         return congestion;
     }
 
-    /**
-     * How long a client waits for the QUIC handshake before falling back to TCP.
-     * Connections to servers without QUIC are delayed by up to this amount.
-     */
+    /** QUIC head start before racing TCP. An earlier QUIC failure starts TCP immediately. */
+    public int tcpDelayMillis() {
+        return tcpDelayMillis;
+    }
+
+    /** Deadline for QUIC negotiation, including the Keel hello. */
     public int quicTimeoutMillis() {
         return quicTimeoutMillis;
     }
@@ -109,6 +113,7 @@ public final class KeelConfig {
         properties.setProperty("quic.port", Integer.toString(quicPort));
         properties.setProperty("quic.congestion", congestion);
         properties.setProperty("connect.quicTimeoutMillis", Integer.toString(quicTimeoutMillis));
+        properties.setProperty("connect.tcpDelayMillis", Integer.toString(tcpDelayMillis));
         properties.setProperty("compression.level", Integer.toString(compressionLevel));
         properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));
         properties.setProperty("compression.maxPeerWindowLog", Integer.toString(maxPeerWindowLog));

@@ -76,10 +76,12 @@ impl QuicConnection {
         (connection, receiver)
     }
 
-    /// Address of the peer.
+    /// Current QUIC peer address, which can change after path migration.
     #[must_use]
     pub fn remote_address(&self) -> SocketAddr {
-        self.remote
+        self.connection
+            .get()
+            .map_or(self.remote, quinn::Connection::remote_address)
     }
 
     /// Queues `data` for transmission. Data sent before the handshake completes is

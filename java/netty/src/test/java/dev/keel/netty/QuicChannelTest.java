@@ -57,6 +57,10 @@ class QuicChannelTest {
     }
 
     private ChannelFuture connect(int port, Consumer<Channel> init) {
+        return connect(port, init, KeelConfig.DEFAULTS);
+    }
+
+    private ChannelFuture connect(int port, Consumer<Channel> init, KeelConfig settings) {
         Bootstrap bootstrap = new Bootstrap().group(loops).channel(NioSocketChannel.class)
                 .handler(new ChannelInitializer<Channel>() {
                     @Override protected void initChannel(Channel channel) {
@@ -64,7 +68,7 @@ class QuicChannelTest {
                         init.accept(channel);
                     }
                 });
-        return FallbackConnector.connect(bootstrap, host, port, KeelConfig.DEFAULTS);
+        return FallbackConnector.connect(bootstrap, host, port, settings);
     }
 
     @Test
@@ -325,6 +329,64 @@ class QuicChannelTest {
             assertEquals(42, peer.getInputStream().read());
         } finally {
             client.close().sync();
+        }
+    }
+
+    private static KeelConfig raceConfig(Path dir) throws IOException {
+        Path file = dir.resolve("keel.properties");
+        Files.write(file, java.util.Arrays.asList("connect.quicTimeoutMillis=10000", "connect.tcpDelayMillis=0"));
+        return KeelConfig.load(file);
+    }
+
+    @Test
+    void tcpCanWinWhileQuicStillHasTimeLeft(@TempDir Path dir) throws Exception {
+        try (ServerSocket tcp = new ServerSocket(0, 1, host);
+             DatagramSocket silent = new DatagramSocket(tcp.getLocalPort(), host)) {
+            AtomicInteger active = new AtomicInteger();
+            ChannelFuture attempt = connect(silent.getLocalPort(), channel ->
+                    channel.pipeline().addLast(new ChannelInboundHandlerAdapter() {
+                        @Override public void channelActive(ChannelHandlerContext ctx) {
+                            active.incrementAndGet();
+                            ctx.fireChannelActive();
+                        }
+                    }), raceConfig(dir));
+            assertTrue(attempt.await(3, TimeUnit.SECONDS), "TCP waited for the 10s QUIC timeout");
+            Channel winner = attempt.sync().channel();
+            try (Socket peer = tcp.accept()) {
+                assertInstanceOf(NioSocketChannel.class, winner);
+                assertEquals(1, initialized.get());
+                assertEquals(1, active.get());
+                winner.close().sync();
+                peer.setSoTimeout(1000);
+                assertEquals(-1, peer.getInputStream().read(), "TCP must carry no Keel handshake");
+            }
+        }
+    }
+
+    @Test
+    void failedTcpDoesNotAbortQuic(@TempDir Path dir) throws Exception {
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {}
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            Channel winner = connect(server.port(), channel -> {}, raceConfig(dir)).sync().channel();
+            try {
+                assertInstanceOf(QuicChannel.class, winner);
+                assertEquals(1, initialized.get());
+            } finally {
+                winner.close().sync();
+            }
+        }
+    }
+
+    @Test
+    void bothFailuresCompleteWithoutInitializingMinecraft() throws Exception {
+        try (QuicServer refused = QuicServer.bind(host, 0, "cubic", (c, h, p) -> null)) {
+            ChannelFuture attempt = connect(refused.port(), channel -> {});
+            assertTrue(attempt.await(4, TimeUnit.SECONDS));
+            assertNotNull(attempt.cause());
+            assertEquals(0, initialized.get());
         }
     }
 

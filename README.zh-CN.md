@@ -18,7 +18,9 @@
 客户端日志会显示 `QUIC connected to`，服务端会显示 `QUIC accepted from`。
 服务器列表刷新也会建立 QUIC 连接，验证进服时请核对服务端接收连接的地址、端口与玩家登录日志是否一致。
 
-- 客户端默认等待 1500 毫秒。QUIC 或 Keel 握手失败、超时时自动改用原版 TCP。游戏中掉线不会自动重连。
+- 客户端优先尝试 QUIC。默认 250 毫秒后若握手仍未完成，TCP 并行建连，先就绪的一方负责登录。
+  QUIC 提前失败时会立即尝试 TCP。`connect.tcpDelayMillis` 设为 0 可同时开始，设为 QUIC 超时时间可恢复串行等待。
+- 同一 IP 协议族内切换网络时，客户端会尝试迁移现有 QUIC 连接。需在超时前重新连通服务器，掉线后不会自动重新登录。
 - 未安装 Mod 的玩家仍可通过原版 TCP 进服。
 - 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/keel stats`、`/keel packets`
   和 `/keel trace`，详见[网络测量](docs/measurement.md)。

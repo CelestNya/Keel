@@ -102,6 +102,29 @@ an outage it holds data back instead. Timers have about 1 ms resolution.
 The same simulator powers `native/crates/keel-tools/tests/weak_network.rs`. Those
 tests run QUIC through loss, delay, outages and a bandwidth limit on every CI run.
 
+## Recovery and migration
+
+Run these checks from the `native/` directory.
+
+```sh
+cargo test --locked -p keel-tools --test weak_network quic_survives -- --nocapture
+cargo test --locked -p keel-core route_changes
+```
+
+The blackout test sends a 64 KiB echo into a 3 s outage. Timing starts
+when the simulator restores the path and ends at the last echoed byte.
+Five local runs at each keepalive interval gave the following results.
+
+| Inactivity interval | Median recovery | Slowest recovery |
+|---|---:|---:|
+| 5 s | 2.34 s | 3.60 s |
+| 500 ms | 0.69 s | 3.73 s |
+
+These measurements are sensitive to retransmission timing. They do not
+guarantee subsecond recovery. The migration test injects source IP changes
+and a missing route while exercising real UDP port changes on loopback.
+A physical handoff between networks still requires separate testing.
+
 ## Comparing congestion controllers
 
 Run the opt-in transport comparison from the repository root.
