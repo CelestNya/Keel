@@ -111,11 +111,19 @@ impl Decoder {
                     let Some(frame) = frame::decode(rest, DEFAULT_MAX_FRAME_LEN)? else {
                         return Ok(consumed);
                     };
+                    // Both frame types share the same buffered output budget.
+                    let remaining = (16usize << 20).saturating_sub(out.len());
                     match frame.kind {
+                        FrameKind::Raw => {
+                            if frame.body.len() > remaining {
+                                return Err(crate::codec::CodecError::OutputLimit {
+                                    limit: remaining,
+                                }
+                                .into());
+                            }
+                            out.extend_from_slice(&rest[frame.body]);
+                        }
                         FrameKind::Data => {
-                            // Bound aggregate expansion even when one transport read
-                            // contains many small, highly compressed frames.
-                            let remaining = (16usize << 20).saturating_sub(out.len());
                             decompressor.decompress(
                                 &rest[frame.body],
                                 out,

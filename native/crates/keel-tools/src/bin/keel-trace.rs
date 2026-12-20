@@ -143,6 +143,10 @@ fn bench(trace: &Trace, options: &BenchOptions) -> Result<(), String> {
             level,
             window_log: options.window_log,
         });
+        schemes.push(Scheme::Keel {
+            level,
+            window_log: options.window_log,
+        });
     }
     if let Some(&level) = options.levels.first() {
         schemes.push(Scheme::VanillaThenZstd {

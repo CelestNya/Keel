@@ -19,6 +19,7 @@ import io.netty.channel.DefaultChannelConfig;
 import io.netty.channel.DefaultChannelPromise;
 import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopGroup;
+import io.netty.handler.flush.FlushConsolidationHandler;
 
 import javax.crypto.Cipher;
 import javax.crypto.ShortBufferException;
@@ -208,6 +209,9 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         if (!active && session.peerAccepted()) {
             timeout.cancel(false);
             initializerStarted = true;
+            // Merge adjacent flushes until read-complete or the next event-loop task.
+            // Netty also flushes on close, loss of writability or the 32nd request.
+            pipeline().addFirst("keel_flush", new FlushConsolidationHandler(32, true));
             pipeline().addLast(initializer);
             if (!open) {
                 return;

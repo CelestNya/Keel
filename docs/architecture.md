@@ -35,7 +35,9 @@ manual reads while auto-read is disabled. The transport limits queued writes to
 queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
 
 On QUIC the server skips the login compression packet, so neither side installs
-vanilla zlib. QuicChannel combines writes from the same flush up to 256 KiB,
+vanilla zlib. Netty consolidates up to 32 flushes, draining at read completion,
+on the next event-loop task outside reads, on lost writability or on close.
+QuicChannel gathers flushed writes up to 256 KiB,
 passing larger buffers individually. It hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.

@@ -171,3 +171,27 @@ fn bounds_aggregate_expansion_before_returning_to_java() {
     ));
     assert!(!server.is_established());
 }
+
+#[test]
+fn tiny_batches_preserve_stream_history_and_size_limits() {
+    use crate::protocol::frame::{self, FrameKind, RAW_LIMIT};
+    let mut client = Session::new(Role::Client, config(ZSTD)).unwrap();
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    pump(&mut client, &mut server, 1).unwrap();
+    for len in [512, 1, RAW_LIMIT, RAW_LIMIT + 1, 512] {
+        let batch = vec![7; len];
+        client.write(&batch).unwrap();
+        let wire = client.wire().as_slice();
+        let header = frame::decode(wire, 1024).unwrap().unwrap();
+        if len <= RAW_LIMIT {
+            assert_eq!(header.kind, FrameKind::Raw);
+            assert_eq!(wire.len(), len + 2);
+        } else {
+            assert_eq!(header.kind, FrameKind::Data);
+        }
+        pump(&mut client, &mut server, 1).unwrap();
+        assert_eq!(server.app().take(), batch);
+    }
+    assert!(frame::decode(&[1, 2], 1024).is_err());
+    assert!(server.read(&[18, 2]).is_err());
+}

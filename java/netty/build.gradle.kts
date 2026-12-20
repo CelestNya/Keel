@@ -9,8 +9,10 @@ dependencies {
     // Provided by Minecraft at runtime; compiled against the oldest 4.1 we support.
     compileOnly(libs.netty.transport)
     compileOnly(libs.netty.codec)
+    compileOnly(libs.netty.handler)
     testImplementation(libs.netty.transport)
     testImplementation(libs.netty.codec)
+    testImplementation(libs.netty.handler)
 }
 
 // TraceWriterTest compares its output with the fixture read by keel-tools' Rust tests.

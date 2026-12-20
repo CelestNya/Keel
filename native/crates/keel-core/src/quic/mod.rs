@@ -25,7 +25,7 @@ pub use connection::{ConnectionStats, QuicConnection};
 pub use server::QuicServer;
 
 /// ALPN protocol identifier negotiated by Keel endpoints.
-pub const ALPN: &[u8] = b"keel/2";
+pub const ALPN: &[u8] = b"keel/3";
 
 /// Server name presented by clients when the target is not a DNS name.
 pub const FALLBACK_SERVER_NAME: &str = "keel.invalid";

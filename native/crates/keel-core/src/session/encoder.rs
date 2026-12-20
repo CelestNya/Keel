@@ -37,6 +37,11 @@ impl Encoder {
     pub fn encode(&mut self, payload: &[u8], out: &mut Vec<u8>) -> Result<(), SessionError> {
         let start = out.len();
         for batch in payload.chunks(MAX_BATCH_LEN) {
+            if batch.len() <= frame::RAW_LIMIT {
+                frame::put_header(out, FrameKind::Raw, batch.len());
+                out.extend_from_slice(batch);
+                continue;
+            }
             self.scratch.clear();
             self.compressor.compress(batch, &mut self.scratch)?;
             frame::put_header(out, FrameKind::Data, self.scratch.len());

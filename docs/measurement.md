@@ -67,7 +67,8 @@ in several ways and reports the size and encoder throughput of each:
 |----------|----------------|
 | `raw` | Vanilla framing without compression |
 | `vanilla zlib` | Vanilla: each packet at or above the threshold is zlib-compressed on its own (level 6) |
-| `zstd stream` | Keel: one zstd stream per direction, flushed per batch, using the real `keel-core` codec. Results are verified by decoding. |
+| `Keel` | Streaming zstd with the 16-byte RAW bypass. Replay preserves recorded batch boundaries and cannot reconstruct event-loop timing. |
+| `zstd stream` | Baseline: one zstd stream per direction, flushed per batch, using the real `keel-core` codec. Results are verified by decoding. |
 | `vanilla + zstd stream` | A zstd stream on top of vanilla compression |
 | `zstd per packet` | zstd without shared context, as a reference |
 

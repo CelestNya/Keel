@@ -10,6 +10,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - Renamed the prototype to Keel. Use `config/keel.properties` and `/keel`.
   Existing trace files remain readable.
+- QUIC revision 3 bypasses zstd for batches up to 16 bytes and consolidates
+  adjacent flushes on the Netty event loop. Update both ends together.
 - QUIC revision 2 uses streaming zstd with configurable per-direction windows
   and levels. Minecraft login encryption runs after compression. TCP is unchanged.
 

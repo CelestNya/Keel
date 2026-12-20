@@ -15,12 +15,17 @@ use super::{ProtocolError, varint};
 /// vanilla packet after compression.
 pub const DEFAULT_MAX_FRAME_LEN: usize = 8 << 20;
 
+/// Tiny batches bypass the stream codec without changing its history.
+pub const RAW_LIMIT: usize = 16;
+
 /// The type of a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FrameKind {
     /// A batch of Minecraft packets, encoded with the sender's codec.
     Data = 0x01,
+    /// A short uncompressed batch.
+    Raw = 0x02,
 }
 
 impl TryFrom<u8> for FrameKind {
@@ -29,6 +34,7 @@ impl TryFrom<u8> for FrameKind {
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         match value {
             0x01 => Ok(Self::Data),
+            0x02 => Ok(Self::Raw),
             other => Err(ProtocolError::UnknownFrameKind(other)),
         }
     }
@@ -76,6 +82,12 @@ pub fn decode(src: &[u8], max_len: usize) -> Result<Option<FrameRef>, ProtocolEr
             size: len,
             limit: max_len,
         });
+    }
+    if src.len() > header_len
+        && src[header_len] == FrameKind::Raw as u8
+        && !(2..=RAW_LIMIT + 1).contains(&len)
+    {
+        return Err(ProtocolError::Malformed("invalid raw batch size"));
     }
     let consumed = header_len + len;
     if src.len() < consumed {

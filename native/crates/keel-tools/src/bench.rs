@@ -40,6 +40,13 @@ pub enum Scheme {
         /// zstd window log.
         window_log: u8,
     },
+    /// Streaming zstd with a raw bypass for small batches.
+    Keel {
+        /// zstd level.
+        level: i8,
+        /// zstd window log.
+        window_log: u8,
+    },
     /// Vanilla compression with a Keel zstd stream on top, i.e. without disabling
     /// vanilla compression first.
     VanillaThenZstd {
@@ -65,6 +72,11 @@ impl fmt::Display for Scheme {
             Self::ZstdStream { level, window_log } => {
                 write!(f, "zstd stream (level {level}, window 2^{window_log})")
             }
+            Self::Keel { level, window_log } => write!(
+                f,
+                "Keel (level {level}, window 2^{window_log}, raw <= {})",
+                frame::RAW_LIMIT
+            ),
             Self::VanillaThenZstd {
                 threshold,
                 level,
@@ -144,6 +156,9 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         Scheme::ZstdStream {
             level, window_log, ..
         }
+        | Scheme::Keel {
+            level, window_log, ..
+        }
         | Scheme::VanillaThenZstd {
             level, window_log, ..
         } => Some(ZstdStream::new(level, window_log)?),
@@ -156,7 +171,7 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         out.clear();
         let started = Instant::now();
         match scheme {
-            Scheme::Raw | Scheme::ZstdStream { .. } => {
+            Scheme::Raw | Scheme::Keel { .. } | Scheme::ZstdStream { .. } => {
                 batch
                     .iter()
                     .for_each(|packet| raw_frame(packet, &mut framed));
@@ -175,7 +190,9 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
             }
         }
         let written = match &mut stream {
-            Some(stream) => stream.encode(&framed, &mut out)?,
+            Some(stream) => {
+                stream.encode(&framed, &mut out, matches!(scheme, Scheme::Keel { .. }))?
+            }
             None => framed.len(),
         };
         result.encode_time += started.elapsed();
@@ -300,9 +317,19 @@ impl ZstdStream {
     }
 
     /// Mirrors `session::Encoder::encode`. Returns the number of bytes appended.
-    fn encode(&mut self, payload: &[u8], out: &mut Vec<u8>) -> Result<usize, BenchError> {
+    fn encode(
+        &mut self,
+        payload: &[u8],
+        out: &mut Vec<u8>,
+        bypass: bool,
+    ) -> Result<usize, BenchError> {
         let start = out.len();
         for chunk in payload.chunks(MAX_BATCH_LEN) {
+            if bypass && chunk.len() <= frame::RAW_LIMIT {
+                frame::put_header(out, FrameKind::Raw, chunk.len());
+                out.extend_from_slice(chunk);
+                continue;
+            }
             self.scratch.clear();
             self.compressor.compress(chunk, &mut self.scratch)?;
             frame::put_header(out, FrameKind::Data, self.scratch.len());
@@ -318,11 +345,15 @@ impl ZstdStream {
                 .ok()
                 .flatten()
                 .ok_or(BenchError::Mismatch)?;
-            self.decompressor.decompress(
-                &wire[frame.body.clone()],
-                &mut self.decoded,
-                MAX_BATCH_LEN,
-            )?;
+            if frame.kind == FrameKind::Raw {
+                self.decoded.extend_from_slice(&wire[frame.body]);
+            } else {
+                self.decompressor.decompress(
+                    &wire[frame.body.clone()],
+                    &mut self.decoded,
+                    MAX_BATCH_LEN,
+                )?;
+            }
             wire = &wire[frame.consumed..];
         }
         if self.decoded == payload {

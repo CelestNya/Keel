@@ -125,6 +125,46 @@ class QuicChannelTest {
         }
     }
 
+    @Test
+    void mergesAdjacentFlushesAndDrainsTheLastWriteWithoutAnotherTick() throws Exception {
+        CompletableFuture<Long> sent = new CompletableFuture<>();
+        CompletableFuture<Integer> received = new CompletableFuture<>();
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                channel.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                    private int value;
+                    private int count;
+
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) {
+                        while (data.isReadable()) {
+                            value = (value << 8) | data.readUnsignedByte();
+                            if (++count == 3) {
+                                received.complete(value);
+                            }
+                        }
+                    }
+                });
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            QuicChannel client = (QuicChannel) connect(server.port(), ch -> {}).sync().channel();
+            try {
+                client.eventLoop().execute(() -> {
+                    long before = client.wireBytesSent();
+                    client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {1}));
+                    client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {2}));
+                    client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {3})).addListener(done ->
+                            sent.complete(client.wireBytesSent() - before));
+                });
+                assertEquals(5L, sent.get(5, TimeUnit.SECONDS).longValue());
+                assertEquals(0x010203, received.get(5, TimeUnit.SECONDS).intValue());
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
     private static Cipher cipher(int mode) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/CFB8/NoPadding");
         byte[] key = new byte[16];

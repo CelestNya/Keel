@@ -1,7 +1,7 @@
-# Keel wire protocol (revision 2)
+# Keel wire protocol (revision 3)
 
 The protocol runs on top of a reliable, ordered byte stream: a TCP connection or the
-single bidirectional stream of a QUIC connection (ALPN `keel/2`). The reference
+single bidirectional stream of a QUIC connection (ALPN `keel/3`). The reference
 implementation lives in `native/crates/keel-core/src/protocol`.
 
 The Keel ALPN and hello magic replace the prototype identifiers. Older peers
@@ -16,9 +16,9 @@ The client sends its hello first. The protocol permits optimistic data. The Fabr
 1.21.1 client waits for an accepted reply before handing the channel to Minecraft
 so that a failed negotiation can still fall back to TCP.
 
-Revision 2 uses streaming zstd in both directions on Fabric. Each side advertises
-its own encoder parameters. Identity remains available to library users. Revision
-1 peers cannot negotiate the new ALPN and use vanilla TCP instead.
+Revision 3 uses streaming zstd in both directions on Fabric. Each side advertises
+its own encoder parameters. Identity remains available to library users. Older
+peers cannot negotiate the new ALPN and use vanilla TCP instead.
 
 ```
 ClientHello := magic "\0KEL" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
@@ -48,14 +48,18 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
 | kind | name | body |
 |------|------|------|
 | `0x01` | DATA | One batch of Minecraft bytes, encoded with the sender's codec |
+| `0x02` | RAW | 1 to 16 uncompressed Minecraft stream bytes |
 
 - A frame is at most 8 MiB long.
 - Unknown kinds are a protocol error.
 
 ### Batches and compression
 
-- A batch is the Minecraft byte stream (vanilla-framed packets) written between two
-  flushes. The channel may split a flush into several batches.
+- A batch contains vanilla-framed stream bytes. Keel combines adjacent flushes
+  within the same event-loop turn or inbound read, up to 32 requests. A flush
+  may still produce several batches.
+- Batches of at most 16 bytes use RAW. They bypass both zstd contexts, leaving
+  the compression history for subsequent DATA frames unchanged.
 - The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.
 - With zstd, each direction is **one never-ending zstd stream**. Every batch ends with
   a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
