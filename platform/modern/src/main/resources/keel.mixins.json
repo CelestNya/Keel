@@ -6,9 +6,11 @@
   "mixins": [
     "CommandsMixin",
     "ConnectionAccessor",
+    "ConnectionEncryptionMixin",
     "ConnectionMetricsMixin",
     "PacketDecoderMixin",
     "PacketEncoderMixin",
+    "ServerLoginMixin",
     "ServerConnectionListenerMixin"
   ],
   "client": ["ConnectionMixin", "DebugScreenOverlayMixin"],

@@ -36,7 +36,7 @@ abstract class ServerConnectionListenerMixin {
         int port = config.quicPort() == 0 ? local.getPort() : config.quicPort();
         QuicServer server = QuicListeners.open(config, local.getAddress(), local.getPort(),
                 QuicChannel.acceptor(tcp.config().childGroup(), new InetSocketAddress(local.getAddress(), port),
-                        tcp.config().childHandler()));
+                        tcp.config().childHandler(), config));
         if (server != null) {
             synchronized (keel$quicServers) {
                 keel$quicServers.add(server);

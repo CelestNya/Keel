@@ -113,7 +113,14 @@ impl Decoder {
                     };
                     match frame.kind {
                         FrameKind::Data => {
-                            decompressor.decompress(&rest[frame.body], out, MAX_BATCH_LEN)?;
+                            // Bound aggregate expansion even when one transport read
+                            // contains many small, highly compressed frames.
+                            let remaining = (16usize << 20).saturating_sub(out.len());
+                            decompressor.decompress(
+                                &rest[frame.body],
+                                out,
+                                MAX_BATCH_LEN.min(remaining),
+                            )?;
                         }
                     }
                     consumed += frame.consumed;

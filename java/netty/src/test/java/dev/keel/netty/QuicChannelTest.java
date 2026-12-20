@@ -19,12 +19,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -77,7 +84,7 @@ class QuicChannelTest {
             }
         };
         try (QuicServer server = QuicServer.bind(host, 0, "cubic",
-                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), echo))) {
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), echo, KeelConfig.DEFAULTS))) {
             Channel client = connect(server.port(), ch -> {
                 ch.config().setAutoRead(false);
                 ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
@@ -115,6 +122,93 @@ class QuicChannelTest {
             } finally {
                 client.close().sync();
             }
+        }
+    }
+
+    private static Cipher cipher(int mode) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/CFB8/NoPadding");
+        byte[] key = new byte[16];
+        cipher.init(mode, new SecretKeySpec(key, "AES"), new IvParameterSpec(key));
+        return cipher;
+    }
+
+    @Test
+    void compressesBeforeLoginEncryptionAndAccountsForWireBytes() throws Exception {
+        CompletableFuture<byte[]> reply = new CompletableFuture<>();
+        byte[] payload = new byte[128 * 1024];
+        java.util.Arrays.fill(payload, (byte) 73);
+        ChannelInitializer<Channel> echo = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                channel.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                    private boolean encrypted;
+
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
+                        if (!encrypted) {
+                            if (data.readableBytes() != 1 || data.readByte() != 42) {
+                                throw new IOException("Invalid cleartext marker");
+                            }
+                            ((QuicChannel) channel).enableEncryption(cipher(Cipher.DECRYPT_MODE), cipher(Cipher.ENCRYPT_MODE));
+                            encrypted = true;
+                            ctx.writeAndFlush(Unpooled.wrappedBuffer(payload));
+                        } else {
+                            ctx.writeAndFlush(data.retain());
+                        }
+                    }
+                });
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), echo, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> {
+                ConnectionMetrics.install(ch, false);
+                ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                    private boolean first = true;
+
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) {
+                        if (first) {
+                            first = false;
+                            ctx.write(data.readRetainedSlice(17));
+                            ctx.writeAndFlush(data.retain());
+                        } else {
+                            byte[] bytes = new byte[data.readableBytes()];
+                            data.readBytes(bytes);
+                            reply.complete(bytes);
+                        }
+                    }
+                });
+            }).sync().channel();
+            try {
+                Cipher decrypt = cipher(Cipher.DECRYPT_MODE);
+                Cipher encrypt = cipher(Cipher.ENCRYPT_MODE);
+                client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {42})).addListener(done ->
+                        ((QuicChannel) client).enableEncryption(decrypt, encrypt));
+                assertArrayEquals(payload, reply.get(5, TimeUnit.SECONDS));
+                ConnectionMetrics metrics = ConnectionMetrics.of(client);
+                assertEquals(((QuicChannel) client).wireBytesReceived(), metrics.streamBytesReceived());
+                assertTrue(metrics.streamBytesSent() < 1024);
+                assertTrue(metrics.streamBytesReceived() < 1024);
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
+    void serverWindowLimitRejectsBeforeStartingMinecraft(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("keel.properties");
+        Files.write(file, java.util.Collections.singletonList("compression.maxPeerWindowLog=20"));
+        AtomicInteger accepted = new AtomicInteger();
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                accepted.incrementAndGet();
+            }
+        };
+        try (ServerSocket tcp = new ServerSocket(0, 1, host);
+             QuicServer server = QuicServer.bind(host, tcp.getLocalPort(), "cubic",
+                     QuicChannel.acceptor(loops, new InetSocketAddress(host, tcp.getLocalPort()), init,
+                             KeelConfig.load(file)))) {
+            verifyTcp(tcp, server.port());
+            assertEquals(0, accepted.get());
         }
     }
 

@@ -11,17 +11,17 @@ Every remote connection (QUIC or TCP) is measured on three layers:
 | Layer | Meaning | Where |
 |-------|---------|-------|
 | packets | Uncompressed packet bytes per packet type, before vanilla compression | `/keel packets` |
-| stream | Bytes Minecraft hands to the transport, after vanilla compression and encryption | F3, `/keel stats` |
+| stream | Keel hello and encoded frames on QUIC, vanilla stream bytes on TCP | F3, `/keel stats` |
 | transport | QUIC only: RTT, loss, congestion window, path MTU and UDP bytes | F3, `/keel stats` |
 
 **Client.** The F3 screen shows two extra lines while connected to a server:
 
 ```
-Keel QUIC: rx 61.2 KiB/s tx 2.1 KiB/s | rx vanilla ratio 21.5% | REC
+Keel QUIC: rx 61.2 KiB/s tx 2.1 KiB/s | rx stream ratio 21.5% | REC
 QUIC rtt 112.4 ms (min 102.9) loss 3.17% cwnd 2.84 KiB mtu 1452 | udp rx 70.3 KiB/s tx 4.0 KiB/s
 ```
 
-The vanilla ratio compares received stream bytes with uncompressed packet bytes.
+The stream ratio compares received stream bytes with uncompressed packet bytes.
 `REC` appears while a trace is recorded.
 
 **Server.** Operators (permission level 2) can use:

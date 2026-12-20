@@ -1,7 +1,7 @@
-# Keel wire protocol (revision 1)
+# Keel wire protocol (revision 2)
 
 The protocol runs on top of a reliable, ordered byte stream: a TCP connection or the
-single bidirectional stream of a QUIC connection (ALPN `keel/1`). The reference
+single bidirectional stream of a QUIC connection (ALPN `keel/2`). The reference
 implementation lives in `native/crates/keel-core/src/protocol`.
 
 The Keel ALPN and hello magic replace the prototype identifiers. Older peers
@@ -14,8 +14,11 @@ encoding (unsigned LEB128, at most 5 bytes).
 
 The client sends its hello first. The protocol permits optimistic data. The Fabric
 1.21.1 client waits for an accepted reply before handing the channel to Minecraft
-so that a failed negotiation can still fall back to TCP. Both endpoints currently
-require identity frames and retain vanilla compression and encryption.
+so that a failed negotiation can still fall back to TCP.
+
+Revision 2 uses streaming zstd in both directions on Fabric. Each side advertises
+its own encoder parameters. Identity remains available to library users. Revision
+1 peers cannot negotiate the new ALPN and use vanilla TCP instead.
 
 ```
 ClientHello := magic "\0KEL" | version:u16 | capabilities:u32 | codec | ext_len:u16 | ext
@@ -52,12 +55,13 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
 ### Batches and compression
 
 - A batch is the Minecraft byte stream (vanilla-framed packets) written between two
-  flushes.
+  flushes. The channel may split a flush into several batches.
 - The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.
 - With zstd, each direction is **one never-ending zstd stream**. Every batch ends with
   a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
   batches can still reference earlier data. Frames therefore have to be decoded
-  strictly in order.
+  strictly in order. The decoder rejects more than 16 MiB of buffered output
+  across batches, including multiple frames delivered by one transport read.
 
 ## Security
 
@@ -65,9 +69,11 @@ QUIC provides TLS 1.3, but Minecraft servers have no certificate identity. Clien
 accept any certificate and verify only the handshake signatures.
 
 Online-mode sessions therefore still rely on **Minecraft's own login encryption** for
-protection against an active man-in-the-middle. Keel leaves it enabled inside the
-identity frames. A future revision will bind the QUIC TLS exporter to the login
-shared secret. Vanilla encryption can then be dropped on QUIC without weakening
-authentication.
+protection against an active man-in-the-middle. Keel retains the vanilla key exchange. The
+key response is the last cleartext client batch. At the vanilla encryption
+transition, each direction starts applying Minecraft's AES-CFB8 cipher to all
+subsequent Keel frame bytes, including length and kind. Receivers decrypt
+before parsing frames. Compression contexts continue across the transition.
+No TLS exporter binding is negotiated.
 
 Offline-mode servers are as unprotected as they are in vanilla.

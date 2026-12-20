@@ -10,7 +10,7 @@
 
 > [!WARNING]
 > 项目处于早期开发阶段。Fabric 1.21.1 已支持通过 QUIC 登录和游玩。
-> 当前沿用原版压缩和加密，原生 zstd 编解码器仅在测试中使用。
+> QUIC 使用流式 zstd 压缩，再按原版登录流程加密。TCP 沿用原版压缩与加密。
 
 ## 试用 QUIC
 
@@ -25,6 +25,10 @@
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
+- 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。
+  窗口超过对端的 `compression.maxPeerWindowLog`（默认 24，即 16 MiB）时会回退到 TCP。
+
+从旧版升级时，请移除旧 Mod，并把自定义配置复制到 `config/keel.properties`。已有的 `.nttrace` 录制仍可使用。
 
 ## 构建
 

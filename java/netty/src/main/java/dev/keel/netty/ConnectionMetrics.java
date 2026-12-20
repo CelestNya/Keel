@@ -32,9 +32,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <ul>
  *   <li><b>packets</b>: uncompressed packet bytes per type, reported by the platform's
  *       packet encoder and decoder hooks;</li>
- *   <li><b>stream</b>: bytes Minecraft hands to the transport, after vanilla compression
- *       and encryption, counted by a handler at the head of the pipeline;</li>
- *   <li><b>transport</b>: for QUIC, Keel frame bytes and UDP bytes (see {@link QuicChannel}).</li>
+ *   <li><b>stream</b>: Keel frames on QUIC or vanilla wire bytes on TCP;</li>
+ *   <li><b>transport</b>: for QUIC, UDP bytes (see {@link QuicChannel}).</li>
  * </ul>
  * Counters are written on the channel's event loop and may be read from any thread.
  */
@@ -202,14 +201,14 @@ public final class ConnectionMetrics {
         return openedMillis;
     }
 
-    /** Bytes Minecraft handed to the transport, after vanilla compression and encryption. */
+    /** Bytes sent on the reliable stream, including framing and the Keel hello. */
     public long streamBytesSent() {
-        return streamBytesSent;
+        return quic() == null ? streamBytesSent : quic().wireBytesSent();
     }
 
-    /** Bytes the transport delivered to Minecraft, before vanilla decryption and decompression. */
+    /** Bytes received on the reliable stream, including framing and the Keel hello. */
     public long streamBytesReceived() {
-        return streamBytesReceived;
+        return quic() == null ? streamBytesReceived : quic().wireBytesReceived();
     }
 
     /** A snapshot of the per-type counters, in no particular order. */
@@ -305,7 +304,7 @@ public final class ConnectionMetrics {
     private final class Handler extends ChannelDuplexHandler {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-            if (msg instanceof ByteBuf) {
+            if (quic() == null && msg instanceof ByteBuf) {
                 streamBytesReceived += ((ByteBuf) msg).readableBytes();
             }
             super.channelRead(ctx, msg);
@@ -325,7 +324,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-            if (msg instanceof ByteBuf) {
+            if (quic() == null && msg instanceof ByteBuf) {
                 streamBytesSent += ((ByteBuf) msg).readableBytes();
             }
             super.write(ctx, msg, promise);

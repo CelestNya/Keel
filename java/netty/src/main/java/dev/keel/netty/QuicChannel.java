@@ -20,6 +20,8 @@ import io.netty.channel.DefaultChannelPromise;
 import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopGroup;
 
+import javax.crypto.Cipher;
+import javax.crypto.ShortBufferException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -36,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class QuicChannel extends AbstractChannel implements QuicConnectionListener {
     private static final ChannelMetadata METADATA = new ChannelMetadata(false);
+    private static final int GATHER_LIMIT = 256 << 10;
     private static final int READ_LIMIT = 16 << 20;
     private final ChannelConfig config = new DefaultChannelConfig(this);
     private final EventLoop loop;
@@ -50,6 +53,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private volatile long wireBytesSent;
     private volatile long wireBytesReceived;
     private NativeSession session;
+    private Cipher decrypt;
+    private Cipher encrypt;
     private ScheduledFuture<?> timeout;
     private boolean manualRead;
     private boolean initializerStarted;
@@ -65,7 +70,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     /** Register accepted streams on the same child event loops as TCP clients. */
-    public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local, ChannelHandler initializer) {
+    public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
+                                               ChannelHandler initializer, KeelConfig settings) {
         return (connection, host, port) -> {
             EventLoop loop = group.next();
             if (loop.isShuttingDown()) {
@@ -74,7 +80,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             QuicChannel channel = new QuicChannel(loop, new InetSocketAddress(host, port), local, initializer);
             channel.connection = connection;
             try {
-                loop.execute(() -> channel.start(null));
+                loop.execute(() -> channel.start(settings));
                 return channel;
             } catch (RejectedExecutionException e) {
                 return null; // Native code still owns the handle when acceptance fails.
@@ -87,15 +93,17 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     ChannelPromise start(KeelConfig settings) {
-        boolean server = settings == null;
+        boolean server = local != null;
         try {
             loop.register(this).syncUninterruptibly();
             int deadline = server ? 10000 : settings.quicTimeoutMillis();
             timeout = loop.schedule(() -> fail(new IOException("Keel handshake timeout")), deadline,
                     TimeUnit.MILLISECONDS);
-            // Minecraft still owns compression and encryption. Reject compressed outer frames.
-            session = server ? NativeSession.server(NativeSession.ALGORITHM_IDENTITY, 0, 0, 0)
-                    : NativeSession.client(NativeSession.ALGORITHM_IDENTITY, 0, 0, 0);
+            int level = settings.compressionLevel();
+            int window = settings.compressionWindowLog();
+            int limit = settings.maxPeerWindowLog();
+            session = server ? NativeSession.server(NativeSession.ALGORITHM_ZSTD, level, window, limit)
+                    : NativeSession.client(NativeSession.ALGORITHM_ZSTD, level, window, limit);
             if (!server) {
                 connection = QuicConnection.connect(remote, settings.congestion(), deadline, this);
                 sendWire(session.pendingWire());
@@ -154,11 +162,44 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         }
     }
 
+    /** Install Minecraft's stream ciphers at the login boundary, outside the zstd session. */
+    public void enableEncryption(Cipher decrypt, Cipher encrypt) {
+        if (!loop.inEventLoop() || this.encrypt != null) {
+            throw new IllegalStateException("Invalid QUIC encryption transition");
+        }
+        this.decrypt = java.util.Objects.requireNonNull(decrypt);
+        this.encrypt = java.util.Objects.requireNonNull(encrypt);
+    }
+
+    private static ByteBuffer transform(Cipher cipher, ByteBuffer input, ByteBuf output) throws IOException {
+        int size = input.remaining();
+        ByteBuffer dst = output.nioBuffer(0, size);
+        try {
+            if (cipher.update(input, dst) != size) {
+                throw new IOException("Expected a length-preserving Minecraft stream cipher");
+            }
+        } catch (ShortBufferException e) {
+            throw new IOException(e);
+        }
+        dst.flip();
+        return dst;
+    }
+
     private void receive(ByteBuf bytes) throws IOException {
         wireBytesReceived += bytes.readableBytes();
         int count;
         try {
-            count = session.read(bytes.nioBuffer(), 0, bytes.readableBytes());
+            int length = bytes.readableBytes();
+            if (decrypt == null) {
+                count = session.read(bytes.nioBuffer(), 0, length);
+            } else {
+                ByteBuf plain = alloc().directBuffer(length);
+                try {
+                    count = session.read(transform(decrypt, bytes.nioBuffer(), plain), 0, length);
+                } finally {
+                    plain.release();
+                }
+            }
         } finally {
             if (!active) {
                 sendWire(session.pendingWire());
@@ -215,32 +256,54 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     @Override
     protected void doWrite(ChannelOutboundBuffer out) throws Exception {
         while (out.current() != null) {
-            ByteBuf data = (ByteBuf) out.current();
-            int length = data.readableBytes();
-            if (length > 0) {
-                if (data.isDirect() && data.nioBufferCount() == 1) {
-                    sendWire(session.write(data.nioBuffer(), 0, length));
-                } else {
-                    ByteBuf copy = alloc().directBuffer(length);
-                    try {
-                        copy.writeBytes(data, data.readerIndex(), length);
-                        sendWire(session.write(copy.nioBuffer(), 0, length));
-                    } finally {
-                        copy.release();
-                    }
+            ByteBuf first = (ByteBuf) out.current();
+            if (!first.isReadable()) {
+                out.remove();
+                continue;
+            }
+            // Gather only already flushed writes. Never delay a login write promise
+            // or wait for another tick. A single larger packet can pass through.
+            int length = first.readableBytes();
+            if (first.isDirect() && first.nioBufferCount() == 1 && (out.size() == 1 || length >= GATHER_LIMIT)) {
+                sendWire(session.write(first.nioBuffer(), 0, length));
+            } else {
+                int limit = Math.max(length, GATHER_LIMIT);
+                ByteBuf batch = alloc().directBuffer(Math.max(length, 4096), limit);
+                try {
+                    out.forEachFlushedMessage(message -> {
+                        ByteBuf part = (ByteBuf) message;
+                        if (part.readableBytes() > batch.maxWritableBytes()) {
+                            return false;
+                        }
+                        batch.writeBytes(part, part.readerIndex(), part.readableBytes());
+                        return true;
+                    });
+                    length = batch.readableBytes();
+                    sendWire(session.write(batch.nioBuffer(), 0, length));
+                } finally {
+                    batch.release();
                 }
             }
-            out.remove();
+            out.removeBytes(length);
         }
     }
 
-    private void sendWire(int count) throws NativeException {
+    private void sendWire(int count) throws IOException {
         if (count > 0) {
             ByteBuf wire = alloc().directBuffer(count);
             try {
                 ByteBuffer buffer = wire.nioBuffer(0, count);
                 session.drainWire(buffer, 0, count);
-                connection.send(buffer);
+                if (encrypt == null) {
+                    connection.send(buffer);
+                } else {
+                    ByteBuf encrypted = alloc().directBuffer(count);
+                    try {
+                        connection.send(transform(encrypt, buffer, encrypted));
+                    } finally {
+                        encrypted.release();
+                    }
+                }
                 wireBytesSent += count;
             } finally {
                 wire.release();

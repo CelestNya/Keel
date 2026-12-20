@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed the prototype to Keel. Use `config/keel.properties` and `/keel`.
+  Existing trace files remain readable.
+- QUIC revision 2 uses streaming zstd with configurable per-direction windows
+  and levels. Minecraft login encryption runs after compression. TCP is unchanged.
+
 ### Added
 
 - Native core (`keel-core`): wire protocol, zstd stream codec, sans-IO session and a

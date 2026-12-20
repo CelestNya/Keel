@@ -42,7 +42,7 @@ public final class KeelDebugInfo {
         lines.add("");
         lines.add("Keel " + metrics.transport() + ": rx " + TrafficFormat.rate(rates[0])
                 + " tx " + TrafficFormat.rate(rates[1])
-                + " | rx vanilla ratio " + TrafficFormat.percent(metrics.streamBytesReceived(), packetBytesReceived)
+                + " | rx stream ratio " + TrafficFormat.percent(metrics.streamBytesReceived(), packetBytesReceived)
                 + (metrics.tracing() ? " | REC" : ""));
         if (quic != null) {
             lines.add("QUIC " + TrafficFormat.quic(quic) + " | udp rx " + TrafficFormat.rate(rates[2])

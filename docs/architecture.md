@@ -22,8 +22,9 @@ versions and mod loaders.
 ## Fabric 1.21.1 data path
 
 ```
-Minecraft packet handlers ↔ vanilla framing, compression and encryption
-                          ↔ QuicChannel ↔ NativeSession (identity frames)
+Minecraft packet handlers ↔ vanilla framing
+                          ↔ QuicChannel ↔ NativeSession (streaming zstd)
+                          ↔ Minecraft login ciphers when enabled
                           ↔ one bidirectional QUIC stream
 ```
 
@@ -33,9 +34,12 @@ manual reads while auto-read is disabled. The transport limits queued writes to
 16 MiB per peer, charging at least 256 bytes per write. The Java side also limits
 queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
 
-Both ends use identity frames. The zstd codec remains available to native sessions
-for testing. Integrating it requires replacing vanilla compression and placing the
-codec before encryption on outbound data. TCP uses the original Minecraft pipeline.
+On QUIC the server skips the login compression packet, so neither side installs
+vanilla zlib. QuicChannel combines writes from the same flush up to 256 KiB,
+passing larger buffers individually. It hands encoded frames to the transport
+before completing writes. The key exchange write can therefore complete in
+cleartext before the login listener enables the ciphers for subsequent frames.
+TCP uses the original Minecraft pipeline.
 
 ## Connection setup
 

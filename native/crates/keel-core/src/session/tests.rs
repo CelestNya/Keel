@@ -155,3 +155,19 @@ fn corrupt_frames_poison_the_session() {
     assert!(client.read(&[0x03, 0x01, 0xDE, 0xAD]).is_err());
     assert!(matches!(client.read(&[]), Err(SessionError::Failed)));
 }
+
+#[test]
+fn bounds_aggregate_expansion_before_returning_to_java() {
+    let mut client = Session::new(Role::Client, config(ZSTD)).unwrap();
+    let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
+    let data = vec![0; MAX_BATCH_LEN];
+    for _ in 0..5 {
+        client.write(&data).unwrap();
+    }
+    let result = pump(&mut client, &mut server, usize::MAX);
+    assert!(matches!(
+        result,
+        Err(SessionError::Codec(CodecError::OutputLimit { .. }))
+    ));
+    assert!(!server.is_established());
+}

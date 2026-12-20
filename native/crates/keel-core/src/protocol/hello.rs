@@ -23,7 +23,7 @@ use crate::codec::CodecParams;
 pub const MAGIC: [u8; 4] = *b"\0KEL";
 
 /// The protocol revision implemented by this crate.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 
 const CODEC_LEN: usize = 3;
 const CLIENT_FIXED_LEN: usize = MAGIC.len() + 2 + 4 + CODEC_LEN + 2;
