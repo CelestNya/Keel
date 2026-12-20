@@ -25,8 +25,10 @@ pub enum Congestion {
 pub struct TransportSettings {
     /// Congestion controller for outgoing data.
     pub congestion: Congestion,
-    /// Connections are dropped after this long without any received packet.
+    /// Idle timeout of each physical QUIC connection.
     pub idle_timeout: Duration,
+    /// Recovery budget per interruption. Zero disables recovery.
+    pub resume_grace: Duration,
     /// Interval of keep-alive packets; must be shorter than `idle_timeout`.
     pub keep_alive_interval: Duration,
     /// Per-stream receive window in bytes.
@@ -41,7 +43,8 @@ impl Default for TransportSettings {
     fn default() -> Self {
         Self {
             congestion: Congestion::default(),
-            idle_timeout: Duration::from_secs(30),
+            idle_timeout: Duration::from_secs(8),
+            resume_grace: Duration::from_secs(15),
             keep_alive_interval: Duration::from_millis(500),
             // Chunk loading produces multi-megabyte bursts; small windows would throttle
             // them to one window per round trip.

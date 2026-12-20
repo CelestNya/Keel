@@ -3,7 +3,7 @@ package dev.keel.core.nativeio;
 /** An immutable snapshot of one QUIC connection's transport statistics. */
 public final class QuicStats {
     /** Number of values written by {@code NativeBridge.quicStats}. */
-    static final int FIELDS = 10;
+    static final int FIELDS = 12;
 
     private final long[] values;
 
@@ -59,6 +59,16 @@ public final class QuicStats {
     /** Largest UDP payload the path currently supports. */
     public int mtu() {
         return (int) values[9];
+    }
+
+    /** Number of replacement QUIC connections attached to this session. */
+    public long resumptions() {
+        return values[10];
+    }
+
+    /** Whether the logical session is waiting for a replacement connection. */
+    public boolean recovering() {
+        return values[11] != 0;
     }
 
     /** Fraction of sent packets that were declared lost, between 0 and 1. */

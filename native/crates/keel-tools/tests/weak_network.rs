@@ -79,7 +79,8 @@ struct QuicSetup {
     netsim: Netsim,
     client: Arc<QuicConnection>,
     events: mpsc::UnboundedReceiver<Event>,
-    _server: QuicServer,
+    server: QuicServer,
+    peers: Arc<EchoServer>,
 }
 
 async fn quic_through(up: LinkConfig, down: LinkConfig) -> QuicSetup {
@@ -92,13 +93,9 @@ async fn quic_with(
     settings: TransportSettings,
     seed: u64,
 ) -> QuicSetup {
-    let server = QuicServer::bind(
-        &Handle::current(),
-        localhost(),
-        &settings,
-        Arc::new(EchoServer::default()),
-    )
-    .unwrap();
+    let peers = Arc::new(EchoServer::default());
+    let server =
+        QuicServer::bind(&Handle::current(), localhost(), &settings, peers.clone()).unwrap();
     let mut config = NetsimConfig::new(localhost(), server.local_addr());
     config.seed = seed;
     config.up = up;
@@ -115,7 +112,7 @@ async fn quic_with(
         Arc::new(Events(tx)),
     )
     .unwrap();
-    // The stream only opens once the client sends; the first write triggers it.
+    // Warm up both directions before simulating a path interruption.
     client.send(Bytes::from_static(b"!")).unwrap();
     assert!(matches!(next(&mut events).await, Event::Connected));
     let echoed = receive(&mut events, 1).await;
@@ -124,7 +121,8 @@ async fn quic_with(
         netsim,
         client,
         events,
-        _server: server,
+        server,
+        peers,
     }
 }
 
@@ -302,4 +300,102 @@ async fn compare_congestion() {
             }
         }
     }
+}
+
+async fn resumable(grace: Duration) -> QuicSetup {
+    let settings = TransportSettings {
+        idle_timeout: Duration::from_secs(1),
+        keep_alive_interval: Duration::from_millis(200),
+        resume_grace: grace,
+        ..TransportSettings::default()
+    };
+    quic_with(link(5, 0.0), link(5, 0.0), settings, 77).await
+}
+
+async fn interrupt(setup: &QuicSetup) {
+    setup.netsim.set_blackout(true);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !setup.client.stats().unwrap().recovering {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("physical connection did not time out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resumes_after_transport_loss_without_gaps_or_duplicates() {
+    let mut setup = resumable(Duration::from_secs(7)).await;
+    for generation in 1..=2 {
+        let before = setup.client.stats().unwrap();
+        let mut data = payload(1536 * 1024);
+        // Lose a write larger than the send window, then queue another
+        // while suspended. The first write is only partially accepted.
+        setup.netsim.set_blackout(true);
+        setup.client.send(Bytes::copy_from_slice(&data)).unwrap();
+        interrupt(&setup).await;
+        assert!(setup.events.try_recv().is_err());
+        setup.client.send(Bytes::from_static(b"tail")).unwrap();
+        data.extend_from_slice(b"tail");
+        setup.netsim.set_blackout(false);
+        assert_eq!(receive(&mut setup.events, data.len()).await, data);
+        let peers = setup.peers.0.lock().unwrap();
+        assert_eq!(
+            peers.len(),
+            1,
+            "resumption must not call the acceptor twice"
+        );
+        assert_eq!(peers[0].stats().unwrap().resumptions, generation);
+        let after = setup.client.stats().unwrap();
+        assert!(!after.recovering);
+        assert_eq!(after.resumptions, generation);
+        assert!(after.udp_tx_bytes > before.udp_tx_bytes);
+    }
+    setup.client.close(0, "done");
+    assert!(matches!(
+        next(&mut setup.events).await,
+        Event::Closed(CloseReason::Local)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grace_expires_once_and_rejects_late_writes() {
+    let mut setup = resumable(Duration::from_millis(500)).await;
+    interrupt(&setup).await;
+    assert!(matches!(
+        next(&mut setup.events).await,
+        Event::Closed(CloseReason::TimedOut)
+    ));
+    assert!(setup.client.send(Bytes::from_static(b"late")).is_err());
+    assert!(setup.events.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn leaving_during_recovery_cancels_retries() {
+    let mut setup = resumable(Duration::from_secs(10)).await;
+    interrupt(&setup).await;
+    setup.client.close(0, "leave");
+    let closed = tokio::time::timeout(Duration::from_secs(1), next(&mut setup.events))
+        .await
+        .unwrap();
+    assert!(matches!(closed, Event::Closed(CloseReason::Local)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn listener_shutdown_evicts_suspended_sessions() {
+    let setup = resumable(Duration::from_secs(10)).await;
+    let peer = setup.peers.0.lock().unwrap()[0].clone();
+    interrupt(&setup).await;
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !peer.stats().unwrap().recovering {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        setup.server.close();
+        while !peer.is_closed() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server waited for the grace period during shutdown");
+    setup.client.close(0, "done");
 }

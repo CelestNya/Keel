@@ -38,7 +38,9 @@ public final class TrafficFormat {
     public static String quic(QuicStats stats) {
         return String.format(Locale.ROOT, "rtt %.1f ms (min %.1f) loss %.2f%% cwnd %s mtu %d",
                 stats.rttMicros() / 1000.0, stats.minRttMicros() / 1000.0, stats.lossRate() * 100,
-                bytes(stats.congestionWindow()), stats.mtu());
+                bytes(stats.congestionWindow()), stats.mtu())
+                + (stats.recovering() ? " | recovering" : "")
+                + (stats.resumptions() == 0 ? "" : " | resumed " + stats.resumptions());
     }
 
     /** Formats a duration in milliseconds, e.g. {@code 1h02m} or {@code 45s}. */

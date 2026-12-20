@@ -169,6 +169,8 @@ pub(super) extern "system" fn stats(
             stats.udp_tx_bytes,
             stats.udp_rx_bytes,
             u64::from(stats.mtu),
+            stats.resumptions,
+            u64::from(stats.recovering),
         ]
         .map(|value| jlong::try_from(value).unwrap_or(jlong::MAX));
         env.set_long_array_region(&out, 0, &values)?;

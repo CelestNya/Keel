@@ -125,6 +125,22 @@ guarantee subsecond recovery. The migration test injects source IP changes
 and a missing route while exercising real UDP port changes on loopback.
 A physical handoff between networks still requires separate testing.
 
+### Replacing a failed transport
+
+Run `cargo test --locked -p keel-tools --test weak_network resumes_after`
+from `native/`. The test forces two physical timeouts while sending data
+larger than the send window, checks ordered byte equivalence, and verifies
+that the server acceptor ran once. The test shortens the timeout for CI.
+
+For a manual test, use the simulator command above with
+`--blackout 17s --blackout-every 26s` and join before the first interruption
+at 9 s. In the console run `keel stats` near the end of the outage and again
+after recovery. Look for `recovering`, then `resumed 1`, increasing connection
+age, a single login and continued game traffic. A console chat message sent
+during the interruption should appear once after recovery. QUIC counters sum
+the attached paths. RTT and MTU describe the current path. Failed dial attempts
+are outside the attached-path counters.
+
 ## Comparing congestion controllers
 
 Run the opt-in transport comparison from the repository root.

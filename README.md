@@ -27,9 +27,13 @@ server's accepted address and port to the player's login log.
   races a pending QUIC handshake. A QUIC failure starts TCP immediately.
   Only the first ready transport starts Minecraft. Set the delay to 0 to
   start both together or to the QUIC timeout to wait for QUIC first.
-- Active QUIC sessions can migrate to a new local address in the same IP
-  family. The server must remain reachable before either side times out.
-  Keel does not replay a disconnected game session over TCP.
+- Update both ends for protocol revision 4. A live connection can migrate
+  within one IP family. After a QUIC idle timeout (8 s by default) or stateless
+  reset, Keel allows up to 15 s to restore the stream on a new connection.
+  F3 and `/keel stats` show `recovering` or `resumed N`.
+- The player stays in the world during recovery. Timeouts and queue limits
+  still apply. Exiting the game, a kick or server restart ends the session.
+  See [recovery limits](docs/architecture.md#session-recovery).
 - Unmodified clients still use the original TCP listener.
 - Press F3 to see the transport, RTT, loss and traffic rates. Operators can use
   `/keel stats`, `/keel packets` and `/keel trace`. See

@@ -19,6 +19,7 @@ jni = "0.21.1"
 log = { version = "0.4", features = ["std"] }
 quinn = { version = "0.11.12", default-features = false, features = ["log", "runtime-tokio", "rustls-ring"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+ring = "0.17.14"
 rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std"] }
 socket2 = "0.6"
 thiserror = "2"

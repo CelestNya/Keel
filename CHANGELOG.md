@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Protocol revision 4 restores an interrupted QUIC stream on a new connection
+  without repeating Minecraft login. Recovery is bounded by a 15 s grace
+  period and a 2 MiB replay window per sender. Upgrade both ends together.
+- Added recovery status and a resumption count to F3 and `/keel stats`.
+
 - Race TCP after a configurable QUIC head start (250 ms by default).
 - Shorten the QUIC keepalive interval to 500 ms and rebind the client
   endpoint on source IP changes or when a missing route returns.

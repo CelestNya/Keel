@@ -7,7 +7,8 @@ use std::time::Duration;
 use quinn::{Endpoint, EndpointConfig, TokioRuntime};
 use tokio::runtime::Handle;
 
-use super::connection::{Command, QuicConnection};
+use super::connection::QuicConnection;
+use super::recovery::{Dialer, Link, Stream};
 use super::{CloseReason, ConnectionEvents, QuicError, TransportSettings, socket, tls};
 
 /// Grace period for delivering the final CONNECTION_CLOSE before the socket is dropped.
@@ -69,13 +70,20 @@ pub(super) fn connect_with_route(
         Arc::new(TokioRuntime),
     )
     .map_err(QuicError::Bind)?;
-    let connecting = endpoint.connect_with(config, remote, server_name)?;
+    let connecting = endpoint.connect_with(config.clone(), remote, server_name)?;
+    let dialer = Dialer {
+        endpoint,
+        config,
+        remote,
+        name: server_name.to_owned(),
+        grace: settings.resume_grace,
+    };
     let (handle, commands) = QuicConnection::new(remote);
     runtime.spawn(run(
-        endpoint,
+        dialer,
         connecting,
         handle.clone(),
-        commands,
+        Stream::new(commands),
         timeout,
         events,
         route,
@@ -84,10 +92,10 @@ pub(super) fn connect_with_route(
 }
 
 async fn run(
-    endpoint: Endpoint,
+    dialer: Dialer,
     connecting: quinn::Connecting,
     handle: Arc<QuicConnection>,
-    commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    stream: Stream,
     timeout: Duration,
     events: Arc<dyn ConnectionEvents>,
     route: impl FnMut() -> Option<IpAddr>,
@@ -110,13 +118,13 @@ async fn run(
             handle.attach(connection.clone());
             events.on_connected();
             tokio::select! {
-                () = handle.drive(connection, send, recv, commands, &*events) => {}
-                () = watch_route(&endpoint, handle.remote_address(), route) => {}
+                () = dialer.drive(Link {connection, send, recv}, &handle, stream, &*events) => {}
+                () = watch_route(&dialer.endpoint, handle.remote_address(), route) => {}
             }
         }
         Err(reason) => handle.finish(&*events, &reason),
     }
-    let _ = tokio::time::timeout(DRAIN_TIMEOUT, endpoint.wait_idle()).await;
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, dialer.endpoint.wait_idle()).await;
 }
 
 /// Runs only while the connected client owns this endpoint. Retain the old

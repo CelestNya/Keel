@@ -71,7 +71,7 @@ A TCP failure leaves a pending QUIC attempt alive until its own deadline.
 
 The transport requests a QUIC keepalive after 500 ms of inactivity. This adds
 idle traffic but can elicit an acknowledgement sooner after an outage. It
-does not cap the probe timeout or change the 30 s transport idle deadline.
+does not cap the probe timeout. The transport idle timeout is 8 s.
 
 Once per second an established client asks the OS for the source IP it would
 use to reach the server. The temporary UDP socket sends no packets. A source
@@ -83,6 +83,55 @@ The native peer address follows the path. Minecraft retains the login address.
 The server address and IP family remain fixed. A switch that preserves the
 source IP without a sampled outage may rely on ordinary routing and NAT
 rebinding. Migration cannot restore an already closed session.
+
+## Session recovery
+
+The Java channel owns the game pipeline, ciphers and streaming codec for the
+entire login. The Rust handle owns the outbound queue and publishes statistics.
+Both survive loss of a physical QUIC connection. The native task that called
+the original listener remains the sole owner of both byte offsets.
+
+```text
+                       route change
+                     ┌──────────────┐
+                     ▼              │
+fresh login ─────► active ──────────┘
+                     │  ▲
+      timeout/reset  │  │ authenticated replacement + replay
+                     ▼  │
+                  recovering ──────► closed
+                       deadline, cancellation or listener shutdown
+```
+
+The recovery implementation lives under
+[`quic/recovery`](../native/crates/keel-core/src/quic/recovery).
+
+| Module | Responsibility |
+| --- | --- |
+| `dial.rs` | Client retry budget, backoff and reply verification |
+| `accept.rs` | Admission and exclusive handoff to the original task |
+| `registry.rs` | Per-listener lookup, generation checks, bounded mailbox and cleanup |
+| `auth.rs` | TLS exporter labels, directional proofs and verification |
+| `stream.rs` | Delivery cursor, pending write and permit ownership |
+| `history.rs` | Bounded byte history and replay position validation |
+
+**Lifetime.** After an idle timeout or stateless reset, an established session
+can wait for 15 s. Each client attempt has a 2 s budget. Backoff starts at
+250 ms and doubles up to 1 s. A valid handoff can arrive before the server
+detects the outage. New attempts share the same deadline until confirmation.
+Voluntary close, FIN, explicit application close and protocol failures are
+terminal. The registry is in memory and scoped to one listening endpoint.
+
+**Limits.** Each sending side keeps up to 2 MiB of recent stream bytes in
+addition to its normal send queue. New writes during an outage remain subject
+to the existing pressure and memory limits. If the requested offset is outside
+the retained range, the session cannot continue. No replacement starts a new
+Minecraft login or falls back to TCP.
+
+The server keeps the 15 s challenge cadence and allows 30 s for an outstanding
+QUIC keepalive reply. TCP keeps vanilla behavior. Minecraft's read and login
+deadlines remain independent, so the grace period is an upper bound. Players
+remain in the world while suspended and can still take damage.
 
 ## Why Rust + JNI
 

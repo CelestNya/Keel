@@ -1,8 +1,8 @@
-# Keel wire protocol (revision 3)
+# Keel wire protocol (revision 4)
 
-The protocol runs on top of a reliable, ordered byte stream: a TCP connection or the
-single bidirectional stream of a QUIC connection (ALPN `keel/3`). The reference
-implementation lives in `native/crates/keel-core/src/protocol`.
+Keel carries one ordered byte stream over QUIC (ALPN `keel/4`). The Fabric
+TCP fallback uses the vanilla protocol. Framing lives in `keel-core/src/protocol`
+and transport handoff in `keel-core/src/quic/recovery`.
 
 The Keel ALPN and hello magic replace the prototype identifiers. Older peers
 fall back to vanilla TCP. The capture file format remains unchanged.
@@ -10,13 +10,43 @@ fall back to vanilla TCP. The capture file format remains unchanged.
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
 encoding (unsigned LEB128, at most 5 bytes).
 
+## QUIC stream preface
+
+Each physical connection carries one client-opened bidirectional stream.
+A new session starts with one zero byte followed by the original Keel hello.
+A replacement uses the following exchange before resuming game bytes.
+
+```text
+client → server    0x01 | id[16] | request:Proof
+server → client    reply:Proof
+client → server    0x02
+Proof := generation:u64 | received:u64 | tag[32]
+```
+
+All exporter contexts are empty. The original TLS channel supplies the
+16-byte ID (`EXPORTER-Keel-v4-session-id`) and a 32-byte key
+(`EXPORTER-Keel-v4-session-key`). The replacement TLS channel supplies the
+32-byte binding (`EXPORTER-Keel-v4-replacement`). Both sides compute
+`HMAC-SHA256(key, role || binding || generation || received)` with role byte
+1 for requests and 2 for replies. The key stays in memory. Generation starts
+at 1 and increases for each new attempt. The reply echoes the request generation.
+
+The server authenticates the request and checks freshness before routing it
+to the original session. The client verifies the reply before confirming.
+An abandoned attempt cannot deliver game bytes. Each endpoint resumes sending
+at the received offset advertised by the other endpoint. Prefaces and proofs
+are excluded from offsets. Only contiguous bytes handed to the listener count.
+The sender replays the missing suffix of the already encoded stream, then the
+pending write and queued writes. No new hello, compression reset or cipher
+reset occurs. The replay window is 2 MiB per direction.
+
 ## Handshake
 
 The client sends its hello first. The protocol permits optimistic data. The Fabric
 1.21.1 client waits for an accepted reply before handing the channel to Minecraft
 so that a failed negotiation can still fall back to TCP.
 
-Revision 3 uses streaming zstd in both directions on Fabric. Each side advertises
+Revision 4 uses streaming zstd in both directions on Fabric. Each side advertises
 its own encoder parameters. Identity remains available to library users. Older
 peers cannot negotiate the new ALPN and use vanilla TCP instead.
 
@@ -78,6 +108,9 @@ key response is the last cleartext client batch. At the vanilla encryption
 transition, each direction starts applying Minecraft's AES-CFB8 cipher to all
 subsequent Keel frame bytes, including length and kind. Receivers decrypt
 before parsing frames. Compression contexts continue across the transition.
-No TLS exporter binding is negotiated.
+The replacement proof establishes continuity with the original TLS peer.
+It does not authenticate the initial server certificate or replace Minecraft
+login authentication. An attacker controlling the initial transport remains
+in the trust boundary. Recovery does not bind TLS to the Minecraft shared secret.
 
 Offline-mode servers are as unprotected as they are in vanilla.

@@ -20,7 +20,11 @@
 
 - 客户端优先尝试 QUIC。默认 250 毫秒后若握手仍未完成，TCP 并行建连，先就绪的一方负责登录。
   QUIC 提前失败时会立即尝试 TCP。`connect.tcpDelayMillis` 设为 0 可同时开始，设为 QUIC 超时时间可恢复串行等待。
-- 同一 IP 协议族内切换网络时，客户端会尝试迁移现有 QUIC 连接。需在超时前重新连通服务器，掉线后不会自动重新登录。
+- 请将两端都升级到协议第 4 版。同一 IP 协议族内切换网络时，客户端会优先尝试迁移现有连接。
+  QUIC 空闲超时（默认 8 秒）或收到无状态重置后，Keel 最多再用 15 秒尝试恢复原会话。
+  F3 和 `/keel stats` 中的 `recovering` 表示恢复中，`resumed N` 表示已恢复 N 次。
+- 宽限期内玩家仍在世界中，游戏超时和队列上限仍然生效。主动退出、被踢或服务器重启会终止会话。
+  详见[恢复限制](docs/architecture.md#session-recovery)。
 - 未安装 Mod 的玩家仍可通过原版 TCP 进服。
 - 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/keel stats`、`/keel packets`
   和 `/keel trace`，详见[网络测量](docs/measurement.md)。

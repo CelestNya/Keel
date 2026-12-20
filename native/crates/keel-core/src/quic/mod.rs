@@ -1,9 +1,9 @@
 //! QUIC byte-stream transport.
 //!
-//! Each Keel QUIC connection carries exactly one bidirectional stream, opened by
-//! the client, that transports the same byte stream a TCP socket would. Framing,
-//! compression and the Keel handshake happen above this layer (see
-//! [`session`](crate::session)), so both transports share one code path.
+//! A logical session presents one ordered stream to the codec. Each physical
+//! QUIC connection carries one client-opened bidirectional stream. Recovery
+//! can replace the connection without exposing a second login to Minecraft.
+//! See `docs/protocol.md` for prefaces and the replay contract.
 //!
 //! Server certificates are self-signed and generated per endpoint. Clients do not
 //! authenticate them at the TLS layer; protecting online-mode sessions against an
@@ -13,19 +13,22 @@
 mod client;
 mod config;
 mod connection;
+mod recovery;
 mod server;
 mod socket;
+mod stats;
 mod tls;
 
 use std::sync::Arc;
 
 pub use client::connect;
 pub use config::{Congestion, TransportSettings};
-pub use connection::{ConnectionStats, QuicConnection};
+pub use connection::QuicConnection;
 pub use server::QuicServer;
+pub use stats::ConnectionStats;
 
 /// ALPN protocol identifier negotiated by Keel endpoints.
-pub const ALPN: &[u8] = b"keel/3";
+pub const ALPN: &[u8] = b"keel/4";
 
 /// Server name presented by clients when the target is not a DNS name.
 pub const FALLBACK_SERVER_NAME: &str = "keel.invalid";
@@ -68,6 +71,8 @@ pub enum CloseReason {
     PeerFinished,
     /// No packets were received within the idle timeout.
     TimedOut,
+    /// QUIC stateless reset after loss of peer transport state.
+    Reset,
     /// The connection could not be established.
     ConnectFailed(String),
     /// A transport-level error occurred.
@@ -85,6 +90,7 @@ impl std::fmt::Display for CloseReason {
                 write!(f, "closed by peer (code {code}): {reason}")
             }
             Self::PeerFinished => f.write_str("peer finished the stream"),
+            Self::Reset => f.write_str("stateless reset"),
             Self::TimedOut => f.write_str("timed out"),
             Self::ConnectFailed(reason) => write!(f, "connect failed: {reason}"),
             Self::Transport(reason) => write!(f, "transport error: {reason}"),
@@ -99,6 +105,7 @@ impl From<quinn::ConnectionError> for CloseReason {
                 code: close.error_code.into_inner(),
                 reason: String::from_utf8_lossy(&close.reason).into_owned(),
             },
+            quinn::ConnectionError::Reset => Self::Reset,
             quinn::ConnectionError::TimedOut => Self::TimedOut,
             quinn::ConnectionError::LocallyClosed => Self::Local,
             other => Self::Transport(other.to_string()),
