@@ -1,5 +1,7 @@
 package dev.keel.core.nativeio;
 
+import dev.keel.core.config.KeelConfig;
+
 import java.net.InetAddress;
 
 /** A native QUIC server endpoint. Closing it releases the UDP port and drops all connections. */
@@ -31,8 +33,13 @@ public final class QuicServer implements AutoCloseable {
      */
     public static QuicServer bind(InetAddress address, int port, String congestion, Acceptor acceptor)
             throws NativeException {
+        return bind(address, port, congestion, KeelConfig.DEFAULTS.resumeGraceSeconds(), acceptor);
+    }
+
+    public static QuicServer bind(InetAddress address, int port, String congestion, int graceSeconds,
+                                  Acceptor acceptor) throws NativeException {
         String host = address == null ? "" : address.getHostAddress();
-        return new QuicServer(NativeBridge.quicBind(host, port, congestionCode(congestion),
+        return new QuicServer(NativeBridge.quicBind(host, port, congestionCode(congestion), graceSeconds,
                 (handle, peer, peerPort) -> acceptor.accept(new QuicConnection(handle), peer, peerPort)));
     }
 

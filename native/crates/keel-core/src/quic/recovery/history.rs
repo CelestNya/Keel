@@ -24,12 +24,26 @@ impl History {
         (self.end - self.bytes.len() as u64..=self.end).contains(&offset)
     }
 
+    /// Reports can arrive out of order. Invalid cursors never change history.
+    pub(super) fn acknowledge(&mut self, offset: u64) {
+        if self.contains(offset) {
+            let remaining = usize::try_from(self.end - offset).expect("bounded history");
+            self.bytes.drain(..self.bytes.len() - remaining);
+            // Hysteresis avoids reallocating on every report during a burst.
+            let target = (remaining * 2).max(128 << 10);
+            if self.bytes.capacity() > target * 2 {
+                self.bytes.shrink_to(target.next_power_of_two());
+            }
+        }
+    }
+
     /// Discard the confirmed prefix and return the remaining contiguous slices.
     /// A second interruption during replay can only move the cursor forward.
     pub(super) fn resume(&mut self, received: u64) -> Option<(&[u8], &[u8])> {
-        let missing = usize::try_from(self.end.checked_sub(received)?).ok()?;
-        let confirmed = self.bytes.len().checked_sub(missing)?;
-        self.bytes.drain(..confirmed);
+        if !self.contains(received) {
+            return None;
+        }
+        self.acknowledge(received);
         Some(self.bytes.as_slices())
     }
 }
@@ -37,6 +51,21 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_releases_burst_capacity_and_preserves_unconfirmed_bytes() {
+        let mut history = History::default();
+        history.append(&vec![1; CAPACITY]);
+        history.append(b"tail");
+        let cursor = CAPACITY as u64;
+        history.acknowledge(cursor);
+        history.acknowledge(cursor - 1);
+        history.acknowledge(cursor + 5);
+        assert!(history.bytes.capacity() <= 128 << 10);
+        assert!(!history.contains(cursor - 1));
+        let (a, b) = history.resume(cursor).unwrap();
+        assert_eq!([a, b].concat(), b"tail");
+    }
 
     #[test]
     fn wrapped_suffix_rejects_gaps_rollback_and_future_offsets() {

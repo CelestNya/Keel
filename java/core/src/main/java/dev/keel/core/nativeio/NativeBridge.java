@@ -41,14 +41,15 @@ final class NativeBridge {
 
     static native void sessionFree(long session);
 
-    static native long quicBind(String host, int port, int congestion, QuicAcceptor acceptor) throws NativeException;
+    static native long quicBind(String host, int port, int congestion, int graceSeconds,
+                                QuicAcceptor acceptor) throws NativeException;
 
     static native int quicServerPort(long server) throws NativeException;
 
     static native void quicServerClose(long server);
 
     static native long quicConnect(String host, int port, String serverName, int congestion, int timeoutMillis,
-                                   QuicConnectionListener listener) throws NativeException;
+                                   int graceSeconds, QuicConnectionListener listener) throws NativeException;
 
     static native boolean quicSend(long connection, ByteBuffer src, int offset, int length) throws NativeException;
 

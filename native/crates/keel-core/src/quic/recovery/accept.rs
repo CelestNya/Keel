@@ -42,7 +42,7 @@ pub(in crate::quic) async fn serve(
     let reason = drive(
         link,
         &handle,
-        Stream::new(commands),
+        Stream::new(commands, !grace.is_zero()),
         &*events,
         registration,
         grace,

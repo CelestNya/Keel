@@ -66,6 +66,9 @@ impl TransportSettings {
             .stream_receive_window(VarInt::from_u32(self.stream_receive_window))
             .receive_window(VarInt::from_u32(self.receive_window))
             .send_window(self.send_window)
+            // Only small, replaceable progress reports use QUIC datagrams.
+            .datagram_receive_buffer_size(Some(4096))
+            .datagram_send_buffer_size(4096)
             // Allow brief reordering on jittery paths before packet-based loss detection.
             .packet_threshold(12)
             .max_concurrent_bidi_streams(VarInt::from_u32(1))

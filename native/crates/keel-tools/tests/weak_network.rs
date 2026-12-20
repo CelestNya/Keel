@@ -96,6 +96,23 @@ async fn quic_with(
     let peers = Arc::new(EchoServer::default());
     let server =
         QuicServer::bind(&Handle::current(), localhost(), &settings, peers.clone()).unwrap();
+    let (netsim, client, events) = open_path(&server, up, down, &settings, seed).await;
+    QuicSetup {
+        netsim,
+        client,
+        events,
+        server,
+        peers,
+    }
+}
+
+async fn open_path(
+    server: &QuicServer,
+    up: LinkConfig,
+    down: LinkConfig,
+    settings: &TransportSettings,
+    seed: u64,
+) -> (Netsim, Arc<QuicConnection>, mpsc::UnboundedReceiver<Event>) {
     let mut config = NetsimConfig::new(localhost(), server.local_addr());
     config.seed = seed;
     config.up = up;
@@ -107,7 +124,7 @@ async fn quic_with(
         &Handle::current(),
         netsim.local_addr(),
         quic::FALLBACK_SERVER_NAME,
-        &settings,
+        settings,
         Duration::from_secs(10),
         Arc::new(Events(tx)),
     )
@@ -117,13 +134,7 @@ async fn quic_with(
     assert!(matches!(next(&mut events).await, Event::Connected));
     let echoed = receive(&mut events, 1).await;
     assert_eq!(echoed, b"!");
-    QuicSetup {
-        netsim,
-        client,
-        events,
-        server,
-        peers,
-    }
+    (netsim, client, events)
 }
 
 async fn next(events: &mut mpsc::UnboundedReceiver<Event>) -> Event {
@@ -398,4 +409,59 @@ async fn listener_shutdown_evicts_suspended_sessions() {
     .await
     .expect("server waited for the grace period during shutdown");
     setup.client.close(0, "done");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_resumptions_keep_sessions_isolated() {
+    let settings = TransportSettings {
+        idle_timeout: Duration::from_secs(1),
+        keep_alive_interval: Duration::from_millis(200),
+        resume_grace: Duration::from_secs(10),
+        ..TransportSettings::default()
+    };
+    let peers = Arc::new(EchoServer::default());
+    let server =
+        QuicServer::bind(&Handle::current(), localhost(), &settings, peers.clone()).unwrap();
+    let mut paths = Vec::new();
+    for seed in 0..12 {
+        paths.push(open_path(&server, link(2, 0.0), link(2, 0.0), &settings, seed).await);
+    }
+    for (sim, _, _) in &paths {
+        sim.set_blackout(true);
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while paths
+            .iter()
+            .any(|(_, client, _)| !client.stats().unwrap().recovering)
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("not all clients entered recovery");
+    for (id, (sim, client, _)) in paths.iter().enumerate() {
+        client.send(Bytes::from(vec![id as u8; 96 * 1024])).unwrap();
+        sim.set_blackout(false);
+    }
+    for (id, (_, client, events)) in paths.iter_mut().enumerate() {
+        assert_eq!(receive(events, 96 * 1024).await, vec![id as u8; 96 * 1024]);
+        assert_eq!(client.stats().unwrap().resumptions, 1);
+    }
+    let accepted = peers.0.lock().unwrap();
+    assert_eq!(accepted.len(), paths.len());
+    assert!(
+        accepted
+            .iter()
+            .all(|peer| peer.stats().unwrap().resumptions == 1)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zero_grace_closes_on_physical_timeout() {
+    let mut setup = resumable(Duration::ZERO).await;
+    setup.netsim.set_blackout(true);
+    assert!(matches!(
+        next(&mut setup.events).await,
+        Event::Closed(CloseReason::TimedOut)
+    ));
 }

@@ -8,13 +8,14 @@ import dev.keel.netty.TrafficFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 /** Builds the Keel lines of the F3 screen. Render thread only. */
 public final class KeelDebugInfo {
     private static final long SAMPLE_MILLIS = 1000;
 
-    private static ConnectionMetrics sampled;
+    private static WeakReference<ConnectionMetrics> sampled = new WeakReference<>(null);
     private static long sampleTime;
     private static long[] previous = new long[4];
     private static double[] rates = new double[4];
@@ -58,8 +59,8 @@ public final class KeelDebugInfo {
                 quic == null ? 0 : quic.udpBytesReceived(),
                 quic == null ? 0 : quic.udpBytesSent(),
         };
-        if (metrics != sampled) {
-            sampled = metrics;
+        if (metrics != sampled.get()) {
+            sampled = new WeakReference<>(metrics);
             sampleTime = now;
             previous = current;
             rates = new double[4];

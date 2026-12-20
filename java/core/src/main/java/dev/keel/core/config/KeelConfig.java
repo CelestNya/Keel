@@ -20,6 +20,7 @@ public final class KeelConfig {
     private final boolean quicEnabled;
     private final int quicPort;
     private final String congestion;
+    private final int resumeGraceSeconds;
     private final int quicTimeoutMillis;
     private final int tcpDelayMillis;
     private final int compressionLevel;
@@ -32,6 +33,7 @@ public final class KeelConfig {
         this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
         this.congestion = properties.getProperty("quic.congestion", "cubic");
+        this.resumeGraceSeconds = intValue(properties, "quic.resumeGraceSeconds", 15, 0, 15);
         this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
         this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
@@ -70,6 +72,11 @@ public final class KeelConfig {
     /** Congestion controller name: {@code cubic}, {@code bbr} or {@code newreno}. */
     public String congestion() {
         return congestion;
+    }
+
+    /** Extra time after physical connection loss. Zero disables stream recovery. */
+    public int resumeGraceSeconds() {
+        return resumeGraceSeconds;
     }
 
     /** QUIC head start before racing TCP. An earlier QUIC failure starts TCP immediately. */
@@ -112,6 +119,7 @@ public final class KeelConfig {
         properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
         properties.setProperty("quic.port", Integer.toString(quicPort));
         properties.setProperty("quic.congestion", congestion);
+        properties.setProperty("quic.resumeGraceSeconds", Integer.toString(resumeGraceSeconds));
         properties.setProperty("connect.quicTimeoutMillis", Integer.toString(quicTimeoutMillis));
         properties.setProperty("connect.tcpDelayMillis", Integer.toString(tcpDelayMillis));
         properties.setProperty("compression.level", Integer.toString(compressionLevel));

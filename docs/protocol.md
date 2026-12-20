@@ -40,6 +40,16 @@ The sender replays the missing suffix of the already encoded stream, then the
 pending write and queued writes. No new hello, compression reset or cipher
 reset occurs. The replay window is 2 MiB per direction.
 
+### Optional progress reports
+
+After delivering at least another 64 KiB on a path, a receiver may send
+a QUIC DATAGRAM containing the cumulative logical receive offset as one
+big-endian unsigned 64-bit integer. This permits early release of the
+confirmed prefix. Ignore other lengths and offsets outside the retained
+range. Reports are scoped to the current physical connection. They never
+advance a receive cursor or replace the authenticated resume exchange.
+Lost reports delay reclamation until a later report or window eviction.
+
 ## Handshake
 
 The client sends its hello first. The protocol permits optimistic data. The Fabric

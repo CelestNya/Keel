@@ -83,7 +83,7 @@ pub(super) fn connect_with_route(
         dialer,
         connecting,
         handle.clone(),
-        Stream::new(commands),
+        Stream::new(commands, !settings.resume_grace.is_zero()),
         timeout,
         events,
         route,

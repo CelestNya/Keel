@@ -1,6 +1,6 @@
 //! Logical stream state. Neither half borrows a physical connection between polls.
 
-use bytes::Buf;
+use bytes::{Buf, Bytes};
 use quinn::{Connection, RecvStream, SendStream, VarInt};
 use tokio::sync::mpsc;
 
@@ -19,17 +19,17 @@ pub(in crate::quic) struct Stream {
 }
 
 struct Writer {
-    history: History,
+    history: Option<History>,
     commands: mpsc::UnboundedReceiver<Command>,
     pending: Option<Command>,
 }
 
 impl Stream {
-    pub(in crate::quic) fn new(commands: mpsc::UnboundedReceiver<Command>) -> Self {
+    pub(in crate::quic) fn new(commands: mpsc::UnboundedReceiver<Command>, enabled: bool) -> Self {
         Self {
             received: 0,
             writer: Writer {
-                history: History::default(),
+                history: enabled.then(History::default),
                 commands,
                 pending: None,
             },
@@ -37,7 +37,10 @@ impl Stream {
     }
 
     pub(super) fn can_replay(&self, offset: u64) -> bool {
-        self.writer.history.contains(offset)
+        self.writer
+            .history
+            .as_ref()
+            .is_some_and(|h| h.contains(offset))
     }
 
     pub(super) async fn run(
@@ -47,22 +50,32 @@ impl Stream {
         events: &dyn ConnectionEvents,
     ) -> CloseReason {
         tokio::select! {
-            reason = read(&mut link.recv, &mut self.received, events) => reason,
+            reason = read(&link.connection, &mut link.recv, &mut self.received, events) => reason,
             reason = self.writer.run(&link.connection, &mut link.send, offset, events) => reason,
         }
     }
 }
 
+// Cumulative progress is advisory. Losing a datagram only delays reclamation.
+const REPORT_INTERVAL: u64 = 64 << 10;
+
 async fn read(
+    connection: &Connection,
     recv: &mut RecvStream,
     received: &mut u64,
     events: &dyn ConnectionEvents,
 ) -> CloseReason {
+    let mut reported = *received;
     loop {
         match recv.read_chunk(usize::MAX, true).await {
             Ok(Some(chunk)) => {
                 events.on_data(&chunk.bytes);
                 *received += chunk.bytes.len() as u64;
+                if *received - reported >= REPORT_INTERVAL {
+                    reported = *received;
+                    let _ =
+                        connection.send_datagram(Bytes::copy_from_slice(&reported.to_be_bytes()));
+                }
             }
             Ok(None) => return CloseReason::PeerFinished,
             Err(error) => return error.into(),
@@ -78,17 +91,28 @@ impl Writer {
         offset: u64,
         events: &dyn ConnectionEvents,
     ) -> CloseReason {
-        let Some((left, right)) = self.history.resume(offset) else {
-            return CloseReason::Transport("resume offset outside retained history".into());
-        };
-        for part in [left, right] {
-            if let Err(error) = send.write_all(part).await {
-                return error.into();
+        if let Some(history) = &mut self.history {
+            let Some((left, right)) = history.resume(offset) else {
+                return CloseReason::Transport("resume offset outside retained history".into());
+            };
+            for part in [left, right] {
+                if let Err(error) = send.write_all(part).await {
+                    return error.into();
+                }
             }
         }
         loop {
             if self.pending.is_none() {
-                self.pending = self.commands.recv().await;
+                tokio::select! {
+                    command = self.commands.recv() => self.pending = command,
+                    // A datagram error must never preempt buffered stream data or FIN.
+                    Ok(bytes) = connection.read_datagram() => {
+                        if let (Some(history), Ok(cursor)) = (&mut self.history, bytes.as_ref().try_into()) {
+                            history.acknowledge(u64::from_be_bytes(cursor));
+                        }
+                        continue;
+                    }
+                }
             }
             match &mut self.pending {
                 Some(Command::Send { bytes, notify, .. }) => {
@@ -97,7 +121,9 @@ impl Writer {
                     while !bytes.is_empty() {
                         match send.write(bytes).await {
                             Ok(n) => {
-                                self.history.append(&bytes[..n]);
+                                if let Some(history) = &mut self.history {
+                                    history.append(&bytes[..n]);
+                                }
                                 bytes.advance(n);
                             }
                             Err(error) => return error.into(),

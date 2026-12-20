@@ -32,7 +32,7 @@ public final class QuicListeners {
         }
         int port = config.quicPort() != 0 ? config.quicPort() : tcpPort;
         try {
-            QuicServer server = QuicServer.bind(address, port, config.congestion(), acceptor);
+            QuicServer server = QuicServer.bind(address, port, config.congestion(), config.resumeGraceSeconds(), acceptor);
             KeelLog.info("QUIC listening on udp/" + server.port());
             return server;
         } catch (NativeException e) {

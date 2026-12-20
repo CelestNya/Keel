@@ -45,14 +45,14 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
             native!("sessionFree", "(J)V", session::free),
             native!(
                 "quicBind",
-                "(Ljava/lang/String;IILdev/keel/core/nativeio/QuicAcceptor;)J",
+                "(Ljava/lang/String;IIILdev/keel/core/nativeio/QuicAcceptor;)J",
                 quic::bind
             ),
             native!("quicServerPort", "(J)I", quic::server_port),
             native!("quicServerClose", "(J)V", quic::server_close),
             native!(
                 "quicConnect",
-                "(Ljava/lang/String;ILjava/lang/String;IILdev/keel/core/nativeio/QuicConnectionListener;)J",
+                "(Ljava/lang/String;ILjava/lang/String;IIILdev/keel/core/nativeio/QuicConnectionListener;)J",
                 quic::connect
             ),
             native!("quicSend", "(JLjava/nio/ByteBuffer;II)Z", quic::send),

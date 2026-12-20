@@ -111,7 +111,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             session = server ? NativeSession.server(NativeSession.ALGORITHM_ZSTD, level, window, limit)
                     : NativeSession.client(NativeSession.ALGORITHM_ZSTD, level, window, limit);
             if (!server) {
-                connection = QuicConnection.connect(remote, settings.congestion(), deadline, this);
+                connection = QuicConnection.connect(remote, settings.congestion(), deadline,
+                        settings.resumeGraceSeconds(), this);
                 sendWire(session.pendingWire());
             }
         } catch (Exception e) {

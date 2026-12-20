@@ -14,7 +14,7 @@
     "ServerLoginMixin",
     "ServerConnectionListenerMixin"
   ],
-  "client": ["ConnectionMixin", "DebugScreenOverlayMixin"],
+  "client": ["ConnectionMixin", "DebugScreenOverlayMixin", "GuiMixin"],
   "server": [],
   "injectors": {
     "defaultRequire": 1

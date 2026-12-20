@@ -49,11 +49,11 @@ class NativeSmokeTest {
 
     @Test
     void quicLoopbackEchoes() throws Exception {
-        long server = NativeBridge.quicBind("127.0.0.1", 0, 0, (connection, host, port) -> new Echo(connection));
+        long server = NativeBridge.quicBind("127.0.0.1", 0, 0, 15, (connection, host, port) -> new Echo(connection));
         try {
             BlockingQueue<Object> events = new LinkedBlockingQueue<>();
             long client = NativeBridge.quicConnect("127.0.0.1", NativeBridge.quicServerPort(server), "keel.invalid",
-                    0, 5000, new Recorder(events));
+                    0, 5000, 15, new Recorder(events));
             byte[] payload = "ping".getBytes(StandardCharsets.UTF_8);
             NativeBridge.quicSend(client, direct(payload), 0, payload.length);
 

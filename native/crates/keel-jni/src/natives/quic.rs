@@ -16,7 +16,7 @@ use crate::error::{Error, Result, guard};
 use crate::{handle, runtime};
 
 /// Mirrors `CongestionControl` ordinals.
-fn settings(congestion: jint) -> Result<TransportSettings> {
+fn settings(congestion: jint, grace_seconds: jint) -> Result<TransportSettings> {
     let congestion = match congestion {
         0 => Congestion::Cubic,
         1 => Congestion::Bbr,
@@ -27,7 +27,13 @@ fn settings(congestion: jint) -> Result<TransportSettings> {
             )));
         }
     };
+    if !(0..=15).contains(&grace_seconds) {
+        return Err(Error::invalid(
+            "resume grace must be between 0 and 15 seconds",
+        ));
+    }
     Ok(TransportSettings {
+        resume_grace: Duration::from_secs(grace_seconds.unsigned_abs().into()),
         congestion,
         ..TransportSettings::default()
     })
@@ -58,12 +64,18 @@ pub(super) extern "system" fn bind(
     host: JString<'_>,
     port: jint,
     congestion: jint,
+    grace_seconds: jint,
     acceptor: JObject<'_>,
 ) -> jlong {
     guard(&mut env, |env| {
         let addr = socket_addr(env, &host, port)?;
         let acceptor = Arc::new(JavaAcceptor::new(env, &acceptor)?);
-        let server = QuicServer::bind(runtime::handle()?, addr, &settings(congestion)?, acceptor)?;
+        let server = QuicServer::bind(
+            runtime::handle()?,
+            addr,
+            &settings(congestion, grace_seconds)?,
+            acceptor,
+        )?;
         Ok(handle::into_raw(server))
     })
 }
@@ -93,6 +105,7 @@ pub(super) extern "system" fn connect(
     server_name: JString<'_>,
     congestion: jint,
     timeout_millis: jint,
+    grace_seconds: jint,
     listener: JObject<'_>,
 ) -> jlong {
     guard(&mut env, |env| {
@@ -104,7 +117,7 @@ pub(super) extern "system" fn connect(
             runtime::handle()?,
             remote,
             &server_name,
-            &settings(congestion)?,
+            &settings(congestion, grace_seconds)?,
             timeout,
             listener,
         )?;

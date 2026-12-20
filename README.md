@@ -30,6 +30,7 @@ server's accepted address and port to the player's login log.
 - Update both ends for protocol revision 4. A live connection can migrate
   within one IP family. After a QUIC idle timeout (8 s by default) or stateless
   reset, Keel allows up to 15 s to restore the stream on a new connection.
+  The HUD shows recovery in progress and briefly confirms success.
   F3 and `/keel stats` show `recovering` or `resumed N`.
 - The player stays in the world during recovery. Timeouts and queue limits
   still apply. Exiting the game, a kick or server restart ends the session.
@@ -41,6 +42,9 @@ server's accepted address and port to the player's login log.
 - In `config/keel.properties`, set `quic.enabled=false` to disable QUIC or
   change `connect.quicTimeoutMillis` to tune the deadline. Set `quic.port` on
   both ends to use a separate UDP port. The default `0` follows the TCP port.
+- `quic.resumeGraceSeconds` sets the local recovery budget from 0 to 15 seconds
+  (default 15). Set it to 0 to disable recovery and local replay storage.
+  Both ends must still be available for recovery to succeed.
 - `quic.congestion=cubic` is the default. On a lossy link, try `bbr` on the
   sending end (the server for chunks). Compare transfer times and UDP bytes
   with [the simulator](docs/measurement.md#comparing-congestion-controllers).

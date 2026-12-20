@@ -1,5 +1,7 @@
 package dev.keel.core.nativeio;
 
+import dev.keel.core.config.KeelConfig;
+
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 
@@ -13,8 +15,13 @@ public final class QuicConnection implements AutoCloseable {
 
     public static QuicConnection connect(InetSocketAddress remote, String congestion, int timeoutMillis,
                                          QuicConnectionListener listener) throws NativeException {
+        return connect(remote, congestion, timeoutMillis, KeelConfig.DEFAULTS.resumeGraceSeconds(), listener);
+    }
+
+    public static QuicConnection connect(InetSocketAddress remote, String congestion, int timeoutMillis,
+                                         int graceSeconds, QuicConnectionListener listener) throws NativeException {
         return new QuicConnection(NativeBridge.quicConnect(remote.getAddress().getHostAddress(), remote.getPort(),
-                "keel.invalid", QuicServer.congestionCode(congestion), timeoutMillis, listener));
+                "keel.invalid", QuicServer.congestionCode(congestion), timeoutMillis, graceSeconds, listener));
     }
 
     /** Returns true when the producer should pause until onWritable or close. */

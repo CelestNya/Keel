@@ -22,6 +22,7 @@
   QUIC 提前失败时会立即尝试 TCP。`connect.tcpDelayMillis` 设为 0 可同时开始，设为 QUIC 超时时间可恢复串行等待。
 - 请将两端都升级到协议第 4 版。同一 IP 协议族内切换网络时，客户端会优先尝试迁移现有连接。
   QUIC 空闲超时（默认 8 秒）或收到无状态重置后，Keel 最多再用 15 秒尝试恢复原会话。
+  游戏界面会提示正在恢复连接，成功后提示保留 2 秒。
   F3 和 `/keel stats` 中的 `recovering` 表示恢复中，`resumed N` 表示已恢复 N 次。
 - 宽限期内玩家仍在世界中，游戏超时和队列上限仍然生效。主动退出、被踢或服务器重启会终止会话。
   详见[恢复限制](docs/architecture.md#session-recovery)。
@@ -31,6 +32,8 @@
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
+- `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
+  设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
 - 拥塞控制默认使用 `quic.congestion=cubic`。丢包较多时可以在发送端试用 `bbr`（区块下发时改服务端），
   用[弱网模拟器](docs/measurement.md#comparing-congestion-controllers)对比耗时和 UDP 流量。
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。

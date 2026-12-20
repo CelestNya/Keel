@@ -116,14 +116,17 @@ The recovery implementation lives under
 | `history.rs` | Bounded byte history and replay position validation |
 
 **Lifetime.** After an idle timeout or stateless reset, an established session
-can wait for 15 s. Each client attempt has a 2 s budget. Backoff starts at
+can wait for 15 s by default. Each client attempt has a 2 s budget. Backoff starts at
 250 ms and doubles up to 1 s. A valid handoff can arrive before the server
 detects the outage. New attempts share the same deadline until confirmation.
 Voluntary close, FIN, explicit application close and protocol failures are
 terminal. The registry is in memory and scoped to one listening endpoint.
 
 **Limits.** Each sending side keeps up to 2 MiB of recent stream bytes in
-addition to its normal send queue. New writes during an outage remain subject
+addition to its normal send queue. Cumulative progress reports release confirmed
+bytes and allow large allocations to shrink after bursts. Setting
+`quic.resumeGraceSeconds=0` skips replay storage locally. Each endpoint enforces
+its own deadline. New writes during an outage remain subject
 to the existing pressure and memory limits. If the requested offset is outside
 the retained range, the session cannot continue. No replacement starts a new
 Minecraft login or falls back to TCP.

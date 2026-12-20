@@ -25,7 +25,7 @@ class QuicServerTest {
         try (QuicServer server = QuicServer.bind(InetAddress.getLoopbackAddress(), 0, "bbr", (c, h, p) -> null)) {
             assertNotEquals(0, server.port());
             BlockingQueue<String> events = new LinkedBlockingQueue<>();
-            long client = NativeBridge.quicConnect("127.0.0.1", server.port(), "keel.invalid", 0, 5000,
+            long client = NativeBridge.quicConnect("127.0.0.1", server.port(), "keel.invalid", 0, 5000, 15,
                     new QuicConnectionListener() {
                         @Override public void onConnected() { events.add("connected"); }
                         @Override public void onData(ByteBuffer data) { events.add("data"); }

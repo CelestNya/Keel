@@ -12,6 +12,9 @@ All notable changes to this project are documented in this file. The format foll
   without repeating Minecraft login. Recovery is bounded by a 15 s grace
   period and a 2 MiB replay window per sender. Upgrade both ends together.
 - Added recovery status and a resumption count to F3 and `/keel stats`.
+- Show a localized recovery notice in the HUD. Configure the local grace
+  period with `quic.resumeGraceSeconds` (0–15, default 15).
+- Release confirmed replay data using optional QUIC progress datagrams.
 
 - Race TCP after a configurable QUIC head start (250 ms by default).
 - Shorten the QUIC keepalive interval to 500 ms and rebind the client
