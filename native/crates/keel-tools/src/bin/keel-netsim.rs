@@ -14,7 +14,7 @@ Forwards UDP (QUIC) and TCP on one port to the upstream server, degrading the li
 
 Options:
   --listen ADDR:PORT     address to listen on (default 0.0.0.0:25566)
-  --delay DURATION       one-way delay, e.g. 50ms (RTT is twice the sum of both directions)
+  --delay DURATION       one-way delay, e.g. 50ms (RTT is the sum of both directions)
   --jitter DURATION      extra uniformly distributed delay, e.g. 10ms
   --loss PROBABILITY     UDP packet loss, e.g. 2% or 0.02
   --bandwidth RATE       bottleneck rate, e.g. 10mbit, 512kbit, 1MB
@@ -22,7 +22,7 @@ Options:
   --blackout DURATION    length of periodic outages (requires --blackout-every)
   --blackout-every DURATION  interval between outage starts
   --seed N               random seed (default 24301)
-  --stats-every DURATION interval of the statistics line (default 5s, 0 disables)
+  --stats-every DURATION interval of the statistics line (default 5s, 0 disables periodic output)
   --no-udp, --no-tcp     proxy only one protocol
 
 Link options apply to both directions. Prefix them with up- (client to server) or
@@ -137,12 +137,13 @@ fn describe(link: &LinkConfig) -> String {
 
 fn line(stats: DirectionStats) -> String {
     format!(
-        "{} pkts {} KiB, lost {}, queue drops {}, blackout drops {}",
+        "{} pkts {} KiB, lost {}, queue drops {}, blackout drops {}, UDP input {} B",
         stats.forwarded,
         stats.forwarded_bytes / 1024,
         stats.lost,
         stats.queue_dropped,
-        stats.blackout_dropped
+        stats.blackout_dropped,
+        stats.udp_input_bytes
     )
 }
 
@@ -208,4 +209,6 @@ async fn run(netsim: &Netsim, stats_every: Duration) {
         _ = tokio::signal::ctrl_c() => {}
         () = stats => {}
     }
+    let (up, down) = netsim.stats();
+    println!("final up   {}\nfinal down {}", line(up), line(down));
 }

@@ -270,6 +270,64 @@ are outside the attached-path counters.
 
 ## Comparing congestion controllers
 
+### Fabric chunk loads
+
+Two local Fabric 1.21.1 servers started from copies of the same world
+(seed 74103) with the player at X 4048.5, Z 4096.5. Both used view distance
+7, simulation distance 4 and chunk pacing. Each pair ran concurrently
+through separate loopback proxies with the same seed. Both endpoints of
+each connection selected the same controller. After a warm-up login,
+the headless probe requested nine chunks per tick and waited for all 249
+distinct chunks in the static view. Each run reconstructed about 8.36 MB
+of chunk packets. The world continued ticking between logins. Both clients
+failed to connect on seed 53 before gameplay on the 3% loss profile.
+Seed 54 replaced that pair for the completed-load comparison.
+
+To repeat, follow [the play ping setup](#play-latency-during-chunk-loading).
+Set `quic.congestion` to `cubic` or `bbr` in the test server configuration,
+leave `quic.port=0` and restart the server. Pass the same properties file
+to the probe. The path below is relative to the repository root.
+
+```sh
+./gradlew :java:netty:chunkLoadProbe -PprobePort=25566 -PprobeChunks=249 \
+  -PprobeConfig=run/config/keel.properties
+```
+
+Restart the proxy for each login. Give both directions the listed rate,
+queue size, half the base RTT as delay and uniform jitter from zero to the
+listed maximum. Stop the proxy with Ctrl+C about 400 ms after the probe
+exits. Sum the final **UDP input** bytes in both directions. These include
+handshake traffic, acknowledgements, play pings, retransmissions and
+packets dropped by the simulator. They exclude IP and UDP headers. The
+comparison measures traffic per completed load. Peak sending rates can
+differ even when byte totals match.
+
+Each row reports medians across three seeds. Paired columns show CUBIC
+first and BBR second. The delta compares median byte totals. Drops count
+downlink queue overflow separately from the configured random loss.
+
+| Mbit/s | RTT ms | Jitter ms / loss | Queue KiB | Seeds | CUBIC B | BBR B | Delta | Load ms | Play P95 ms | Queue drops |
+| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 50 | 0 / 0% | 96 | 41–43 | 1,342,926 | 1,343,009 | +0.01% | 1,517 / 1,468 | 71 / 72 | 0 / 0 |
+| 20 | 50 | 5 / 1% | 96 | 31–33 | 1,374,855 | 1,382,693 | +0.57% | 4,762 / 1,564 | 331 / 133 | 0 / 0 |
+| 5 | 120 | 6 / 3% | 64 | 51, 52, 54 | 1,409,982 | 1,512,315 | +7.26% | 15,058 / 3,011 | 573 / 547 | 0 / 84 |
+| 2 | 80 | 0 / 0% | 48 | 11–13 | 1,368,363 | 2,053,141 | +50.04% | 5,358 / 5,676 | 462 / 967 | 11 / 502 |
+| 2 | 80 | 4 / 1% | 48 | 21–23 | 1,367,498 | 2,078,477 | +51.99% | 7,579 / 5,547 | 354 / 955 | 0 / 501 |
+| 2 | 80 | 4 / 1% | 256 | 21–23 | 1,368,678 | 1,370,224 | +0.11% | 7,630 / 5,626 | 378 / 1068 | 0 / 0 |
+
+Over 18 completed loads per controller, BBR used 29,178,519 bytes and
+CUBIC used 24,695,906 bytes (+18.15% for BBR). This total weights each
+profile equally by run count. It does not estimate a public server's
+traffic mix or multiplayer fairness.
+
+BBR substantially reduced loading time on the lossy 20 Mbit/s link.
+At 2 Mbit/s with a 48 KiB queue it exceeded the 10% extra traffic budget
+and increased play ping. With 1% loss, raising the queue to 256 KiB
+eliminated queue drops in these runs, but BBR still had a median play
+P95 above one second. CUBIC remains the default.
+
+### Transport burst
+
 Run the opt-in transport comparison from the repository root.
 
 ```sh
@@ -290,9 +348,8 @@ retransmissions. Elapsed time starts after a one-byte warm-up echo.
 | 0–5 ms | 1% | 2864 | 377 | 294735 | 316274 |
 | 0–5 ms | 5% | 2736 | 383 | 297328 | 313870 |
 
-BBR finished faster in this burst test and sent more bytes. CUBIC remains
-the default. Random loss excludes queue drops, and reordered packets can be
-declared lost by QUIC. Scheduling varies between runs. This test does not
+BBR finished faster in this burst test and sent more bytes. Random loss
+excludes queue drops, and reordered packets can be declared lost by QUIC. Scheduling varies between runs. This test does not
 measure multiplayer fairness, game latency or sustained throughput.
 
 ## A typical session

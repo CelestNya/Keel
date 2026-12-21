@@ -104,6 +104,8 @@ impl NetsimConfig {
 /// Counters of one direction.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DirectionStats {
+    /// UDP payload bytes received before shaping, including drops and retransmissions.
+    pub udp_input_bytes: u64,
     /// UDP packets or TCP chunks forwarded.
     pub forwarded: u64,
     /// Bytes forwarded.
@@ -118,6 +120,7 @@ pub struct DirectionStats {
 
 #[derive(Debug, Default)]
 struct Counters {
+    udp_input_bytes: AtomicU64,
     forwarded: AtomicU64,
     forwarded_bytes: AtomicU64,
     lost: AtomicU64,
@@ -128,6 +131,7 @@ struct Counters {
 impl Counters {
     fn snapshot(&self) -> DirectionStats {
         DirectionStats {
+            udp_input_bytes: self.udp_input_bytes.load(Ordering::Relaxed),
             forwarded: self.forwarded.load(Ordering::Relaxed),
             forwarded_bytes: self.forwarded_bytes.load(Ordering::Relaxed),
             lost: self.lost.load(Ordering::Relaxed),
@@ -467,6 +471,9 @@ fn forward_datagram<F, Fut>(
     F: FnOnce(Bytes) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send,
 {
+    counters
+        .udp_input_bytes
+        .fetch_add(data.len() as u64, Ordering::Relaxed);
     if shared.blackout.load(Ordering::Relaxed) {
         counters.blackout_dropped.fetch_add(1, Ordering::Relaxed);
         return;
@@ -608,6 +615,29 @@ mod tests {
             bandwidth,
             queue: 10_000,
         }
+    }
+
+    #[tokio::test]
+    async fn udp_input_includes_each_transmission_even_when_dropped() {
+        let shared = Shared::default();
+        let now = Instant::now();
+        let deliver = Verdict::Deliver {
+            depart: now,
+            arrive: now,
+        };
+        for verdict in [Verdict::Lost, Verdict::QueueFull, deliver] {
+            forward_datagram(&shared, &shared.down, verdict, &[7; 1200], |_| async {});
+        }
+        shared.blackout.store(true, Ordering::Relaxed);
+        forward_datagram(&shared, &shared.down, deliver, &[8; 48], |_| async {});
+
+        let down = shared.down.snapshot();
+        assert_eq!(down.udp_input_bytes, 3648);
+        assert_eq!(down.forwarded_bytes, 1200);
+        assert_eq!(down.lost, 1);
+        assert_eq!(down.queue_dropped, 1);
+        assert_eq!(down.blackout_dropped, 1);
+        assert_eq!(shared.up.snapshot().udp_input_bytes, 0);
     }
 
     #[test]
