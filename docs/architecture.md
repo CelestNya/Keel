@@ -133,11 +133,27 @@ vanilla distance. Backpressure and recovery pause new batches.
 `ChunkPacer` caps vanilla's selection count before pending chunks are
 removed. It estimates bytes per tick as the current congestion window
 times 50 ms divided by smoothed RTT. Dividing by the estimated encoded
-chunk size and rounding up permits at least one chunk when vanilla has
-quota. The size estimate starts at 6 KiB and weights each new sample by
-25%. It uses the stream byte delta over the following tick, including
-concurrent traffic. Samples are clamped to 512 B–64 KiB per chunk. Idle
+chunk size and rounding up gives the window-based limit. The size
+estimate starts at 6 KiB and weights each new sample by 25%. It uses
+the stream byte delta over the following tick, including concurrent
+traffic. Samples are clamped to 512 B–64 KiB per chunk. Idle
 gaps and ticks without new stream bytes do not update the estimate.
+
+BBR can grow its probing window well beyond a tick's worth of useful
+capacity. For BBR only, `TerrainBudget` adds a second limit per player.
+It starts at 12 KiB per tick and charges the measured stream delta after
+each batch. The server rounds **down** to whole chunks here. A shortfall
+can defer a batch. At most one estimated chunk of credit or debt carries
+over, allowing large chunks through without banking a burst during an
+acknowledgement stall. Gaps in scheduling reset the bucket.
+
+The refill rate ranges from 2 to 512 KiB per tick. Smoothed RTT minus
+minimum RTT approximates extra delay, including jitter and serialization.
+Below 30 ms the rate can grow when a batch used at least 70% of its
+budget. Above 45 ms it falls, with a larger cut above 75 ms. After a cut
+the scheduler waits one smoothed RTT for feedback. These thresholds
+limit how much terrain the game puts ahead of play packets. QUIC still
+controls retransmissions and all packet transmission.
 
 Vanilla acknowledges whole batches. To limit the queue in front of
 interactive traffic, Keel defers new batches at the minimum observed RTT

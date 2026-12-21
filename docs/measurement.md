@@ -279,9 +279,9 @@ through separate loopback proxies with the same seed. Both endpoints of
 each connection selected the same controller. After a warm-up login,
 the headless probe requested nine chunks per tick and waited for all 249
 distinct chunks in the static view. Each run reconstructed about 8.36 MB
-of chunk packets. The world continued ticking between logins. Both clients
-failed to connect on seed 53 before gameplay on the 3% loss profile.
-Seed 54 replaced that pair for the completed-load comparison.
+of chunk packets. The world continued ticking between logins. On the
+original 3% loss profile both clients failed to connect on seed 53 before
+gameplay. Both comparisons use seeds 51, 52 and 54 for that profile.
 
 To repeat, follow [the play ping setup](#play-latency-during-chunk-loading).
 Set `quic.congestion` to `cubic` or `bbr` in the test server configuration,
@@ -306,6 +306,49 @@ Each row reports medians across three seeds. Paired columns show CUBIC
 first and BBR second. The delta compares median byte totals. Drops count
 downlink queue overflow separately from the configured random loss.
 
+#### BBR with a terrain byte budget
+
+The first six profiles repeat the earlier comparison with fresh measurements
+for both controllers. The last three extend the range to 1–50 Mbit/s.
+The server used `chunks.prioritize=true` throughout. Only BBR uses the
+additional [terrain budget](architecture.md#scheduling).
+
+| Mbit/s | RTT ms | Jitter ms / loss | Queue KiB | Seeds | CUBIC B | BBR B | Delta | Load ms | Play P95 ms | Queue drops |
+| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 50 | 0 / 0% | 96 | 41–43 | 1,345,312 | 1,348,123 | +0.21% | 1,561 / 1,563 | 73 / 77 | 0 / 0 |
+| 20 | 50 | 5 / 1% | 96 | 31–33 | 1,370,604 | 1,379,883 | +0.68% | 4,517 / 1,657 | 306 / 158 | 0 / 0 |
+| 5 | 120 | 6 / 3% | 64 | 51, 52, 54 | 1,402,814 | 1,416,800 | +1.00% | 14,498 / 3,033 | 687 / 462 | 0 / 5 |
+| 2 | 80 | 0 / 0% | 48 | 11–13 | 1,368,639 | 1,359,011 | -0.70% | 5,347 / 5,585 | 401 / 156 | 10 / 0 |
+| 2 | 80 | 4 / 1% | 48 | 21–23 | 1,371,778 | 1,381,551 | +0.71% | 7,381 / 6,203 | 358 / 230 | 0 / 0 |
+| 2 | 80 | 4 / 1% | 256 | 21–23 | 1,371,363 | 1,379,088 | +0.56% | 7,801 / 6,184 | 369 / 227 | 0 / 0 |
+| 1 | 120 | 2 / 0% | 32 | 71–73 | 1,361,963 | 1,386,305 | +1.79% | 10,707 / 12,032 | 507 / 194 | 3 / 0 |
+| 10 | 30 | 3 / 1% | 48 | 81–83 | 1,364,422 | 1,366,813 | +0.18% | 3,290 / 1,649 | 234 / 119 | 0 / 1 |
+| 50 | 10 | 0 / 0% | 512 | 91–93 | 1,345,127 | 1,340,438 | -0.35% | 1,380 / 1,495 | 29 / 21 | 0 / 0 |
+
+On the original six profiles, the 18 CUBIC loads used 24,689,896 bytes
+and the 18 BBR loads used 24,852,972 bytes (+0.66%). Across all nine
+profiles, totals were 36,926,198 and 37,235,269 bytes (+0.84%). The
+largest increase in any single matched pair was 8.13%. The sum of
+loading times fell from 172.820 s to 118.509 s (−31.43%). Each profile
+contributed three runs. Slow runs have more weight in this time total.
+
+On the 2 Mbit/s small queue, BBR had no downlink queue drops across
+six loads. It still overflowed the queue on some 5 and 10 Mbit/s runs.
+On the 1 Mbit/s profile, BBR traded 1.325 s of extra loading time for
+313 ms lower play P95. On the clean 50 Mbit/s link, ramping up cost
+115 ms. The largest gains were on lossy 5 and 20 Mbit/s links.
+
+BBR is the default for new configurations. The 10% traffic target was
+met for this workload. Peak rates and other traffic mixes may differ.
+These tests use one player per server, simulated links and a headless
+client. They exclude rendering and long-running multiplayer competition.
+Disabling `chunks.prioritize` also disables the terrain budget.
+
+#### Earlier results without the BBR terrain budget
+
+The following measurements from `c1bd0a6` used the window and batch
+limits alone. The same column order and units apply.
+
 | Mbit/s | RTT ms | Jitter ms / loss | Queue KiB | Seeds | CUBIC B | BBR B | Delta | Load ms | Play P95 ms | Queue drops |
 | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 20 | 50 | 0 / 0% | 96 | 41–43 | 1,342,926 | 1,343,009 | +0.01% | 1,517 / 1,468 | 71 / 72 | 0 / 0 |
@@ -324,7 +367,7 @@ BBR substantially reduced loading time on the lossy 20 Mbit/s link.
 At 2 Mbit/s with a 48 KiB queue it exceeded the 10% extra traffic budget
 and increased play ping. With 1% loss, raising the queue to 256 KiB
 eliminated queue drops in these runs, but BBR still had a median play
-P95 above one second. CUBIC remains the default.
+P95 above one second. CUBIC was the default in that revision.
 
 ### Transport burst
 

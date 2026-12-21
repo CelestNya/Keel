@@ -15,7 +15,7 @@ use crate::callbacks::{JavaAcceptor, JavaConnectionListener};
 use crate::error::{Error, Result, guard};
 use crate::{handle, runtime};
 
-/// Mirrors `CongestionControl` ordinals.
+/// Mirrors the explicit codes in Java `CongestionControl.nativeCode()`.
 fn settings(congestion: jint, grace_seconds: jint) -> Result<TransportSettings> {
     let congestion = match congestion {
         0 => Congestion::Cubic,

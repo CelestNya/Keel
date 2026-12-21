@@ -8,8 +8,33 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KeelConfigTest {
+    @Test
+    void newAndMissingSettingsUseBbrAndExplicitChoicesSurvive(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        assertEquals("bbr", KeelConfig.load(file).congestion());
+        assertTrue(Files.readAllLines(file).contains("quic.congestion=bbr"));
+        Files.write(file, new byte[0]);
+        assertEquals("bbr", KeelConfig.load(file).congestion());
+        for (String name : new String[]{"cubic", "BBR", "newreno"}) {
+            String line = "quic.congestion=" + name;
+            Files.write(file, line.getBytes(StandardCharsets.UTF_8));
+            assertEquals(name, KeelConfig.load(file).congestion());
+            assertEquals(line, Files.readAllLines(file).get(0));
+        }
+    }
+
+    @Test
+    void schedulerAndNativeEndpointsUseTheSameControllerCodes() {
+        assertEquals(0, CongestionControl.fromName("Cubic").nativeCode());
+        assertEquals(1, CongestionControl.fromName("bbr").nativeCode());
+        assertEquals(2, CongestionControl.fromName("newreno").nativeCode());
+        assertEquals(CongestionControl.BBR, CongestionControl.fromName(null));
+        assertEquals(CongestionControl.BBR, CongestionControl.fromName("unknown"));
+    }
+
     @Test
     void boundsRecoveryAndPreservesExistingFiles(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");

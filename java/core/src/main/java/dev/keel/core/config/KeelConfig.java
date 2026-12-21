@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Properties;
 
 /**
@@ -35,7 +36,8 @@ public final class KeelConfig {
     private KeelConfig(Properties properties) {
         this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
-        this.congestion = properties.getProperty("quic.congestion", "cubic");
+        this.congestion = properties.getProperty("quic.congestion",
+                CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT));
         this.resumeGraceSeconds = intValue(properties, "quic.resumeGraceSeconds", 15, 0, 15);
         this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
         this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);

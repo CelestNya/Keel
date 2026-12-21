@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChunkPacerTest {
-    private final ChunkPacer pacer = new ChunkPacer();
+    private final ChunkPacer pacer = new ChunkPacer("cubic");
 
     @Test
     void queueDelayDoesNotBuyMoreUnacknowledgedBatches() {
@@ -42,6 +42,31 @@ class ChunkPacerTest {
     void leavesRoomForFastPathsAndMakesProgressOnSmallWindows() {
         assertTrue(pacer.limit(1, 0, 1_000, 1_000, 12_288, 1) >= 64);
         assertEquals(1, pacer.limit(2, 0, 600_000, 500_000, 2_400, 9));
+    }
+
+    @Test
+    void onlyBbrNeedsAnIndependentProbeBudget() {
+        for (String controller : new String[]{"cubic", "newreno"}) {
+            assertEquals(100, new ChunkPacer(controller).limit(1, 0, 50_000, 50_000, 614_400, 0));
+        }
+        ChunkPacer bbr = new ChunkPacer("BBR");
+        assertEquals(2, bbr.limit(1, 0, 50_000, 50_000, 614_400, 0));
+        assertEquals(1, bbr.limit(2, 0, 50_000, 50_000, 2_400, 0));
+        assertEquals(0, bbr.limit(3, 0, 50_000, 50_000, 614_400, 3));
+    }
+
+    @Test
+    void aLargeEncodedBatchDefersTerrainButCannotStarveIt() {
+        ChunkPacer bbr = new ChunkPacer("bbr");
+        assertEquals(2, bbr.limit(1, 0, 80_000, 80_000, 1 << 20, 0));
+        bbr.sent(1, 0, 1);
+        assertEquals(0, bbr.limit(2, 96 << 10, 180_000, 80_000, 1 << 20, 1));
+        for (int tick = 3; tick < 40; tick++) {
+            if (bbr.limit(tick, 96 << 10, 180_000, 80_000, 1 << 20, 0) > 0) {
+                return;
+            }
+        }
+        fail("One expensive chunk should fit after enough refills");
     }
 
     private int budget(int tick, long wireBytes) {

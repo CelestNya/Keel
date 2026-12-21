@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- New QUIC configurations use BBR. A per-player terrain byte budget limits
+  chunk bursts as RTT rises. Existing controller settings remain in effect.
+
 ### Added
 
 - Keel protocol 1 with streaming zstd, small-batch bypass, flush consolidation

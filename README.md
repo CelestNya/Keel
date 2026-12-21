@@ -62,10 +62,11 @@ server's accepted address and port to the player's login log.
   sideways. The server [paces batches](docs/measurement.md#play-latency-during-chunk-loading)
   using the QUIC congestion window, RTT and recent compressed sizes.
   Recovery and backpressure pause new QUIC batches.
-- `quic.congestion=cubic` is the default. On a lossy link with spare bandwidth,
-  try `bbr` on the sending end (the server for chunks). On constrained links
-  it can increase retransmissions and play latency. Compare
-  [chunk load times and UDP traffic](docs/measurement.md#comparing-congestion-controllers).
+- New configurations use `quic.congestion=bbr`. With `chunks.prioritize=true`,
+  the server limits terrain bytes as RTT rises to keep play packets moving.
+  Existing settings are preserved. Set `quic.congestion=bbr` on the server
+  and restart to try it on an existing world. `cubic` and `newreno` remain
+  available. Compare [chunk load times, play ping and UDP traffic](docs/measurement.md#comparing-congestion-controllers).
 - Each end controls its outgoing zstd level with `compression.level` (default 3)
   and window with `compression.windowLog` (22, or 4 MiB). Keep this at or below
   the other end's `compression.maxPeerWindowLog` (24, or 16 MiB) to avoid fallback.

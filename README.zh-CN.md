@@ -46,8 +46,9 @@
   高速移动时根据实际位移和往返延迟预测路线，侧头观察时仍优先发送沿途区块。
   服务端根据 QUIC 拥塞窗口、往返延迟和近期压缩大小[调整每批区块数量](docs/measurement.md#play-latency-during-chunk-loading)，
   在连接恢复期间或发送队列拥堵时暂停新批次。
-- 拥塞控制默认使用 `quic.congestion=cubic`。带宽充足但丢包较多时，可以在发送端试用 `bbr`（区块下发时改服务端）。
-  在带宽受限的链路上，BBR 可能增加重传和游戏延迟。参见[区块加载耗时和 UDP 流量对照](docs/measurement.md#comparing-congestion-controllers)。
+- 新配置默认使用 `quic.congestion=bbr`。开启 `chunks.prioritize=true` 时，服务端会在往返延迟升高时减少区块发送量，
+  缩短交互包的排队时间。已有配置会保留原来的选择。要在已有服务器上启用，请将 `quic.congestion` 改为 `bbr` 并重启。
+  也可选择 `cubic` 或 `newreno`。参见[加载耗时、游戏延迟和 UDP 流量对照](docs/measurement.md#comparing-congestion-controllers)。
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。
   窗口超过对端的 `compression.maxPeerWindowLog`（默认 24，即 16 MiB）时会回退到 TCP。
 

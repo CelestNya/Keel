@@ -1,5 +1,6 @@
 package dev.keel.core.nativeio;
 
+import dev.keel.core.config.CongestionControl;
 import dev.keel.core.config.KeelConfig;
 
 import java.net.InetAddress;
@@ -39,7 +40,8 @@ public final class QuicServer implements AutoCloseable {
     public static QuicServer bind(InetAddress address, int port, String congestion, int graceSeconds,
                                   Acceptor acceptor) throws NativeException {
         String host = address == null ? "" : address.getHostAddress();
-        return new QuicServer(NativeBridge.quicBind(host, port, congestionCode(congestion), graceSeconds,
+        int code = CongestionControl.fromName(congestion).nativeCode();
+        return new QuicServer(NativeBridge.quicBind(host, port, code, graceSeconds,
                 (handle, peer, peerPort) -> acceptor.accept(new QuicConnection(handle), peer, peerPort)));
     }
 
@@ -53,13 +55,5 @@ public final class QuicServer implements AutoCloseable {
         long h = handle;
         handle = 0;
         NativeBridge.quicServerClose(h);
-    }
-
-    static int congestionCode(String name) {
-        switch (name == null ? "" : name.toLowerCase(java.util.Locale.ROOT)) {
-            case "bbr": return 1;
-            case "newreno": return 2;
-            default: return 0;
-        }
     }
 }

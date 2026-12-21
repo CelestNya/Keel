@@ -28,7 +28,7 @@ import java.util.List;
 abstract class PlayerChunkSenderMixin {
     @Shadow @Final private LongSet pendingChunks;
     @Shadow private int unacknowledgedBatches;
-    @Unique private final ChunkPacer keel$pacer = new ChunkPacer();
+    @Unique private final ChunkPacer keel$pacer = new ChunkPacer(KeelMod.config().congestion());
     @Unique private int keel$limit;
     @Unique private int keel$tick;
     @Unique private long keel$cursor;

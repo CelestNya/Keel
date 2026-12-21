@@ -11,10 +11,10 @@ use super::QuicError;
 /// Congestion controller used for outgoing data.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Congestion {
-    /// CUBIC (RFC 9438). The safe default for shared networks.
-    #[default]
+    /// CUBIC (RFC 9438). Loss-based alternative for shared networks.
     Cubic,
-    /// BBR. Tolerates random loss much better, at the cost of fairness.
+    /// BBR. The game scheduler separately bounds terrain queued on the stream.
+    #[default]
     Bbr,
     /// NewReno (RFC 9002). Mostly useful as a baseline for measurements.
     NewReno,
