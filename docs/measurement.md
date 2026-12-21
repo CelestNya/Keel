@@ -87,6 +87,82 @@ manifest bytes. A later rejoin there with a new local snapshot on a lossy
 link resolved only 24 references. Proximity cannot guarantee a useful hit
 rate.
 
+## Play traffic
+
+Use two offline probe players at the same position on a local 1.21.1
+server with `compression.play=true`. Keep the world, tracking distances,
+view, player settings and congestion control fixed. Set the chunk target
+to the complete initial view. A second configuration applies to even
+players. Swap the two files on alternate trials.
+
+```sh
+mkdir -p build
+printf 'compression.play=false\n' > build/off.properties
+printf 'compression.play=true\n' > build/on.properties
+./gradlew :java:netty:chunkLoadProbe -PprobePlayers=2 -PprobePort=25565 \
+  -PprobeChunks=249 -PprobePlaySeconds=20 \
+  -PprobeConfig=build/off.properties -PprobeSecondConfig=build/on.properties
+```
+
+The probe drains all load pings before arming the observers. The next
+server time update starts a measurement lasting 20 game ticks per requested
+second. Check negotiated `play`, equal `from` and `ticks`, zero new chunks
+and matching packet counts, original bytes and CRC32 across the six entity
+types and standalone light packets. Stream and transport counters cover
+**all** traffic in the interval. The read containing a time update can also
+include adjacent packets. UDP counts include QUIC overhead, acknowledgements
+and retransmissions, excluding IP and UDP headers.
+
+### Local paired run
+
+Two headless clients watched animals moving in a 45 × 45 pen and glowstone
+switching every six ticks, including near the edge of the view. Fabric
+1.21.1, loopback, BBR, view 7, simulation 4, 249 initial chunks, no
+artificial loss. Both clients used the same terrain cache settings.
+[All six pairs](benchmarks/play-1.21.1.csv) are retained. Trials 1 and 4
+had different entity counts and are excluded from the matched totals.
+The other four pairs cover 1,600 ticks, 30,323 entity updates and 1,334
+light updates per setting, with 8,454,479 raw bytes per setting and
+matching checksums per pair.
+
+| Traffic in matched windows | Play off, bytes | Play on, bytes | Change |
+|---|---:|---:|---:|
+| Clientbound Keel stream | 306,876 | 237,718 | −22.54% |
+| UDP downlink | 379,248 | 309,526 | −18.38% |
+| UDP uplink | 58,661 | 58,681 | +0.03% |
+| UDP both ways | 437,909 | 368,207 | −15.92% |
+
+Across all six pairs the UDP reduction was 18.28% downstream and 15.84%
+both ways. These results cover a stationary observer in an active scene.
+They do not measure rendering, public Internet paths or exploration.
+
+### Recorded gameplay
+
+A separate offline check used a private 263.4-second server trace from
+actual play. It replayed 122,554 clientbound packets, excluding the
+TCP-only compression negotiation, at their recorded flush boundaries.
+Every restored packet was compared byte for byte with its original.
+Both Keel runs used cold terrain history, streaming zstd level 3 and
+window log 22. Counts include Minecraft and Keel framing and exclude
+transport overhead. The vanilla estimate uses zlib level 6 per packet
+at threshold 256. The recording also informed the choice of vector widths.
+
+| Replay | Clientbound stream bytes |
+|---|---:|
+| Vanilla TCP model | 3,425,878 |
+| Keel with play compression off | 2,078,907 |
+| Entity only | 1,962,662 |
+| Light only | 2,073,966 |
+| Both enabled | 1,957,854 |
+
+Both transforms saved 5.82% over the preceding Keel path for this trace,
+or 13.71% excluding batches containing full chunks (874,817 to 754,912
+bytes). The entity transform covered 112,283 packets. Of 328 light
+packets, 327 had eligible layers. Standalone lighting contributed only a
+small part of the overall savings after zstd. These are workload-specific
+stream figures. The native `keel-trace bench` alone does not run the Java
+packet transforms.
+
 ## Measuring flight scheduling
 
 Use a pre-generated route with the same view distance and client chunk

@@ -110,6 +110,9 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             int window = settings.compressionWindowLog();
             int limit = settings.maxPeerWindowLog();
             int offer = settings.chunkCacheEnabled() ? NativeSession.CAPABILITY_CHUNK_CACHE : 0;
+            if (settings.playCompression()) {
+                offer |= NativeSession.CAPABILITY_PLAY;
+            }
             session = NativeSession.create(server, NativeSession.ALGORITHM_ZSTD, level, window, limit, offer);
             if (!server) {
                 connection = QuicConnection.connect(remote, settings.congestion(), deadline,

@@ -2,6 +2,7 @@ package dev.keel.mc.mixin;
 
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.play.PlayCompression;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
@@ -26,6 +27,7 @@ abstract class ConnectionPipelineMixin {
             boolean server = getReceiving() == PacketFlow.SERVERBOUND;
             ConnectionMetrics.install(ctx.channel(), server);
             ChunkCache.install(ctx.channel(), server, "splitter");
+            PlayCompression.install(ctx.channel(), server, "splitter");
         }
     }
 }

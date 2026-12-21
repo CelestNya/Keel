@@ -34,6 +34,9 @@
 - 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
 - `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
+- `compression.play=true` 默认开启[实体同步与光照增量压缩](docs/measurement.md#play-traffic)。
+  双方协商成功后，服务端无损压缩实体移动、朝向、速度、传送及独立光照更新。
+  不改变视距、同步频率或游戏逻辑。任一端设为 `false` 即可关闭，区块缓存仍可独立使用。
 - `chunkCache.enabled=true` 默认开启[区块去重](docs/architecture.md#chunk-deduplication)，需要两端都支持。
   每条连接在两端各缓存最多 8 MiB 的区块数据，任一端设为 `false` 即可关闭。
   缓存未命中时，Keel 会根据相邻方块预测调色板索引。收益不足的区段保留原始数据交给 zstd 压缩。

@@ -22,7 +22,7 @@ versions and mod loaders.
 ## Fabric 1.21.1 data path
 
 ```
-Minecraft packet handlers ↔ optional chunk cache ↔ vanilla framing
+Minecraft packet handlers ↔ chunk cache ↔ play compression ↔ vanilla framing
                           ↔ QuicChannel ↔ NativeSession (streaming zstd)
                           ↔ Minecraft login ciphers when enabled
                           ↔ one bidirectional QUIC stream
@@ -50,6 +50,24 @@ passing larger buffers individually. It hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.
 TCP uses the original Minecraft pipeline.
+
+## Play compression
+
+`dev.keel.netty.play` operates between packet serialization and length
+framing. The platform supplies the vanilla packet name after recording the
+original bytes. `PlayDecoder` reverses one record at a time before Minecraft
+sees it. The transforms never wait for another update, combine ticks, alter
+tracking distances or call game logic. The QUIC hello negotiates this feature
+independently of terrain caching. TCP stays on the vanilla path.
+
+Entity history has 256 direct-mapped slots. Slot collisions cost a literal.
+Prediction uses the actual previous wire fields, including relative movement
+values, with no simulation of client physics. Even entity ID reuse is safe
+because prediction depends only on earlier records. The independent light
+history holds up to 512 KiB of layer payload per connection. Only standalone
+updates enter it. Empty masks, unknown layouts and oversized updates can
+pass through without changing either side's state. Both histories are lazy,
+event-loop confined and discarded with the logical channel.
 
 ## Chunk deduplication
 

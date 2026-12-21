@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Negotiated lossless entity and standalone light compression on QUIC,
+  plus paired play traffic measurements after terrain loading.
 - Shared terrain pacing across active BBR players, a shared UDP downlink
   in `keel-netsim` and concurrent chunk probes with per-player latency
   and stream fairness measurements.

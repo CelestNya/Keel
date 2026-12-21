@@ -27,6 +27,7 @@ public final class KeelConfig {
     private final boolean chunkCacheEnabled;
     private final boolean persistentChunks;
     private final boolean prioritizeChunks;
+    private final boolean playCompression;
     private final int compressionLevel;
     private final int compressionWindowLog;
     private final int maxPeerWindowLog;
@@ -44,6 +45,7 @@ public final class KeelConfig {
         this.chunkCacheEnabled = Boolean.parseBoolean(properties.getProperty("chunkCache.enabled", "true"));
         this.persistentChunks = Boolean.parseBoolean(properties.getProperty("chunkCache.persistent", "true"));
         this.prioritizeChunks = Boolean.parseBoolean(properties.getProperty("chunks.prioritize", "true"));
+        this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
         this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
         this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
@@ -112,6 +114,11 @@ public final class KeelConfig {
         return prioritizeChunks;
     }
 
+    /** Offer lossless clientbound entity and light updates on QUIC. */
+    public boolean playCompression() {
+        return playCompression;
+    }
+
     /** zstd level used for outgoing frames. */
     public int compressionLevel() {
         return compressionLevel;
@@ -148,6 +155,7 @@ public final class KeelConfig {
         properties.setProperty("chunkCache.enabled", Boolean.toString(chunkCacheEnabled));
         properties.setProperty("chunkCache.persistent", Boolean.toString(persistentChunks));
         properties.setProperty("chunks.prioritize", Boolean.toString(prioritizeChunks));
+        properties.setProperty("compression.play", Boolean.toString(playCompression));
         properties.setProperty("compression.level", Integer.toString(compressionLevel));
         properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));
         properties.setProperty("compression.maxPeerWindowLog", Integer.toString(maxPeerWindowLog));

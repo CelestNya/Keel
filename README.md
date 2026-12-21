@@ -45,6 +45,10 @@ server's accepted address and port to the player's login log.
 - `quic.resumeGraceSeconds` sets the local recovery budget from 0 to 15 seconds
   (default 15). Set it to 0 to disable recovery and local replay storage.
   Both ends must still be available for recovery to succeed.
+- `compression.play=true` enables [lossless entity and light updates](docs/measurement.md#play-traffic)
+  when both peers agree. Movement, rotation, velocity, teleport and standalone
+  light updates keep their original order and frequency. Setting it to `false`
+  on either endpoint disables this feature independently of chunk caching.
 - `chunkCache.enabled=true` enables [chunk deduplication](docs/architecture.md#chunk-deduplication)
   when both ends support it. The cache holds up to 8 MiB of payload per
   connection on each side. Set it to `false` on either end to opt out.

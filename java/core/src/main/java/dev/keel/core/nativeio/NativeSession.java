@@ -16,6 +16,9 @@ public final class NativeSession implements AutoCloseable {
     /** Hello capability for clientbound chunk records on the ordered stream. */
     public static final int CAPABILITY_CHUNK_CACHE = 1;
 
+    /** Hello capability for compact entity and light updates on the ordered stream. */
+    public static final int CAPABILITY_PLAY = 2;
+
     private long handle;
 
     private NativeSession(long handle) {

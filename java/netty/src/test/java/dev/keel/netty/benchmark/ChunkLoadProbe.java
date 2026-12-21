@@ -7,6 +7,7 @@ import dev.keel.netty.QuicChannel;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
 import dev.keel.netty.chunk.storage.TerrainStore;
+import dev.keel.netty.play.PlayCompression;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -38,7 +39,9 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
 
     private static final boolean VANILLA = Boolean.getBoolean("keel.probe.vanilla");
     private static final String CACHE_DIR = System.getProperty("keel.probe.cacheDir");
+    private static final int PLAY_SECONDS = Integer.getInteger("keel.probe.playSeconds", 0);
     private final VanillaProbeCodec tcp = VANILLA ? new VanillaProbeCodec() : null;
+    private final PlayWindow window = new PlayWindow(PLAY_SECONDS);
     private final int target;
     private final String name;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
@@ -102,6 +105,20 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 throw new IllegalArgumentException("Unknown congestion controller " + config.congestion());
             }
         }
+        String alternate = System.getProperty("keel.probe.secondConfig");
+        KeelConfig second = config;
+        if (alternate != null) {
+            if (VANILLA || players < 2 || !Files.isRegularFile(Paths.get(alternate))) {
+                throw new IllegalArgumentException("Expected a second Keel configuration for even players");
+            }
+            second = KeelConfig.load(Paths.get(alternate));
+            if (!second.quicEnabled() || (second.quicPort() != 0 && second.quicPort() != secondPort)) {
+                throw new IllegalArgumentException("Second configuration must use QUIC on the probe port");
+            }
+        }
+        if (PLAY_SECONDS < 0 || PLAY_SECONDS > 600 || (PLAY_SECONDS > 0 && VANILLA)) {
+            throw new IllegalArgumentException("Play window requires QUIC and 1–600 seconds");
+        }
         NioEventLoopGroup group = new NioEventLoopGroup(Math.min(players, 4));
         List<ChunkLoadProbe> probes = new ArrayList<>();
         List<ChannelFuture> connections = new ArrayList<>();
@@ -111,7 +128,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 String name = players == 1 ? "KeelProbe" : "KeelProbe" + i;
                 ChunkLoadProbe probe = new ChunkLoadProbe(i % 2 == 0 ? secondPort : port, target, name, release);
                 probes.add(probe);
-                connections.add(probe.connect(group, config));
+                connections.add(probe.connect(group, i % 2 == 0 ? second : config));
             }
             for (ChannelFuture connection : connections) {
                 connection.sync();
@@ -122,9 +139,21 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             release.complete(null);
             CompletableFuture.allOf(probes.stream().map(p -> p.result).toArray(CompletableFuture[]::new))
                     .get(90, TimeUnit.SECONDS);
-            for (ChunkLoadProbe probe : probes) {
-                System.out.println("player=" + probe.name + " controller=" + (VANILLA ? "vanilla" : config.congestion())
+            if (PLAY_SECONDS > 0) {
+                for (ChunkLoadProbe probe : probes) {
+                    probe.window.arm();
+                }
+                CompletableFuture.allOf(probes.stream().map(p -> p.window.result).toArray(CompletableFuture[]::new))
+                        .get(PLAY_SECONDS + 30, TimeUnit.SECONDS);
+            }
+            for (int i = 0; i < probes.size(); i++) {
+                ChunkLoadProbe probe = probes.get(i);
+                KeelConfig settings = i % 2 == 0 ? config : second;
+                System.out.println("player=" + probe.name + " controller=" + (VANILLA ? "vanilla" : settings.congestion())
                         + " " + probe.result.join());
+                if (PLAY_SECONDS > 0) {
+                    System.out.println("player=" + probe.name + " " + probe.window.result.join());
+                }
             }
             if (players > 1) {
                 ChunkProgress.report(probes.stream().map(p -> p.progress).toArray(ChunkProgress[]::new));
@@ -164,6 +193,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                         }
                         channel.pipeline().addLast("splitter", new ProtobufVarint32FrameDecoder());
                         ChunkCache.install(channel, false, "splitter");
+                        PlayCompression.install(channel, false, "splitter");
                         channel.pipeline().addLast(ChunkLoadProbe.this);
                     }
                 });
@@ -216,6 +246,9 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 ready.complete(null);
             }
         } else {
+            if (PLAY_SECONDS > 0) {
+                window.observe((QuicChannel) ctx.channel(), id, packet);
+            }
             play(ctx, id, packet);
         }
     }
@@ -298,11 +331,14 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     @Override public void channelInactive(ChannelHandlerContext ctx) {
-        result.completeExceptionally(new IllegalStateException("Disconnected after " + positions.size() + " chunks"));
+        IllegalStateException cause = new IllegalStateException("Disconnected after " + positions.size() + " chunks");
+        result.completeExceptionally(cause);
+        window.result.completeExceptionally(cause);
     }
 
     @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
         result.completeExceptionally(cause);
+        window.result.completeExceptionally(cause);
         ctx.close();
     }
 

@@ -75,7 +75,7 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
 - The client offers a bit mask. The server returns its intersection with local
   support. Only agreed features apply after acceptance. Bit 0 (`0x00000001`)
   enables chunk records and an optional serverbound terrain manifest.
-  Ignore unknown bits and `ext`.
+  Bit 1 (`0x00000002`) enables clientbound play records. Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -104,6 +104,62 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
   batches can still reference earlier data. Frames therefore have to be decoded
   strictly in order. The decoder rejects more than 16 MiB of buffered output
   across batches, including multiple frames delivered by one transport read.
+
+## Play records
+
+Capability bit 1 reserves first bytes 0x80–0xe1 in clientbound packets.
+Apply after chunk encoding and invert before chunk decoding. The outer
+length, packet order and flush boundaries are unchanged. An original
+multi-byte packet ID starting in that range is escaped with 0xe1 followed
+by the complete original packet. The chunk marker starts with 0xff and
+passes through. History belongs to the logical session and survives QUIC
+replacement. Only play records update it. Close on invalid records, missing
+references, trailing bytes or more than 16 MiB reconstructed per read cycle.
+
+### Entity updates
+
+The tag is 0x80 | (kind << 4) | (address << 2) | flags. In order, kinds
+0–5 represent position, position with rotation, rotation, motion, head yaw
+and teleport. Only canonical nonnegative entity IDs and single-byte packet
+IDs are transformed. Flag bit 0 carries the original ground boolean, zero
+for motion and head yaw. Bit 1 repeats the previous vector, or selects
+body yaw for head yaw. It is zero for rotation and teleport.
+
+Address 3 carries the original packet ID byte and entity ID VarInt. Bind
+that packet ID to the kind and reset slot (entity ID mod 256) to this ID
+with zeroed fields and no successors. Address 2 carries a slot byte.
+Address 0 reuses the last entity. Address 1 selects the last entity's
+predicted successor for the current kind, checking the full ID against
+the slot. After resolving, remember this ID as that successor and make
+the resolved entity current. These predictions only follow entity records.
+
+- Position and motion have separate triplets of signed shorts. Unless
+  repeated, a header gives x, y and z width codes in bits 0–1, 2–3 and
+  4–5. Codes 0–3 select 0, 8, 12 and 16 bits. Bit 6 selects a delta
+  from the previous triplet instead of absolute values. Bit 7 is zero.
+  Pack signed values low bits first with zero padding. Add modulo 65536.
+- Teleport carries three raw binary64 bit patterns XORed with the previous
+  teleport. Each is a byte count 0–8 followed by that many low bytes in
+  big-endian order. No floating-point arithmetic is involved.
+- Body rotation comes last in kinds 1, 2 and 5. Zero remaining bytes
+  repeat yaw and pitch. One carries signed four-bit deltas (yaw high,
+  pitch low) modulo 256. Two carry absolute yaw then pitch. Head yaw
+  carries one absolute byte unless flag bit 1 is set.
+
+### Standalone light updates
+
+Tag 0xe0 precedes the CRC32 of the original packet and its verbatim
+prefix through the four vanilla light masks. Each mask has at most four
+64-bit words. Walk set bits in the sky mask then the block mask, low
+indices first, for 1–128 layers in total. The masks imply both original
+list counts and every layer has a canonical VarInt length of 2048.
+
+Keep a 256-entry access-ordered LRU keyed by chunk x, z, light type and
+mask index. Each entry stores the latest reconstructed layer. Mode 0
+carries all 2048 bytes. Mode 1 repeats the entry. Mode 2 carries a 32-byte
+bitmap followed by eight XOR bytes for each changed eight-byte word.
+Bit i % 8 of byte i / 8 selects word i, in increasing order. Modes 1
+and 2 require a previous entry. Verify the checksum before delivery.
 
 ## Chunk records
 

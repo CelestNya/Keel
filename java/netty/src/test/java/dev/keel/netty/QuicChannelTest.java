@@ -2,6 +2,7 @@ package dev.keel.netty;
 
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
+import dev.keel.core.nativeio.NativeSession;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.chunk.ChunkCache;
@@ -101,6 +102,36 @@ class QuicChannelTest {
                         assertEquals(expected, ChunkCache.stats(accepted.get(3, TimeUnit.SECONDS)) != null);
                     } finally {
                         client.close().sync();
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void playCompressionNegotiatesIndependentlyOfTerrain(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("keel.properties");
+        Files.write(file, java.util.Collections.singletonList("compression.play=false"));
+        KeelConfig disabled = KeelConfig.load(file);
+        Files.write(file, java.util.Collections.singletonList("chunkCache.enabled=false"));
+        KeelConfig enabled = KeelConfig.load(file);
+        for (KeelConfig settings : new KeelConfig[]{enabled, disabled}) {
+            ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+                @Override protected void initChannel(Channel channel) {
+                    channel.pipeline().addLast(new ChannelInboundHandlerAdapter());
+                }
+            };
+            try (QuicServer server = QuicServer.bind(host, 0, "bbr",
+                    QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, settings))) {
+                for (KeelConfig local : new KeelConfig[]{enabled, disabled}) {
+                    Channel channel = connect(server.port(), ignored -> {}, local).sync().channel();
+                    try {
+                        QuicChannel quic = assertInstanceOf(QuicChannel.class, channel);
+                        assertEquals(settings == enabled && local == enabled, quic.supports(NativeSession.CAPABILITY_PLAY));
+                        assertEquals(settings == disabled && local == disabled,
+                                quic.supports(NativeSession.CAPABILITY_CHUNK_CACHE));
+                    } finally {
+                        channel.close().sync();
                     }
                 }
             }
