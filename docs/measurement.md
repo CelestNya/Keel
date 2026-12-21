@@ -395,6 +395,114 @@ BBR finished faster in this burst test and sent more bytes. Random loss
 excludes queue drops, and reordered packets can be declared lost by QUIC. Scheduling varies between runs. This test does not
 measure multiplayer fairness, game latency or sustained throughput.
 
+## Multiplayer chunk loads
+
+This comparison keeps BBR at both ends. The baseline server at
+`82bc7db` uses independent per-player budgets. The candidate adds the
+[server-wide budget](architecture.md#shared-bbr-scheduling). Run the
+same probe and simulator from the candidate checkout against both
+servers. Without `--shared-downlink` each UDP flow gets its own queue
+and bandwidth. The flag shares the server-to-client UDP shaper on one
+proxy. Uplinks remain independent and TCP behaviour is unchanged.
+
+Build the proxy with `cd native && cargo build --locked -p keel-tools --bin keel-netsim`.
+Use the [offline Fabric setup](#play-latency-during-chunk-loading) with
+`chunks.prioritize=true`, `quic.port=0` and `quic.congestion=bbr`.
+For the 16-player profile, run the proxy from the repository root.
+
+```sh
+native/target/debug/keel-netsim --no-tcp --shared-downlink \
+  --listen 127.0.0.1:25566 --upstream 127.0.0.1:25565 \
+  --down-bandwidth 24mbit --down-queue 160KiB --delay 40ms \
+  --loss 1% --jitter 4ms --seed 31
+```
+
+Run the probe from another terminal.
+
+```sh
+./gradlew :java:netty:chunkLoadProbe -PprobePlayers=16 -PprobeChunks=249 \
+  -PprobePort=25566 -PprobeConfig=run/config/keel.properties
+```
+
+The task defaults to one player named `KeelProbe`. With multiple players
+it uses `KeelProbe1` through `KeelProbeN`. Each has a separate QUIC
+connection and a cold chunk dictionary. The clients wait for one another
+before acknowledging the end of configuration, then enter play together.
+The timer starts at each client's first position packet. Each client
+sends play pings every 100 ms until it decodes the target, then drains
+all outstanding replies. All clients stay connected until the last
+client finishes. The run fails on TCP fallback or an incomplete load.
+
+For mixed RTT, use eight players. Set the main proxy to 20 ms one-way
+delay, 3 ms jitter, 1% loss, 12 Mbit/s down and a 96 KiB queue. Route
+even-numbered players through an additional proxy by passing
+`-PprobeSecondPort=25567` and starting this extra hop. Count traffic only
+at the main proxy.
+
+```sh
+native/target/debug/keel-netsim --no-tcp --listen 127.0.0.1:25567 \
+  --upstream 127.0.0.1:25566 --delay 50ms
+```
+
+### Workload and metrics
+
+Two servers on loopback ran each pair concurrently with distinct proxy
+ports. Both used copies of world seed 74103, view distance 7, simulation
+distance 4 and a 5 s QUIC handshake deadline. All player saves started
+in creative mode at (4048.5, 140, 4096.5). A warm-up login preceded
+measurement. The probe requested nine chunks per tick. Every player
+received 249 distinct chunks, about 8.37 MB decoded. Restart each proxy
+for every run and collect final UDP counters about 400 ms after exit.
+Totals include login, play traffic, drops and retransmissions. The
+downlink alone has a bandwidth limit. Delay, random loss and jitter
+apply in both directions. Jitter is uniform from zero to the listed
+maximum.
+
+`jain` measures the distribution of delivered Keel stream bytes, sampled
+at chunk boundaries, from the last player's start to the first player's
+completion. For byte deltas x across n players the index is
+`sum(x)^2 / (n * sum(x^2))`. Equal shares score 1. `mean_1s` averages
+the index over complete non-overlapping seconds in that interval. A
+second without progress scores zero. Fewer than one full second yields
+no one-second score. These metrics describe useful stream delivery,
+excluding QUIC retransmissions.
+
+### Results
+
+Each cell shows baseline / shared, taking the median of three runs per
+profile. Play P95 is the median of the players' individual P95s in a
+run. Worst P95 is the highest individual P95. Spread is the difference
+between the fastest and slowest load in the same run. Drops are
+downlink queue overflows, excluding simulated random loss.
+
+| Players | Mbit/s | Base RTT ms | Jitter ms / loss | Queue KiB | Seeds | Jain | Mean 1 s | Play P95 ms | Worst P95 ms |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 8 | 16 | 80 | 0 / 0% | 128 | 11–13 | .9400 / .9991 | .9204 / .9931 | 300 / 174 | 365 / 247 |
+| 8 | 12 | 80 | 4 / 1% | 96 | 21–23 | .8984 / .9995 | .8844 / .9913 | 351 / 223 | 421 / 253 |
+| 12 | 12 | 80 | 2 / 0% | 96 | 41–43 | .8516 / .9982 | .8339 / .9914 | 394.5 / 209 | 495 / 290 |
+| 16 | 24 | 80 | 4 / 1% | 160 | 31–33 | .9335 / .9978 | .9123 / .9867 | 459 / 240 | 568 / 274 |
+| 8 | 12 | 40 and 140 | 3 / 1% | 96 | 101–103 | .8899 / .9883 | .8948 / .9786 | 322 / 256 | 549 / 393 |
+| 8 | 100 | 16 | 0 / 0% | 512 | 91–93 | .9939 / .9973 | .9931 / .9942 | 59 / 57 | 182 / 131 |
+
+| Players / Mbit/s | Spread ms | Median load ms | Last load ms | Drops | Total UDP change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 / 16 | 1763 / 215 | 5070.5 / 5526 | 5762 / 5561 | 577 / 115 | −5.32% |
+| 8 / 12 | 3061 / 385 | 6861 / 7525.5 | 7911 / 7730 | 646 / 56 | −5.47% |
+| 12 / 12 | 5629 / 497 | 9705.5 / 11471 | 11331 / 11673 | 1530 / 462 | −7.37% |
+| 16 / 24 | 2932 / 476 | 6621.5 / 7160 | 7651 / 7444 | 4202 / 370 | −16.60% |
+| 8 / 12 mixed | 3711 / 1128 | 6456.5 / 7541.5 | 8193 / 8178 | 556 / 94 | −4.92% |
+| 8 / 100 | 286 / 190 | 1558 / 1738.5 | 1756 / 1963 | 0 / 0 | +0.03% |
+
+Across 180 player loads per policy, the combined upstream and downstream
+UDP input fell from 276,429,582 to 253,164,119 bytes (−8.42%). Queue
+drops fell from 21,993 to 3,752 (−82.94%). Traffic changes use sums
+over all three seeds. The shared budget narrowed completion gaps and
+lowered play P95 in every profile, but increased median loading time in
+all six. The last player finished later on the 12-player and 100 Mbit/s
+profiles. These local static-view measurements exclude rendering,
+terrain generation during travel and unrelated WAN traffic. Thread
+scheduling and flow arrival order can vary even with the same seed.
+
 ## A typical session
 
 1. Start the dev server: `./gradlew :platform:modern:1.21.1-fabric:runServer`.

@@ -1,8 +1,10 @@
 package dev.keel.mc.mixin;
 
+import dev.keel.core.chunk.TerrainPool;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.core.server.QuicListeners;
 import dev.keel.mc.KeelMod;
+import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.netty.QuicChannel;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
@@ -23,7 +25,14 @@ import java.util.List;
  * servers and "Open to LAN", which both go through {@code startTcpServerListener}.
  */
 @Mixin(ServerConnectionListener.class)
-abstract class ServerConnectionListenerMixin {
+abstract class ServerConnectionListenerMixin implements TerrainSource {
+    @Unique private final TerrainPool keel$terrainPool = new TerrainPool();
+
+    @Override
+    public TerrainPool keel$terrainPool() {
+        return keel$terrainPool;
+    }
+
     @Unique
     private final List<QuicServer> keel$quicServers = new ArrayList<>();
 

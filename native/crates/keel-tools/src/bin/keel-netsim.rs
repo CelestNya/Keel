@@ -18,6 +18,7 @@ Options:
   --jitter DURATION      extra uniformly distributed delay, e.g. 10ms
   --loss PROBABILITY     UDP packet loss, e.g. 2% or 0.02
   --bandwidth RATE       bottleneck rate, e.g. 10mbit, 512kbit, 1MB
+  --shared-downlink      share one UDP server-to-client queue and bandwidth across all players
   --queue SIZE           bottleneck queue before UDP tail drop (default 256KiB)
   --blackout DURATION    length of periodic outages (requires --blackout-every)
   --blackout-every DURATION  interval between outage starts
@@ -40,6 +41,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut upstream = None;
     let mut up = LinkConfig::default();
     let mut down = LinkConfig::default();
+    let mut shared_downlink = false;
     let mut seed = 0x5EED;
     let (mut udp, mut tcp) = (true, true);
     let (mut blackout, mut blackout_every) = (None, None);
@@ -51,6 +53,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             .strip_prefix("--")
             .ok_or_else(|| format!("unexpected argument {arg}"))?;
         match name {
+            "shared-downlink" => {
+                shared_downlink = true;
+                continue;
+            }
             "no-udp" => {
                 udp = false;
                 continue;
@@ -108,6 +114,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut config = NetsimConfig::new(listen, upstream);
     config.up = up;
     config.down = down;
+    config.shared_downlink = shared_downlink;
     config.seed = seed;
     config.udp = udp;
     config.tcp = tcp;

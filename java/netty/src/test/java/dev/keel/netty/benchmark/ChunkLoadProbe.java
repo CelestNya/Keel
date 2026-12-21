@@ -9,6 +9,7 @@ import dev.keel.netty.chunk.ChunkStats;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.SimpleChannelInboundHandler;
@@ -34,6 +35,10 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     private enum Phase { LOGIN, CONFIGURATION, PLAY }
 
     private final int target;
+    private final String name;
+    private final CompletableFuture<Void> ready = new CompletableFuture<>();
+    private final CompletableFuture<Void> release;
+    private final ChunkProgress progress = new ChunkProgress();
     private final Set<Long> positions = new HashSet<>();
     private final CompletableFuture<String> result = new CompletableFuture<>();
     private final ArrayDeque<Long> outstanding = new ArrayDeque<>();
@@ -45,11 +50,18 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     private long start;
     private long elapsed;
 
-    private ChunkLoadProbe(int port, int target) {
+    private ChunkLoadProbe(int port, int target, String name, CompletableFuture<Void> release) {
         if (target < 1) {
             throw new IllegalArgumentException("Expected a positive chunk count");
         }
         this.target = target;
+        this.name = name;
+        this.release = release;
+        result.whenComplete((ignored, error) -> {
+            if (error != null) {
+                ready.completeExceptionally(error);
+            }
+        });
         this.port = port;
     }
 
@@ -57,7 +69,13 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         if (!NativeLibrary.load(NativeLibrary.defaultCacheDir())) {
             throw new IllegalStateException(NativeLibrary.failure());
         }
-        ChunkLoadProbe probe = new ChunkLoadProbe(Integer.parseInt(args[0]), Integer.parseInt(args[1]));
+        int port = Integer.parseInt(args[0]);
+        int secondPort = Integer.parseInt(System.getProperty("keel.probe.secondPort", args[0]));
+        int target = Integer.parseInt(args[1]);
+        int players = Integer.parseInt(System.getProperty("keel.probe.players", "1"));
+        if (players < 1 || players > 64) {
+            throw new IllegalArgumentException("Expected 1 to 64 players");
+        }
         KeelConfig config = KeelConfig.DEFAULTS;
         if (args.length > 2) {
             Path file = Paths.get(args[2]);
@@ -65,33 +83,59 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 throw new IllegalArgumentException("Missing probe configuration " + file);
             }
             config = KeelConfig.load(file);
-            if (!config.quicEnabled() || (config.quicPort() != 0 && config.quicPort() != probe.port)) {
+            if (!config.quicEnabled() || (config.quicPort() != 0
+                    && (config.quicPort() != port || secondPort != port))) {
                 throw new IllegalArgumentException("Probe requires QUIC on the specified proxy port");
             }
             if (!config.congestion().matches("(?i)cubic|bbr|newreno")) {
                 throw new IllegalArgumentException("Unknown congestion controller " + config.congestion());
             }
         }
-        NioEventLoopGroup group = new NioEventLoopGroup(1);
+        NioEventLoopGroup group = new NioEventLoopGroup(Math.min(players, 4));
+        List<ChunkLoadProbe> probes = new ArrayList<>();
+        List<ChannelFuture> connections = new ArrayList<>();
+        CompletableFuture<Void> release = new CompletableFuture<>();
         try {
-            Bootstrap bootstrap = new Bootstrap().group(group).channel(NioSocketChannel.class)
-                    .handler(new ChannelInitializer<Channel>() {
-                        @Override protected void initChannel(Channel channel) {
-                            channel.pipeline().addLast("splitter", new ProtobufVarint32FrameDecoder());
-                            ChunkCache.install(channel, false, "splitter");
-                            channel.pipeline().addLast(probe);
-                        }
-                    });
-            Channel channel = FallbackConnector.connect(bootstrap, InetAddress.getByName("127.0.0.1"),
-                    probe.port, config).sync().channel();
-            try {
-                System.out.println("controller=" + config.congestion() + " " + probe.result.get(90, TimeUnit.SECONDS));
-            } finally {
-                channel.close().sync();
+            for (int i = 1; i <= players; i++) {
+                String name = players == 1 ? "KeelProbe" : "KeelProbe" + i;
+                ChunkLoadProbe probe = new ChunkLoadProbe(i % 2 == 0 ? secondPort : port, target, name, release);
+                probes.add(probe);
+                connections.add(probe.connect(group, config));
+            }
+            for (ChannelFuture connection : connections) {
+                connection.sync();
+            }
+            // Hold the configuration ACK until everyone can enter play together.
+            CompletableFuture.allOf(probes.stream().map(p -> p.ready).toArray(CompletableFuture[]::new))
+                    .get(30, TimeUnit.SECONDS);
+            release.complete(null);
+            CompletableFuture.allOf(probes.stream().map(p -> p.result).toArray(CompletableFuture[]::new))
+                    .get(90, TimeUnit.SECONDS);
+            for (ChunkLoadProbe probe : probes) {
+                System.out.println("player=" + probe.name + " controller=" + config.congestion()
+                        + " " + probe.result.join());
+            }
+            if (players > 1) {
+                ChunkProgress.report(probes.stream().map(p -> p.progress).toArray(ChunkProgress[]::new));
             }
         } finally {
+            for (ChannelFuture connection : connections) {
+                connection.channel().close();
+            }
             group.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync();
         }
+    }
+
+    private ChannelFuture connect(NioEventLoopGroup group, KeelConfig config) throws Exception {
+        Bootstrap bootstrap = new Bootstrap().group(group).channel(NioSocketChannel.class)
+                .handler(new ChannelInitializer<Channel>() {
+                    @Override protected void initChannel(Channel channel) {
+                        channel.pipeline().addLast("splitter", new ProtobufVarint32FrameDecoder());
+                        ChunkCache.install(channel, false, "splitter");
+                        channel.pipeline().addLast(ChunkLoadProbe.this);
+                    }
+                });
+        return FallbackConnector.connect(bootstrap, InetAddress.getByName("127.0.0.1"), port, config);
     }
 
     @Override public void channelActive(ChannelHandlerContext ctx) {
@@ -103,8 +147,8 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         string(handshake, "127.0.0.1");
         send(ctx, handshake.writeShort(port).writeByte(2));
         ByteBuf login = packet(ctx, 0);
-        string(login, "KeelProbe");
-        send(ctx, login.writeLong(1).writeLong(2));
+        string(login, name);
+        send(ctx, login.writeLong(1).writeLong(name.hashCode()));
     }
 
     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf packet) {
@@ -123,8 +167,11 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             if (id == 14) { // No known registry packs.
                 send(ctx, packet(ctx, 7).writeByte(0));
             } else if (id == 3) {
-                send(ctx, packet(ctx, 3));
-                phase = Phase.PLAY;
+                release.thenRunAsync(() -> {
+                    phase = Phase.PLAY;
+                    send(ctx, packet(ctx, 3));
+                }, ctx.executor());
+                ready.complete(null);
             }
         } else {
             play(ctx, id, packet);
@@ -137,6 +184,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 send(ctx, packet(ctx, 0).writeBytes(data.skipBytes(33)));
                 if (start == 0) {
                     start = System.nanoTime();
+                    progress.start(start, ((QuicChannel) ctx.channel()).wireBytesReceived());
                     ping(ctx);
                 }
                 break;
@@ -151,8 +199,11 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                     throw new IllegalStateException("Repeated chunk in static workload");
                 }
                 chunkBytes += 1L + data.readableBytes();
+                if (positions.size() <= target) {
+                    progress.received(System.nanoTime(), ((QuicChannel) ctx.channel()).wireBytesReceived());
+                }
                 if (positions.size() == target) {
-                    elapsed = System.nanoTime() - start;
+                    elapsed = progress.end() - start;
                     finish(ctx);
                 }
                 break;

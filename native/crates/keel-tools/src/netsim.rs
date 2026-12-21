@@ -77,6 +77,8 @@ pub struct NetsimConfig {
     pub up: LinkConfig,
     /// Upstream to client direction.
     pub down: LinkConfig,
+    /// All UDP replies compete for a single server egress queue and rate.
+    pub shared_downlink: bool,
     /// Seed of the random number generator, for reproducible runs.
     pub seed: u64,
     /// Whether to proxy UDP.
@@ -94,6 +96,7 @@ impl NetsimConfig {
             upstream,
             up: LinkConfig::default(),
             down: LinkConfig::default(),
+            shared_downlink: false,
             seed: 0x5EED,
             udp: true,
             tcp: true,
@@ -282,7 +285,7 @@ enum Verdict {
     },
 }
 
-/// Bottleneck queue, delay and loss of one direction of one flow.
+/// Bottleneck queue, delay and loss of one direction, optionally shared across UDP flows.
 #[derive(Debug)]
 struct Shaper {
     config: LinkConfig,
@@ -356,6 +359,8 @@ async fn udp_listener(
     let flows: Arc<Mutex<HashMap<SocketAddr, Arc<UdpFlow>>>> = Arc::default();
     let epoch = Instant::now();
     let mut seed = Rng(config.seed);
+    let downlink = |seed| Arc::new(Mutex::new(Shaper::new(config.down, seed)));
+    let shared_down = config.shared_downlink.then(|| downlink(seed.next_u64()));
     let mut buf = vec![0; MAX_DATAGRAM];
     loop {
         let (len, client) = tokio::select! {
@@ -393,7 +398,9 @@ async fn udp_listener(
                     flow.clone(),
                     socket.clone(),
                     client,
-                    Shaper::new(config.down, seed.next_u64()),
+                    shared_down
+                        .clone()
+                        .unwrap_or_else(|| downlink(seed.next_u64())),
                     shared.clone(),
                     flows.clone(),
                     epoch,
@@ -424,7 +431,7 @@ async fn udp_downstream(
     flow: Arc<UdpFlow>,
     listener: Arc<UdpSocket>,
     client: SocketAddr,
-    mut shaper: Shaper,
+    shaper: Arc<Mutex<Shaper>>,
     shared: Arc<Shared>,
     flows: Arc<Mutex<HashMap<SocketAddr, Arc<UdpFlow>>>>,
     epoch: Instant,
@@ -450,7 +457,10 @@ async fn udp_downstream(
         };
         flow.last_seen
             .store(elapsed_millis(epoch), Ordering::Relaxed);
-        let verdict = shaper.admit(len, Instant::now(), false);
+        let verdict = shaper
+            .lock()
+            .expect("shaper poisoned")
+            .admit(len, Instant::now(), false);
         let listener = listener.clone();
         forward_datagram(&shared, &shared.down, verdict, &buf[..len], move |data| {
             let listener = listener.clone();
@@ -638,6 +648,43 @@ mod tests {
         assert_eq!(down.queue_dropped, 1);
         assert_eq!(down.blackout_dropped, 1);
         assert_eq!(shared.up.snapshot().udp_input_bytes, 0);
+    }
+
+    #[tokio::test]
+    async fn only_shared_downlinks_drop_the_second_clients_reply() {
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        for shared in [false, true] {
+            let server = UdpSocket::bind(addr).await.unwrap();
+            let mut config = NetsimConfig::new(addr, server.local_addr().unwrap());
+            config.tcp = false;
+            config.shared_downlink = shared;
+            // A single reply occupies the link for ten seconds. Count admissions
+            // immediately so the test never needs to wait for delivery.
+            config.down.bandwidth = Some(10);
+            config.down.queue = 0;
+            let sim = Netsim::start(config).await.unwrap();
+            let clients = [
+                UdpSocket::bind(addr).await.unwrap(),
+                UdpSocket::bind(addr).await.unwrap(),
+            ];
+            tokio::time::timeout(Duration::from_secs(3), async {
+                for client in &clients {
+                    client.send_to(&[1], sim.local_addr()).await.unwrap();
+                    let (_, peer) = server.recv_from(&mut [0; 1]).await.unwrap();
+                    server.send_to(&[0; 100], peer).await.unwrap();
+                }
+                loop {
+                    let (_, down) = sim.stats();
+                    if down.forwarded + down.queue_dropped == 2 {
+                        assert_eq!(down.queue_dropped, u64::from(shared));
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
     }
 
     #[test]

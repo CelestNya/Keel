@@ -13,6 +13,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Shared terrain pacing across active BBR players, a shared UDP downlink
+  in `keel-netsim` and concurrent chunk probes with per-player latency
+  and stream fairness measurements.
 - Keel protocol 1 with streaming zstd, small-batch bypass, flush consolidation
   and Minecraft login encryption outside compression.
 - Semantic terrain and light deduplication, per-login client snapshots and

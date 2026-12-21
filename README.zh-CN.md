@@ -46,6 +46,8 @@
   高速移动时根据实际位移和往返延迟预测路线，侧头观察时仍优先发送沿途区块。
   服务端根据 QUIC 拥塞窗口、往返延迟和近期压缩大小[调整每批区块数量](docs/measurement.md#play-latency-during-chunk-loading)，
   在连接恢复期间或发送队列拥堵时暂停新批次。
+  多人同时通过 BBR 加载地形时，服务端按活跃发送人数分配字节额度，并根据排队延迟调整总量。
+  参见[多人弱网测试](docs/measurement.md#multiplayer-chunk-loads)。
 - 新配置默认使用 `quic.congestion=bbr`。开启 `chunks.prioritize=true` 时，服务端会在往返延迟升高时减少区块发送量，
   缩短交互包的排队时间。已有配置会保留原来的选择。要在已有服务器上启用，请将 `quic.congestion` 改为 `bbr` 并重启。
   也可选择 `cubic` 或 `newreno`。参见[加载耗时、游戏延迟和 UDP 流量对照](docs/measurement.md#comparing-congestion-controllers)。

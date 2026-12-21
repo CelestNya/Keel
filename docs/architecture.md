@@ -147,7 +147,7 @@ can defer a batch. At most one estimated chunk of credit or debt carries
 over, allowing large chunks through without banking a burst during an
 acknowledgement stall. Gaps in scheduling reset the bucket.
 
-The refill rate ranges from 2 to 512 KiB per tick. Smoothed RTT minus
+The local refill rate ranges from 2 to 512 KiB per tick. Smoothed RTT minus
 minimum RTT approximates extra delay, including jitter and serialization.
 Below 30 ms the rate can grow when a batch used at least 70% of its
 budget. Above 45 ms it falls, with a larger cut above 75 ms. After a cut
@@ -161,6 +161,32 @@ in ticks rounded up plus two ticks for client and server scheduling.
 Vanilla's own lower limits still apply. The server keeps vanilla packet
 order, acknowledgements and batch boundaries. Set `chunks.prioritize=false`
 on the server to disable both pacing and ranking. TCP is unaffected.
+
+#### Shared BBR scheduling
+
+Each server connection listener owns a `TerrainPool`. The server tick
+clock aligns players who joined at different times. Writable BBR senders
+with pending terrain and valid path stats contribute one sample per tick,
+including ticks deferred by batch acknowledgements. The pool stores
+only counters and rate estimates. Work per sample and memory per server
+are constant. An idle tick or fewer than two senders in the previous
+tick restores individual pacing.
+
+The next tick divides the aggregate refill by the previous sender count.
+The estimate starts at 6 KiB per sender and is bounded to 1–512 KiB
+per sender per tick. Every sender sees the same share regardless of
+iteration order. Each keeps its own fractional credit and encoded cost,
+so an expensive chunk can accumulate several ticks of credit. Changes
+in membership redistribute the aggregate without a per-player queue.
+
+The pool estimates pressure from the mean excess RTT, clipping each
+sample at 60 ms. Above 32 ms it reduces the aggregate if fewer than
+half the paths have under 15 ms excess delay. It waits three ticks
+after a cut. Below 22 ms or when at least half the paths are clear,
+using over 55% of the budget permits growth. A path above 60 ms also
+caps its refill at its local rate. Congestion windows, vanilla quotas
+and outstanding batch limits still apply. This is a heuristic for
+shared egress. It cannot identify which routes actually share a queue.
 
 ## Connection setup
 

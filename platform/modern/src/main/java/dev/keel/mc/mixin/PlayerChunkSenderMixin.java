@@ -4,6 +4,7 @@ import dev.keel.core.chunk.ChunkMotion;
 import dev.keel.core.chunk.ChunkPacer;
 import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.mc.KeelMod;
+import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.netty.QuicChannel;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,7 +29,7 @@ import java.util.List;
 abstract class PlayerChunkSenderMixin {
     @Shadow @Final private LongSet pendingChunks;
     @Shadow private int unacknowledgedBatches;
-    @Unique private final ChunkPacer keel$pacer = new ChunkPacer(KeelMod.config().congestion());
+    @Unique private ChunkPacer keel$pacer;
     @Unique private int keel$limit;
     @Unique private int keel$tick;
     @Unique private long keel$cursor;
@@ -55,7 +56,12 @@ abstract class PlayerChunkSenderMixin {
             ci.cancel();
             return;
         }
-        keel$tick = player.tickCount;
+        var server = player.serverLevel().getServer();
+        if (keel$pacer == null) {
+            var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
+            keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool);
+        }
+        keel$tick = server.getTickCount();
         keel$cursor = quic.wireBytesSent();
         keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
                 stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches);

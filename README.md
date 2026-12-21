@@ -61,6 +61,8 @@ server's accepted address and port to the player's login log.
   prioritizes terrain along the player's travel direction, even when looking
   sideways. The server [paces batches](docs/measurement.md#play-latency-during-chunk-loading)
   using the QUIC congestion window, RTT and recent compressed sizes.
+  When several players load terrain over BBR, the server shares the byte
+  budget across active senders and responds to [queueing delay](docs/measurement.md#multiplayer-chunk-loads).
   Recovery and backpressure pause new QUIC batches.
 - New configurations use `quic.congestion=bbr`. With `chunks.prioritize=true`,
   the server limits terrain bytes as RTT rises to keep play packets moving.

@@ -31,6 +31,8 @@ tasks.register<JavaExec>("chunkLoadProbe") {
     description = "Measure play ping during a cold chunk load on a local offline 1.21.1 server."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("dev.keel.netty.benchmark.ChunkLoadProbe")
+    systemProperty("keel.probe.players", providers.gradleProperty("probePlayers").getOrElse("1"))
+    providers.gradleProperty("probeSecondPort").orNull?.let { systemProperty("keel.probe.secondPort", it) }
     args(providers.gradleProperty("probePort").getOrElse("25566"))
     args(providers.gradleProperty("probeChunks").getOrElse("160"))
     providers.gradleProperty("probeConfig").orNull?.let { args(rootProject.file(it)) }

@@ -15,8 +15,8 @@ public final class ChunkPacer {
     private long lastBytes;
     private int lastCount;
 
-    public ChunkPacer(String congestion) {
-        budget = CongestionControl.fromName(congestion) == CongestionControl.BBR ? new TerrainBudget() : null;
+    public ChunkPacer(String congestion, TerrainPool pool) {
+        budget = CongestionControl.fromName(congestion) == CongestionControl.BBR ? new TerrainBudget(pool) : null;
     }
 
     /** Remember the stream cursor before the batch enters the asynchronous packet encoder. */

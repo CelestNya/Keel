@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TerrainBudgetTest {
-    private final TerrainBudget budget = new TerrainBudget();
+    private final TerrainBudget budget = new TerrainBudget(new TerrainPool());
 
     @Test
     void fastPathsRampUpOnlyWhenThePreviousBatchUsedTheBudget() {

@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChunkPacerTest {
-    private final ChunkPacer pacer = new ChunkPacer("cubic");
+    private final ChunkPacer pacer = new ChunkPacer("cubic", new TerrainPool());
 
     @Test
     void queueDelayDoesNotBuyMoreUnacknowledgedBatches() {
@@ -47,9 +47,9 @@ class ChunkPacerTest {
     @Test
     void onlyBbrNeedsAnIndependentProbeBudget() {
         for (String controller : new String[]{"cubic", "newreno"}) {
-            assertEquals(100, new ChunkPacer(controller).limit(1, 0, 50_000, 50_000, 614_400, 0));
+            assertEquals(100, new ChunkPacer(controller, new TerrainPool()).limit(1, 0, 50_000, 50_000, 614_400, 0));
         }
-        ChunkPacer bbr = new ChunkPacer("BBR");
+        ChunkPacer bbr = new ChunkPacer("BBR", new TerrainPool());
         assertEquals(2, bbr.limit(1, 0, 50_000, 50_000, 614_400, 0));
         assertEquals(1, bbr.limit(2, 0, 50_000, 50_000, 2_400, 0));
         assertEquals(0, bbr.limit(3, 0, 50_000, 50_000, 614_400, 3));
@@ -57,7 +57,7 @@ class ChunkPacerTest {
 
     @Test
     void aLargeEncodedBatchDefersTerrainButCannotStarveIt() {
-        ChunkPacer bbr = new ChunkPacer("bbr");
+        ChunkPacer bbr = new ChunkPacer("bbr", new TerrainPool());
         assertEquals(2, bbr.limit(1, 0, 80_000, 80_000, 1 << 20, 0));
         bbr.sent(1, 0, 1);
         assertEquals(0, bbr.limit(2, 96 << 10, 180_000, 80_000, 1 << 20, 1));

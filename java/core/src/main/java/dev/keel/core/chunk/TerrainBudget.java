@@ -8,14 +8,19 @@ final class TerrainBudget {
     // Bytes per game tick. Start with two typical compressed chunks.
     private static final int INITIAL_RATE = 12 << 10;
     private static final int MIN_RATE = 2 << 10;
-    private static final int MAX_RATE = 512 << 10;
+    static final int MAX_RATE = 512 << 10;
     private static final long GROW_BELOW_MICROS = 30_000;
     private static final long BACK_OFF_ABOVE_MICROS = 45_000;
 
+    private final TerrainPool pool;
     private int lastTick;
     private double rate = INITIAL_RATE;
     private double credit;
     private int cooldown;
+
+    TerrainBudget(TerrainPool pool) {
+        this.pool = pool;
+    }
 
     int limit(int tick, long used, long rttMicros, long baseMicros, double cost) {
         if (tick - lastTick != 1) {
@@ -30,7 +35,8 @@ final class TerrainBudget {
         lastTick = tick;
         // Carry at most one chunk of credit or debt. Even a chunk larger than
         // the refill can eventually fit, without a catch-up burst after a stall.
-        credit = Math.max(-cost, Math.min(cost, credit)) + rate;
+        double refill = pool.share(tick, used, rttMicros - baseMicros, rate);
+        credit = Math.max(-cost, Math.min(cost, credit)) + refill;
         return Math.max(0, (int) (credit / cost));
     }
 
