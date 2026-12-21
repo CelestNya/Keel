@@ -36,7 +36,7 @@ declarations, so its loss rate can exceed the rate a simulator was set to.
 
 After the first eligible chunk, F3 and `/keel stats` report the fraction of
 semantic ranges sent by reference, the number resolved from the login
-snapshot (`disk`), net savings before framing and zstd, and session FIFO
+snapshot (`disk`), manifest bytes, savings before framing and zstd, and FIFO
 payload. Savings subtract both chunk record overhead and the upload
 manifest, including its marker. They can be negative. The disk
 counter counts references, including repeated uses of one snapshot entry.
@@ -69,10 +69,23 @@ They exclude unrelated uplink, handshakes and UDP overhead.
 | --- | ---: | ---: | ---: |
 | Cold session | 2,863,883 | 0 | 2,863,883 |
 | Warm, recency alone | 2,549,836 | 16,405 | 2,566,241 |
-| Warm, variety and recency | 2,282,831 | 8,211 | 2,291,042 |
+| Warm, variety and recency, eager offer | 2,282,831 | 8,211 | 2,291,042 |
+| Warm, regional offer | 2,285,644 | 8,211 | 2,293,855 |
 
-This route was also used to tune selection. A login in an unrelated region
-can pay the manifest cost without reusing any of the advertised ranges.
+This route was also used to tune selection. The regional replay applied
+the offer immediately after the first chunk. Waiting cost 2,813 bytes on
+this route. Live links can have several batches in flight before the
+offer arrives. To check the location filter, keep a copy of the first
+snapshot, move the test player far outside the original view and restore
+the snapshot while disconnected. Compare the manifest counter on rejoin.
+
+In a separate local Fabric test at 2 Mbit/s and 40 ms delay each way, an
+immediate rejoin at the original spawn sent 8,197 bytes before framing and
+resolved 507 references by the end of the probe. Logging the same player
+in roughly 5,700 blocks away with the original area's cache sent zero
+manifest bytes. A later rejoin there with a new local snapshot on a lossy
+link resolved only 24 references. Proximity cannot guarantee a useful hit
+rate.
 
 ## Measuring flight scheduling
 
@@ -92,6 +105,59 @@ median lead time increased from 1,116 ms with view-only ranking to 1,611 ms
 with motion prediction. All 26 arrived before entry under both policies.
 These timings measure scheduling headroom on this route. They do not
 predict rendering performance or terrain generation speed.
+
+## Play latency during chunk loading
+
+The opt-in `chunkLoadProbe` task runs a headless protocol 767 client on
+loopback. It uses the actual Keel channel, native QUIC and chunk decoder.
+Use a dedicated offline Fabric 1.21.1 test server bound to 127.0.0.1 with
+view distance 7, simulation distance 4 and default Keel settings. Start
+the server first. For the example below, its port is 25565.
+
+Run the proxy in another terminal, then run the probe from the repository
+root. The proxy accepts only UDP in this test. The probe fails on a TCP
+fallback or a missing chunk cache.
+
+```sh
+# Proxy
+cd native
+cargo run --locked -p keel-tools --bin keel-netsim -- \
+  --listen 127.0.0.1:25566 --upstream 127.0.0.1:25565 --no-tcp \
+  --delay 40ms --bandwidth 2mbit --queue 48KiB --seed 21 --loss 1% --jitter 4ms
+
+# Separate terminal, repository root
+./gradlew :java:netty:chunkLoadProbe -PprobePort=25566
+```
+
+The probe requests nine chunks per tick, starts a timer at the first player
+position packet and sends play ping requests every 100 ms until it decodes
+160 chunk packets. It waits for all corresponding pong replies, including
+ones queued behind later terrain. `decoded` includes those extra chunks.
+Loading time stops at packet 160. The client keeps the session dictionary
+and starts without a disk snapshot.
+
+### Local Fabric results
+
+The server used a normal world with seed 74103, a fixed player position
+and CUBIC. A warm-up login populated the spawn area. The reference server
+was commit `31d9eeb` with motion ranking enabled. Each row reports the
+median of three runs per server, including the median of the per-run ping
+percentiles. Restart the proxy per run. Seeds 11–13 omitted loss and jitter,
+and 21–23 included both. Delay, bandwidth and queue settings applied in
+each direction. Both profiles allow queue drops.
+
+| Added loss and jitter | Pacing | Ping P50 (ms) | Ping P95 (ms) | 160 chunks (ms) |
+| --- | --- | ---: | ---: | ---: |
+| None | Off | 1,615 | 1,843 | 3,672 |
+| None | On | 224 | 548 | 3,715 |
+| 1%, 0–4 ms | Off | 2,053 | 3,241 | 5,135 |
+| 1%, 0–4 ms | On | 210 | 380 | 5,307 |
+
+Pacing reduced time spent waiting behind terrain. Median loading time
+increased by 43 ms and 172 ms respectively. These measurements include
+game protocol processing and stream queueing on a locally shaped link.
+They exclude rendering. Small samples, world state, scheduling and packet
+loss patterns limit comparisons with public servers.
 
 ## Packet traces
 

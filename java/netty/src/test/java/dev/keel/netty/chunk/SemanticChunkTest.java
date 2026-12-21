@@ -1,5 +1,7 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainCell;
+import dev.keel.netty.chunk.storage.TerrainRange;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -7,6 +9,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.CorruptedFrameException;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,20 +56,22 @@ class SemanticChunkTest {
     @Test
     void changingPaletteWidthPreservesNextSectionAndLightAcrossLogins() {
         TerrainSnapshot cold = new TerrainSnapshot();
-        cold.activate();
+        cold.activate(ignored -> fail("No snapshot loaded"));
         exchange(false, new TerrainManifest(new ChunkStats()), cold);
-        List<byte[]> entries = cold.entries();
+        List<TerrainRange> entries = cold.entries();
         assertEquals(3, entries.size(), "only terrain and light are eligible");
 
         TerrainSnapshot warm = new TerrainSnapshot();
-        warm.activate();
         TerrainManifest manifest = new TerrainManifest(new ChunkStats());
         EmbeddedChannel server = new EmbeddedChannel(manifest);
         try {
-            ByteBuf offer = Unpooled.buffer().writeInt(-1).writeByte(15);
-            warm.pin(entries);
-            offer.writeBytes(TerrainManifest.identifiers(entries));
-            assertFalse(server.writeInbound(offer));
+            warm.activate(ranges -> {
+                ByteBuf offer = Unpooled.buffer().writeInt(-1).writeByte(15);
+                offer.writeBytes(TerrainManifest.identifiers(ranges));
+                assertFalse(server.writeInbound(offer));
+            });
+            warm.load(entries);
+            warm.observe(TerrainCell.at(12, -7), new byte[0][]);
             ChunkStats stats = exchange(true, manifest, warm);
             assertEquals(2, stats.persistentHits());
             assertTrue(stats.savedBytes() > 5000);
@@ -95,6 +100,24 @@ class SemanticChunkTest {
                 result.release();
             }
             return received;
+        } finally {
+            client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void corruptRecordCannotTriggerAManifest() {
+        TerrainSnapshot snapshot = new TerrainSnapshot();
+        snapshot.activate(ignored -> fail("A corrupt packet triggered the offer"));
+        snapshot.load(Collections.singletonList(new TerrainRange(TerrainCell.at(12, -7), new byte[256])));
+        ByteBuf data = packet(false);
+        ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest(new ChunkStats()));
+        encoder.encode(data, ChunkLayout.parse(data, 1, 0), new ChunkStats());
+        data.setInt(9, ~data.getInt(9));
+        EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), snapshot));
+        try {
+            assertThrows(CorruptedFrameException.class, () -> client.writeInbound(data));
+            assertTrue(snapshot.entries().isEmpty());
         } finally {
             client.finishAndReleaseAll();
         }

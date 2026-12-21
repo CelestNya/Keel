@@ -99,11 +99,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                 throw new CorruptedFrameException("Inconsistent chunk record");
             }
             if (remember != null) {
-                for (byte[] bytes : remember) {
-                    if (bytes != null) {
-                        snapshot.remember(bytes);
-                    }
-                }
+                snapshot.observe(ChunkLayout.cell(packet), remember);
             }
             stats.record(count, hits, persistentHits, size - encoded, dictionary.retainedBytes());
             complete = true;

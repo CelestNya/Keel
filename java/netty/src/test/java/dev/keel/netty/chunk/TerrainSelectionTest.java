@@ -1,5 +1,7 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainCell;
+import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -11,6 +13,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TerrainSelectionTest {
+    private final TerrainCell cell = TerrainCell.at(0, 0);
     private final TerrainSelection selection = new TerrainSelection();
     private final Random random = new Random(16);
 
@@ -22,33 +25,33 @@ class TerrainSelectionTest {
 
     @Test
     void skipsUniformLightAndDeduplicatesRepeatedObservations() {
-        selection.remember(new byte[2050]);
+        selection.remember(cell, new byte[2050]);
         byte[] terrain = range(4096);
-        selection.remember(terrain);
-        selection.remember(terrain.clone());
+        selection.remember(cell, terrain);
+        selection.remember(cell, terrain.clone());
         assertEquals(1, selection.entries().size());
-        assertArrayEquals(terrain, selection.entries().get(0));
+        assertArrayEquals(terrain, selection.entries().get(0).data());
     }
 
     @Test
     void variedRangesOutliveSmallOnesButEventuallyAgeOut() {
         byte[] varied = range(4096);
-        selection.remember(varied);
+        selection.remember(cell, varied);
         for (int i = 0; i < TerrainStore.LIMIT; i++) {
-            selection.remember(range(256));
+            selection.remember(cell, range(256));
         }
         assertEquals(TerrainStore.LIMIT, selection.entries().size());
-        assertTrue(selection.entries().contains(varied));
+        assertTrue(selection.entries().stream().anyMatch(entry -> entry.data() == varied));
         for (int i = 0; i < 4096; i++) {
-            selection.remember(range(256));
+            selection.remember(cell, range(256));
         }
-        assertFalse(selection.entries().contains(varied));
+        assertFalse(selection.entries().stream().anyMatch(entry -> entry.data() == varied));
     }
 
     @Test
     void fullManifestFitsEightKiBAndResolvesPinnedOrder() {
         for (int i = 0; i < TerrainStore.LIMIT; i++) {
-            selection.remember(range(512));
+            selection.remember(cell, range(512));
         }
         byte[] ids = TerrainManifest.identifiers(selection.entries());
         assertEquals(8192, ids.length);
@@ -59,8 +62,8 @@ class TerrainSelectionTest {
             assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeBytes(ids)));
             assertEquals(8197, stats.manifestBytes());
             int token = -1;
-            for (byte[] data : selection.entries()) {
-                assertEquals(token--, manifest.lookup(data));
+            for (TerrainRange range : selection.entries()) {
+                assertEquals(token--, manifest.lookup(range.data()));
             }
             assertEquals(0, manifest.lookup(range(1024)));
         } finally {

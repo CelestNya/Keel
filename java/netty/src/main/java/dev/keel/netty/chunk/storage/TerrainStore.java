@@ -33,7 +33,7 @@ public final class TerrainStore {
     public static final int MIN_BYTES = 256;
     public static final int MAX_BYTES = 4096;
     public static final int DIGEST_BYTES = 32;
-    private static final int MAGIC = 0x4b434801; // KCH, version 1
+    private static final int MAGIC = 0x4b435201; // KCR, regional snapshot format 1
     private static final int SCOPES = 8;
     private static final ExecutorService IO = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(4), task -> {
@@ -51,14 +51,24 @@ public final class TerrainStore {
     }
 
     public static byte[] digest(byte[] data) {
+        return sha256().digest(data);
+    }
+
+    private static byte[] checksum(byte[] location, byte[] data) {
+        MessageDigest hash = sha256();
+        hash.update(location);
+        return hash.digest(data);
+    }
+
+    private static MessageDigest sha256() {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(data);
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible);
         }
     }
 
-    public void load(Consumer<List<byte[]>> ready) {
+    public void load(Consumer<List<TerrainRange>> ready) {
         IO.execute(() -> {
             try {
                 ready.accept(read());
@@ -68,7 +78,7 @@ public final class TerrainStore {
         });
     }
 
-    public void save(List<byte[]> snapshot) {
+    public void save(List<TerrainRange> snapshot) {
         if (!snapshot.isEmpty()) {
             IO.execute(() -> {
                 try {
@@ -80,7 +90,7 @@ public final class TerrainStore {
         }
     }
 
-    List<byte[]> read() throws IOException {
+    List<TerrainRange> read() throws IOException {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             return Collections.emptyList();
         }
@@ -90,20 +100,22 @@ public final class TerrainStore {
             if (magic != MAGIC || count > LIMIT) {
                 throw new IOException("Invalid terrain snapshot");
             }
-            List<byte[]> entries = new ArrayList<>(count);
+            List<TerrainRange> entries = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
                 int length = in.readUnsignedShort();
                 if (length < MIN_BYTES || length > MAX_BYTES) {
                     throw new IOException("Invalid terrain block length");
                 }
+                byte[] location = new byte[TerrainCell.BYTES];
+                in.readFully(location);
                 byte[] expected = new byte[DIGEST_BYTES];
                 byte[] data = new byte[length];
                 in.readFully(expected);
                 in.readFully(data);
-                if (!Arrays.equals(expected, digest(data))) {
+                if (!Arrays.equals(expected, checksum(location, data))) {
                     throw new IOException("Corrupt terrain block");
                 }
-                entries.add(data);
+                entries.add(new TerrainRange(TerrainCell.decode(location), data));
             }
             if (in.read() != -1) {
                 throw new IOException("Trailing terrain data");
@@ -112,7 +124,7 @@ public final class TerrainStore {
         }
     }
 
-    void write(List<byte[]> entries) throws IOException {
+    void write(List<TerrainRange> entries) throws IOException {
         if (entries.size() > LIMIT) {
             throw new IOException("Too many terrain blocks");
         }
@@ -122,12 +134,15 @@ public final class TerrainStore {
             try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temp)))) {
                 out.writeInt(MAGIC);
                 out.writeShort(entries.size());
-                for (byte[] data : entries) {
+                for (TerrainRange entry : entries) {
+                    byte[] data = entry.data();
                     if (data.length < MIN_BYTES || data.length > MAX_BYTES) {
                         throw new IOException("Invalid terrain block length");
                     }
                     out.writeShort(data.length);
-                    out.write(digest(data));
+                    byte[] location = entry.cell().encode();
+                    out.write(location);
+                    out.write(checksum(location, data));
                     out.write(data);
                 }
             }

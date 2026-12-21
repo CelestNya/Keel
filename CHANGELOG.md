@@ -14,6 +14,8 @@ All notable changes to this project are documented in this file. The format foll
   view-aware scheduling for pending chunks.
 - Cost-aware terrain snapshots, compact client manifests and movement-based
   chunk scheduling during fast travel.
+- Location-aware snapshot offers, per-player QUIC chunk pacing and an opt-in
+  Fabric 1.21.1 play ping benchmark under chunk load.
 - QUIC/TCP connection racing, route migration, bounded replay and session
   recovery, localized recovery status and transport backpressure.
 - Native core (`keel-core`): wire protocol, zstd stream codec, sans-IO session and a

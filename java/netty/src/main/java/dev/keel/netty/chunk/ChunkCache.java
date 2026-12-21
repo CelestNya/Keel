@@ -2,6 +2,7 @@ package dev.keel.netty.chunk;
 
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.QuicChannel;
+import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -62,13 +63,12 @@ public final class ChunkCache {
         if (cache == null || cache.snapshot == null || cache.store != null) {
             return;
         }
-        cache.snapshot.activate();
+        cache.snapshot.activate(entries -> cache.announce(channel, entries));
         cache.store = new TerrainStore(directory, scope);
         cache.store.load(entries -> {
             if (!entries.isEmpty() && channel.isActive()) {
                 try {
-                    byte[] ids = TerrainManifest.identifiers(entries);
-                    channel.eventLoop().execute(() -> cache.announce(channel, entries, ids));
+                    channel.eventLoop().execute(() -> cache.snapshot.load(entries));
                 } catch (RejectedExecutionException ignored) {
                     // The loop stopped while the snapshot was loading.
                 }
@@ -76,12 +76,13 @@ public final class ChunkCache {
         });
     }
 
-    private void announce(Channel channel, List<byte[]> entries, byte[] ids) {
+    private void announce(Channel channel, List<TerrainRange> entries) {
         ChannelHandlerContext ctx = channel.pipeline().context(ChunkDecoder.class);
         if (ctx == null || !channel.isActive()) {
             return;
         }
         // Write from the splitter side of the pipeline, below the packet encoder.
+        byte[] ids = TerrainManifest.identifiers(entries);
         int length = 5 + ids.length;
         ByteBuf frame = ctx.alloc().buffer(length + 3);
         int value = length;
@@ -91,7 +92,6 @@ public final class ChunkCache {
         }
         frame.writeByte(value).writeInt(-1).writeByte(15);
         frame.writeBytes(ids);
-        snapshot.pin(entries);
         stats.manifest(length);
         ctx.writeAndFlush(frame).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
     }

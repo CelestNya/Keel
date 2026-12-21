@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -22,11 +23,13 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
         this.stats = stats;
     }
 
-    /** Prepare the compact lookup IDs on the storage worker. */
-    static byte[] identifiers(List<byte[]> entries) {
+    /** Copy the precomputed lookup IDs in pinned token order. */
+    static byte[] identifiers(List<TerrainRange> entries) {
         ByteBuffer ids = ByteBuffer.allocate(entries.size() * ID_BYTES);
-        for (byte[] data : entries) {
-            ids.put(TerrainStore.digest(data), 0, ID_BYTES);
+        for (TerrainRange entry : entries) {
+            ByteBuffer id = entry.identifier();
+            id.limit(ID_BYTES);
+            ids.put(id);
         }
         return ids.array();
     }

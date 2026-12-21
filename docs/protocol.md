@@ -121,8 +121,10 @@ part            := descriptor:u16 | token:i32
 After login the client may advertise one immutable list of 1–512 range IDs.
 Each ID is the first 16 bytes of SHA-256 over the original range. The enclosing
 length determines the number of IDs. Reject repeated lists, partial IDs and
-out-of-range counts. IDs are lookup keys. Local files retain the complete
-32-byte digest for validation. Chunk delivery never waits for a list.
+out-of-range counts. IDs are lookup keys. A client can wait for nearby
+terrain before sending a list. Local position hints stay off the wire.
+Snapshot files validate each location and payload with a full SHA-256
+digest. Chunk delivery never waits for a list.
 
 The original chunk size includes the packet ID and excludes the outer length.
 It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read

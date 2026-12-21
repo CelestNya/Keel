@@ -1,6 +1,7 @@
 package dev.keel.mc.mixin;
 
 import dev.keel.core.chunk.ChunkMotion;
+import dev.keel.core.chunk.ChunkPacer;
 import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.mc.KeelMod;
 import dev.keel.netty.QuicChannel;
@@ -17,13 +18,20 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Comparator;
+import java.util.List;
 
-/** Rank only pending chunks. Leave batch boundaries, acknowledgements and quotas to vanilla. */
+/** Pace and rank pending QUIC chunks before vanilla commits the batch. */
 @Mixin(PlayerChunkSender.class)
 abstract class PlayerChunkSenderMixin {
     @Shadow @Final private LongSet pendingChunks;
+    @Shadow private int unacknowledgedBatches;
+    @Unique private final ChunkPacer keel$pacer = new ChunkPacer();
+    @Unique private int keel$limit;
+    @Unique private int keel$tick;
+    @Unique private long keel$cursor;
     @Unique private final ChunkMotion keel$motion = new ChunkMotion();
     @Unique private ChunkPriority keel$priority;
     @Unique private int keel$batches;
@@ -47,10 +55,31 @@ abstract class PlayerChunkSenderMixin {
             ci.cancel();
             return;
         }
+        keel$tick = player.tickCount;
+        keel$cursor = quic.wireBytesSent();
+        keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
+                stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches);
+        if (keel$limit == 0) {
+            ci.cancel();
+            return;
+        }
         var center = player.chunkPosition();
         var view = player.getLookAngle();
         keel$priority = keel$motion.priority(center.x, center.z, view.x, view.z,
                 stats == null ? 0 : stats.rttMicros());
+    }
+
+    @ModifyArg(method = "collectChunksToSend", index = 0,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;floor(F)I"))
+    private float keel$cap(float quota) {
+        return keel$priority == null ? quota : Math.min(quota, keel$limit);
+    }
+
+    @Inject(method = "collectChunksToSend", at = @At("RETURN"))
+    private void keel$sample(CallbackInfoReturnable<List<LevelChunk>> result) {
+        if (keel$priority != null) {
+            keel$pacer.sent(keel$tick, keel$cursor, result.getReturnValue().size());
+        }
     }
 
     @ModifyArg(method = "collectChunksToSend", index = 1,

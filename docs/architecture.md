@@ -87,8 +87,20 @@ operation blocks the Netty loop.
 
 The client pins up to 512 advertised entries and separately selects up to
 512 ranges for the next login (2 MiB of payload per set). Only verified
-records update the selection. The storage worker prepares compact IDs for
-the uplink, avoiding a second pass over the snapshot on the event loop.
+records update the selection. Each saved range carries the last 16×16 chunk
+cell where it was observed. The file checksum for each range covers both
+cell and data. The disk worker validates the checksum and computes the
+content-only ID. Files without location hints are treated as cold caches.
+
+`TerrainSnapshot` waits until a verified chunk is in the same cell as a
+saved range or one of its eight neighbors. It advertises only ranges within
+two cells on both axes, including an extra ring for travel. A late load
+checks the most recent cell. Moving into a familiar area can trigger the
+offer later. Sending freezes token order until disconnect, including across
+transport recovery. Coordinates stay local. Different dimensions or a
+changed world can share coordinates, so proximity is only a hint. The
+server still looks up each range by content and the client verifies the
+reconstructed packet before delivery.
 
 `TerrainSelection` estimates how much a range would cost to transmit by
 counting distinct buckets for four-byte words in a reusable 1024-bit bitmap.
@@ -116,10 +128,23 @@ plus up to eight ticks of RTT. `ChunkPriority` ranks distance to that segment
 with a small cost for travel along it. The server only reorders pending
 chunks inside the existing view distance. It never forces terrain generation.
 Every eighth selection from an oversubscribed queue uses
-vanilla distance. Backpressure and recovery pause new batches. Vanilla
-still owns quotas, acknowledgements, pending membership and batch boundaries.
-In-flight bytes never change order. Set `chunks.prioritize=false` on the
-server to restore the vanilla policy.
+vanilla distance. Backpressure and recovery pause new batches.
+
+`ChunkPacer` caps vanilla's selection count before pending chunks are
+removed. It estimates bytes per tick as the current congestion window
+times 50 ms divided by smoothed RTT. Dividing by the estimated encoded
+chunk size and rounding up permits at least one chunk when vanilla has
+quota. The size estimate starts at 6 KiB and weights each new sample by
+25%. It uses the stream byte delta over the following tick, including
+concurrent traffic. Samples are clamped to 512 B–64 KiB per chunk. Idle
+gaps and ticks without new stream bytes do not update the estimate.
+
+Vanilla acknowledges whole batches. To limit the queue in front of
+interactive traffic, Keel defers new batches at the minimum observed RTT
+in ticks rounded up plus two ticks for client and server scheduling.
+Vanilla's own lower limits still apply. The server keeps vanilla packet
+order, acknowledgements and batch boundaries. Set `chunks.prioritize=false`
+on the server to disable both pacing and ranking. TCP is unaffected.
 
 ## Connection setup
 

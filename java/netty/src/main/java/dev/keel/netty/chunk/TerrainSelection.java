@@ -1,5 +1,7 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainCell;
+import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 
 import java.nio.ByteBuffer;
@@ -19,13 +21,13 @@ final class TerrainSelection {
 
     private static final class Entry {
         final ByteBuffer key;
-        final byte[] data;
+        final TerrainRange range;
         final long seen;
         final long rank;
 
-        Entry(ByteBuffer key, byte[] data, long seen, long rank) {
-            this.key = key;
-            this.data = data;
+        Entry(TerrainRange range, long seen, long rank) {
+            this.key = range.identifier();
+            this.range = range;
             this.seen = seen;
             this.rank = rank;
         }
@@ -37,7 +39,7 @@ final class TerrainSelection {
             .comparingLong((Entry e) -> e.rank).thenComparingLong(e -> e.seen));
     private long sequence;
 
-    void remember(byte[] data) {
+    void remember(TerrainCell cell, byte[] data) {
         int variety = variety(data);
         if (variety < MIN_VARIETY) {
             return;
@@ -49,9 +51,8 @@ final class TerrainSelection {
         if (byRank.size() == TerrainStore.LIMIT && rank < byRank.first().rank) {
             return;
         }
-        ByteBuffer key = ByteBuffer.wrap(TerrainStore.digest(data));
-        Entry entry = new Entry(key, data, seen, rank);
-        Entry previous = byDigest.put(key, entry);
+        Entry entry = new Entry(new TerrainRange(cell, data), seen, rank);
+        Entry previous = byDigest.put(entry.key, entry);
         if (previous != null) {
             byRank.remove(previous);
         }
@@ -61,10 +62,10 @@ final class TerrainSelection {
         }
     }
 
-    List<byte[]> entries() {
-        List<byte[]> result = new ArrayList<>(byRank.size());
+    List<TerrainRange> entries() {
+        List<TerrainRange> result = new ArrayList<>(byRank.size());
         for (Entry entry : byRank) {
-            result.add(entry.data);
+            result.add(entry.range);
         }
         return result;
     }

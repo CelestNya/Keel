@@ -1,0 +1,83 @@
+package dev.keel.netty.chunk;
+
+import dev.keel.netty.chunk.storage.TerrainCell;
+import dev.keel.netty.chunk.storage.TerrainRange;
+import io.netty.handler.codec.CorruptedFrameException;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TerrainSnapshotTest {
+    private final TerrainSnapshot snapshot = new TerrainSnapshot();
+    private final List<List<TerrainRange>> offers = new ArrayList<>();
+    private final TerrainRange origin = range(0, 0);
+
+    private static TerrainRange range(int x, int z) {
+        byte[] bytes = new byte[512];
+        bytes[0] = (byte) x;
+        bytes[1] = (byte) z;
+        return new TerrainRange(TerrainCell.at(x, z), bytes);
+    }
+
+    private void visit(int x, int z) {
+        snapshot.observe(TerrainCell.at(x, z), new byte[0][]);
+    }
+
+    @Test
+    void unfamiliarTerrainCostsNothingUntilReentry() {
+        snapshot.activate(offers::add);
+        snapshot.load(Collections.singletonList(origin));
+        for (int x = -1000; x < -16; x++) {
+            visit(x, -1);
+        }
+        assertTrue(offers.isEmpty());
+        assertThrows(CorruptedFrameException.class, () -> snapshot.resolve(-1));
+        visit(-16, -1);
+        visit(0, 0);
+        visit(1200, 0);
+        assertEquals(1, offers.size());
+        assertSame(origin.data(), snapshot.resolve(-1));
+    }
+
+    @Test
+    void keepsOnlyNearbyIdsInTheOriginalOrderAndPinsThemOnce() {
+        TerrainRange far = range(48, 0);
+        TerrainRange edge = range(-32, 32);
+        snapshot.activate(offers::add);
+        snapshot.load(Arrays.asList(far, edge, origin));
+        visit(0, 0);
+        visit(48, 0);
+        snapshot.load(Collections.singletonList(far));
+        assertEquals(1, offers.size());
+        assertEquals(Arrays.asList(edge, origin), offers.get(0));
+        assertSame(edge.data(), snapshot.resolve(-1));
+        assertSame(origin.data(), snapshot.resolve(-2));
+        assertThrows(CorruptedFrameException.class, () -> snapshot.resolve(-3));
+    }
+
+    @Test
+    void delayedDiskReadUsesTheLatestVerifiedPosition() {
+        snapshot.activate(offers::add);
+        visit(0, 0);
+        visit(200, 200);
+        TerrainRange latest = range(201, 201);
+        snapshot.load(Arrays.asList(origin, latest));
+        assertEquals(Collections.singletonList(latest), offers.get(0));
+        assertSame(latest.data(), snapshot.resolve(-1));
+    }
+
+    @Test
+    void lookAheadRingAloneCannotTriggerAnOffer() {
+        snapshot.activate(offers::add);
+        visit(32, 32);
+        snapshot.load(Collections.singletonList(origin));
+        assertTrue(offers.isEmpty());
+        visit(31, 31);
+        assertEquals(1, offers.size());
+    }
+}

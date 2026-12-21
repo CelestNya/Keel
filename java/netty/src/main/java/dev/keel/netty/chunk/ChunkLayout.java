@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.storage.TerrainCell;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
 
@@ -41,6 +42,12 @@ final class ChunkLayout {
         } catch (IndexOutOfBoundsException | IllegalArgumentException unsupported) {
             return null;
         }
+    }
+
+    static TerrainCell cell(ByteBuf packet) {
+        ByteBuf header = packet.slice();
+        varInt(header);
+        return TerrainCell.at(header.readInt(), header.readInt());
     }
 
     private static ChunkLayout read(ByteBuf in, int sky, int block) {

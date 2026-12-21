@@ -18,29 +18,36 @@ class TerrainStoreTest {
     void freshInstanceReadsOnlyItsScopeAndRejectsCorruption() throws Exception {
         byte[] terrain = new byte[4096];
         terrain[22] = 42;
-        new TerrainStore(directory, "server/player").write(Collections.singletonList(terrain));
+        TerrainRange entry = new TerrainRange(TerrainCell.at(-1, 31), terrain);
+        new TerrainStore(directory, "server/player").write(Collections.singletonList(entry));
         TerrainStore fresh = new TerrainStore(directory, "server/player");
-        assertArrayEquals(terrain, fresh.read().get(0));
+        assertArrayEquals(terrain, fresh.read().get(0).data());
         assertTrue(new TerrainStore(directory, "server/other").read().isEmpty());
         assertTrue(new TerrainStore(directory, "other/player").read().isEmpty());
         try (Stream<Path> files = Files.list(directory)) {
             Path file = files.findFirst().get();
             byte[] contents = Files.readAllBytes(file);
+            assertEquals(0, fresh.read().get(0).cell().distance(TerrainCell.at(-16, 16)));
+            contents[8] ^= 1; // Cell metadata is covered by the file checksum.
+            Files.write(file, contents);
+            assertThrows(IOException.class, fresh::read);
+            contents[8] ^= 1;
             contents[contents.length - 1] ^= 1;
             Files.write(file, contents);
             assertThrows(IOException.class, fresh::read);
             Files.write(file, new byte[0]);
             assertThrows(IOException.class, fresh::read);
         }
-        fresh.write(Collections.singletonList(terrain));
-        assertArrayEquals(terrain, fresh.read().get(0));
+        fresh.write(Collections.singletonList(entry));
+        assertArrayEquals(terrain, fresh.read().get(0).data());
     }
 
     @Test
     void boundsScopesAndLeavesUnrelatedFilesAlone() throws Exception {
         Files.createFile(directory.resolve("other.kch"));
         for (int i = 0; i < 12; i++) {
-            new TerrainStore(directory, "host" + i).write(Collections.singletonList(new byte[256]));
+            new TerrainStore(directory, "host" + i).write(Collections.singletonList(
+                    new TerrainRange(TerrainCell.at(0, 0), new byte[256])));
         }
         try (Stream<Path> files = Files.list(directory)) {
             assertEquals(9, files.count());
