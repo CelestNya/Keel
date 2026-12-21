@@ -48,6 +48,9 @@ server's accepted address and port to the player's login log.
 - `chunkCache.enabled=true` enables [chunk deduplication](docs/architecture.md#chunk-deduplication)
   when both ends support it. The cache holds up to 8 MiB of payload per
   connection on each side. Set it to `false` on either end to opt out.
+  On a miss, Keel predicts nearby palette indices in supported sections
+  and keeps the original literal if savings are small. Use matching builds
+  at both ends. See the [vanilla comparison](docs/measurement.md#vanilla-comparison).
   F3 and `/keel stats` show range hits, snapshot references, savings before
   zstd and session cache bytes.
 - `chunkCache.persistent=true` stores terrain and light ranges under

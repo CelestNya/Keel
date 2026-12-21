@@ -128,11 +128,13 @@ digest. Chunk delivery never waits for a list.
 
 The original chunk size includes the packet ID and excludes the outer length.
 It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
-1–512 parts in order. Each descriptor stores the length in its low 15 bits
-(1–4096 bytes). The high bit marks terrain or lighting eligible for client
-storage and requires at least 256 bytes. Part lengths must sum to size.
+1–512 parts in order. Each descriptor stores the original length in its
+low 14 bits (1–4096 bytes). Bit 15 marks terrain or lighting eligible for
+client storage and requires at least 256 bytes. Bit 14 selects a spatial
+palette literal and requires bit 15 and token zero. Part lengths must sum
+to size.
 
-- Zero consumes the next literal of the declared length. Insert it into
+- Zero consumes a literal, plain or spatial. Insert the original bytes into
   session slot `next % 8192` with ID `next`. Start at 1 and increment after
   insertion, wrapping from 2147483647 to 1. Before insertion evict the oldest
   entries until the slot is free and total payload will fit in 8 MiB.
@@ -145,6 +147,41 @@ Close on invalid references, wrong lengths, truncation, trailing data,
 checksum mismatch or more than 16 MiB of reconstructed chunks per Netty
 read cycle. Only complete, checked packets reach Minecraft. The checksum
 detects inconsistent reconstruction. It provides no authentication.
+
+### Spatial palette literals
+
+```text
+offset:u16 | codedSize:u16 | prefix[offset] | coded[codedSize] | suffix
+```
+
+All fixed-width integers are big-endian. The prefix starts with a section's
+non-air count and its block palette width b (4–7). Preserve it verbatim.
+Each original 64-bit word holds floor(64/b) indices, least significant
+first. The grid occupies enough whole words to hold 4096 indices, with
+zero padding in each word. The suffix consists of the bytes remaining
+after subtracting the prefix and original grid from the part length.
+The coded stream includes a four-byte terminator and, with its two
+length fields, must be smaller than the original grid.
+
+For each index in vanilla order, take x, z and y from linear lags 1,
+16 and 256. Negative positions give zero. The equality mask m sets bits
+0, 1 and 2 for x=z, x=y and z=y respectively. Test for a match against
+x, z and y in order using contexts m, 8+m and 16+m. Skip candidates
+equal to an earlier candidate. A one selects that value immediately.
+After all misses read b bits, most significant first. Start with prefix
+p=1, use context 24+p for each bit and update p=2p+bit. The result
+is p minus 2^b.
+
+Each grid starts a fresh inclusive interval [0, 2^32−1]. Every context
+starts with one zero and one one. Split at
+`low + floor((high - low) * zeros / total)`. Zero keeps the lower
+interval through the split, one keeps the rest. Increment the symbol's
+count. While the top bytes match, emit the shared byte and shift both
+bounds left eight bits within 32 bits, filling low with zeros and high
+with ones. Finish with the final low bound as a u32. A reader primes
+its code with four bytes, selects one when code exceeds the split and
+shifts in one byte per normalization. After 4096 indices require code
+equal to low and exact consumption of the coded stream.
 
 ## Security
 

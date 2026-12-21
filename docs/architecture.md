@@ -76,6 +76,23 @@ metadata. The server indexes candidates by CRC32 and compares exact bytes.
 Transport recovery replays missing stream bytes in order, preserving this FIFO.
 A new login starts with an empty session dictionary.
 
+### Spatial coding
+
+After both cache lookups miss, `PaletteCodec` can encode the packed
+indices of a single 4–7 bit block palette. The parser records the word
+offset only for exact array lengths and unsplit sections. The encoder
+samples adjacent indices every eight words. Fewer than five matches,
+nonzero padding or less than 25% grid savings including the subheader
+keep the literal unchanged. Other ranges including biome palettes,
+heightmaps and lighting continue through regular deduplication and zstd.
+
+`RangeCoder` models matches at three spatial lags and learns the bit
+distribution of previously unseen values within each section. Its
+scratch space and model are connection-local. The client restores the
+packed words before storing the range or checking the packet CRC. This
+keeps session references and on-disk identifiers independent of the
+encoder's choice. Both peers must use the same protocol 1 build.
+
 ### Cross-login snapshots
 
 After login acknowledgement, `ChunkLogin` scopes a client file by game
@@ -134,23 +151,26 @@ vanilla distance. Backpressure and recovery pause new batches.
 removed. It estimates bytes per tick as the current congestion window
 times 50 ms divided by smoothed RTT. Dividing by the estimated encoded
 chunk size and rounding up gives the window-based limit. The size
-estimate starts at 6 KiB and weights each new sample by 25%. It uses
-the stream byte delta over the following tick, including concurrent
-traffic. Samples are clamped to 512 B–64 KiB per chunk. Idle
+estimate starts at 3 KiB for BBR and 6 KiB otherwise. Each new sample
+gets 25% weight. The estimate uses the stream byte delta over the
+following tick, including concurrent traffic. Samples are clamped to 512 B–64 KiB per chunk. Idle
 gaps and ticks without new stream bytes do not update the estimate.
 
 BBR can grow its probing window well beyond a tick's worth of useful
 capacity. For BBR only, `TerrainBudget` adds a second limit per player.
-It starts at 12 KiB per tick and charges the measured stream delta after
-each batch. The server rounds **down** to whole chunks here. A shortfall
-can defer a batch. At most one estimated chunk of credit or debt carries
+It starts at 12 KiB per tick. A first login with a base RTT of up to
+60 ms and less than 10 ms excess delay starts at 32 KiB per tick.
+Scheduling gaps always reset to 12 KiB. The budget charges the measured
+stream delta after each batch. The server rounds **down** to whole
+chunks here. A shortfall can defer a batch. At most one estimated chunk of credit or debt carries
 over, allowing large chunks through without banking a burst during an
-acknowledgement stall. Gaps in scheduling reset the bucket.
+acknowledgement stall. Gaps also clear accumulated credit.
 
 The local refill rate ranges from 2 to 512 KiB per tick. Smoothed RTT minus
 minimum RTT approximates extra delay, including jitter and serialization.
 Below 30 ms the rate can grow when a batch used at least 70% of its
-budget. Above 45 ms it falls, with a larger cut above 75 ms. After a cut
+budget. Below 10 ms it can double. Above 45 ms it falls, with a larger
+cut above 75 ms. After a cut
 the scheduler waits one smoothed RTT for feedback. These thresholds
 limit how much terrain the game puts ahead of play packets. QUIC still
 controls retransmissions and all packet transmission.

@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.codec.PaletteCodec;
 import io.netty.buffer.ByteBuf;
 
 import java.util.zip.CRC32;
@@ -7,6 +8,7 @@ import java.util.zip.CRC32;
 /** Encode one record in packet order, preferring advertised terrain over session literals. */
 final class ChunkEncoder {
     private final ChunkDictionary dictionary = new ChunkDictionary();
+    private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private final TerrainManifest manifest;
 
@@ -25,6 +27,7 @@ final class ChunkEncoder {
         // No cached array aliases Netty's pooled buffers.
         byte[][] literals = new byte[count][];
         int[] tokens = new int[count];
+        int[] descriptors = new int[count];
         checksum.reset();
         int hits = 0;
         int persistentHits = 0;
@@ -32,6 +35,7 @@ final class ChunkEncoder {
         int encoded = ChunkCache.HEADER + count * ChunkCache.TOKEN_BYTES;
         for (int i = 0; i < count; i++) {
             int descriptor = layout.descriptor(i);
+            descriptors[i] = descriptor;
             byte[] bytes = new byte[descriptor & ~ChunkLayout.PERSIST];
             packet.getBytes(start + offset, bytes);
             checksum.update(bytes);
@@ -42,8 +46,13 @@ final class ChunkEncoder {
             }
             tokens[i] = disk != 0 ? disk : dictionary.intern(bytes);
             if (tokens[i] == 0) {
-                literals[i] = bytes;
-                encoded += bytes.length;
+                int grid = layout.paletteOffset(i);
+                byte[] literal = grid == 0 ? bytes : palette.encode(bytes, grid);
+                if (literal != bytes) {
+                    descriptors[i] |= ChunkLayout.PALETTE;
+                }
+                literals[i] = literal;
+                encoded += literal.length;
             } else {
                 hits++;
             }
@@ -52,7 +61,7 @@ final class ChunkEncoder {
         packet.writeInt(-1).writeByte(0x0f).writeInt(size).writeInt((int) checksum.getValue());
         packet.writeShort(count);
         for (int i = 0; i < count; i++) {
-            packet.writeShort(layout.descriptor(i)).writeInt(tokens[i]);
+            packet.writeShort(descriptors[i]).writeInt(tokens[i]);
         }
         for (byte[] literal : literals) {
             if (literal != null) {

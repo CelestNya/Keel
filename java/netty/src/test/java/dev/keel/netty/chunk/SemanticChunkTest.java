@@ -54,6 +54,48 @@ class SemanticChunkTest {
     }
 
     @Test
+    void onlyTheFirstCopyCarriesThePaletteStream() {
+        ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest(new ChunkStats()));
+        EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null));
+        int descriptor = ChunkCache.HEADER + ChunkCache.TOKEN_BYTES;
+        try {
+            for (int pass = 0; pass < 2; pass++) {
+                ByteBuf data = packet(false);
+                byte[] original = ByteBufUtil.getBytes(data);
+                encoder.encode(data, ChunkLayout.parse(data, 1, 0), new ChunkStats());
+                int flags = data.getUnsignedShort(descriptor);
+                assertEquals(pass == 0, (flags & ChunkLayout.PALETTE) != 0);
+                assertEquals(pass == 0, data.getInt(descriptor + 2) == 0);
+                assertTrue(client.writeInbound(data));
+                ByteBuf restored = client.readInbound();
+                try {
+                    assertArrayEquals(original, ByteBufUtil.getBytes(restored));
+                } finally {
+                    restored.release();
+                }
+            }
+        } finally {
+            client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void rejectsPaletteFlagsOnReferences() {
+        ByteBuf data = packet(false);
+        new ChunkEncoder(new TerrainManifest(new ChunkStats())).encode(
+                data, ChunkLayout.parse(data, 1, 0), new ChunkStats());
+        int descriptor = ChunkCache.HEADER + ChunkCache.TOKEN_BYTES;
+        data.setInt(descriptor + 2, 1);
+        EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null));
+        try {
+            assertThrows(CorruptedFrameException.class, () -> client.writeInbound(data));
+            assertFalse(client.isOpen());
+        } finally {
+            client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void changingPaletteWidthPreservesNextSectionAndLightAcrossLogins() {
         TerrainSnapshot cold = new TerrainSnapshot();
         cold.activate(ignored -> fail("No snapshot loaded"));

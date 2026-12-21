@@ -8,6 +8,14 @@ class TerrainBudgetTest {
     private final TerrainBudget budget = new TerrainBudget(new TerrainPool());
 
     @Test
+    void onlyAnUnqueuedShortLoginGetsTheLargerStart() {
+        assertEquals(10, budget.limit(1, 0, 55_000, 50_000, 3072));
+        assertEquals(4, budget.limit(5, 0, 55_000, 50_000, 3072));
+        TerrainBudget queued = new TerrainBudget(new TerrainPool());
+        assertEquals(4, queued.limit(0, 0, 85_000, 50_000, 3072));
+    }
+
+    @Test
     void fastPathsRampUpOnlyWhenThePreviousBatchUsedTheBudget() {
         int count = budget.limit(1, 0, 51_000, 50_000, 6144);
         for (int tick = 2; tick <= 10; tick++) {

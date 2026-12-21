@@ -25,12 +25,14 @@ tasks.test {
     }
 }
 
-// Run against a separately started local Fabric server through keel-netsim.
+// Run against a separately started local server through keel-netsim.
 tasks.register<JavaExec>("chunkLoadProbe") {
     group = "verification"
-    description = "Measure play ping during a cold chunk load on a local offline 1.21.1 server."
+    description = "Measure stream bytes and play ping during chunk loading on a local offline 1.21.1 server."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("dev.keel.netty.benchmark.ChunkLoadProbe")
+    systemProperty("keel.probe.vanilla", providers.gradleProperty("probeVanilla").getOrElse("false"))
+    providers.gradleProperty("probeCacheDir").orNull?.let { systemProperty("keel.probe.cacheDir", rootProject.file(it)) }
     systemProperty("keel.probe.players", providers.gradleProperty("probePlayers").getOrElse("1"))
     providers.gradleProperty("probeSecondPort").orNull?.let { systemProperty("keel.probe.secondPort", it) }
     args(providers.gradleProperty("probePort").getOrElse("25566"))

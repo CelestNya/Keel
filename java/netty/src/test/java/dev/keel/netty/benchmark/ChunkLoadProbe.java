@@ -6,12 +6,14 @@ import dev.keel.netty.FallbackConnector;
 import dev.keel.netty.QuicChannel;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
+import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
@@ -34,6 +36,9 @@ import java.util.concurrent.TimeUnit;
 public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     private enum Phase { LOGIN, CONFIGURATION, PLAY }
 
+    private static final boolean VANILLA = Boolean.getBoolean("keel.probe.vanilla");
+    private static final String CACHE_DIR = System.getProperty("keel.probe.cacheDir");
+    private final VanillaProbeCodec tcp = VANILLA ? new VanillaProbeCodec() : null;
     private final int target;
     private final String name;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
@@ -66,7 +71,10 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     public static void main(String[] args) throws Exception {
-        if (!NativeLibrary.load(NativeLibrary.defaultCacheDir())) {
+        if (VANILLA && (CACHE_DIR != null || args.length > 2)) {
+            throw new IllegalArgumentException("Vanilla mode takes no Keel cache or configuration");
+        }
+        if (!VANILLA && !NativeLibrary.load(NativeLibrary.defaultCacheDir())) {
             throw new IllegalStateException(NativeLibrary.failure());
         }
         int port = Integer.parseInt(args[0]);
@@ -75,6 +83,9 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         int players = Integer.parseInt(System.getProperty("keel.probe.players", "1"));
         if (players < 1 || players > 64) {
             throw new IllegalArgumentException("Expected 1 to 64 players");
+        }
+        if (CACHE_DIR != null && players != 1) {
+            throw new IllegalArgumentException("Use a single player for cross-login measurements");
         }
         KeelConfig config = KeelConfig.DEFAULTS;
         if (args.length > 2) {
@@ -112,7 +123,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             CompletableFuture.allOf(probes.stream().map(p -> p.result).toArray(CompletableFuture[]::new))
                     .get(90, TimeUnit.SECONDS);
             for (ChunkLoadProbe probe : probes) {
-                System.out.println("player=" + probe.name + " controller=" + config.congestion()
+                System.out.println("player=" + probe.name + " controller=" + (VANILLA ? "vanilla" : config.congestion())
                         + " " + probe.result.join());
             }
             if (players > 1) {
@@ -124,22 +135,46 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             }
             group.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync();
         }
+        if (CACHE_DIR != null) {
+            // The store's daemon worker saves on close. Queue a read behind
+            // the save so a standalone probe cannot exit with a partial snapshot.
+            CompletableFuture<Boolean> saved = new CompletableFuture<>();
+            new TerrainStore(Paths.get(CACHE_DIR), probes.get(0).scope())
+                    .load(entries -> saved.complete(!entries.isEmpty()));
+            if (!saved.get(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("No replayable terrain snapshot");
+            }
+        }
+    }
+
+    private String scope() {
+        return "probe:" + port + "/" + name;
+    }
+
+    private long received(Channel channel) {
+        return VANILLA ? tcp.received() : ((QuicChannel) channel).wireBytesReceived();
     }
 
     private ChannelFuture connect(NioEventLoopGroup group, KeelConfig config) throws Exception {
         Bootstrap bootstrap = new Bootstrap().group(group).channel(NioSocketChannel.class)
                 .handler(new ChannelInitializer<Channel>() {
                     @Override protected void initChannel(Channel channel) {
+                        if (VANILLA) {
+                            channel.pipeline().addLast(tcp);
+                        }
                         channel.pipeline().addLast("splitter", new ProtobufVarint32FrameDecoder());
                         ChunkCache.install(channel, false, "splitter");
                         channel.pipeline().addLast(ChunkLoadProbe.this);
                     }
                 });
+        if (VANILLA) {
+            return bootstrap.option(ChannelOption.TCP_NODELAY, true).connect("127.0.0.1", port);
+        }
         return FallbackConnector.connect(bootstrap, InetAddress.getByName("127.0.0.1"), port, config);
     }
 
     @Override public void channelActive(ChannelHandlerContext ctx) {
-        if (!(ctx.channel() instanceof QuicChannel) || ChunkCache.stats(ctx.channel()) == null) {
+        if (!VANILLA && (!(ctx.channel() instanceof QuicChannel) || ChunkCache.stats(ctx.channel()) == null)) {
             result.completeExceptionally(new IllegalStateException("Expected QUIC with chunk cache"));
             return;
         }
@@ -154,8 +189,15 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf packet) {
         int id = packet.readUnsignedByte();
         if (phase == Phase.LOGIN) {
-            if (id != 2) {
+            if (VANILLA && id == 3) {
+                tcp.enable(ctx, packet);
+                return;
+            }
+            if (id != 2 || (VANILLA && !tcp.compressed())) {
                 throw new IllegalStateException("Expected offline login success");
+            }
+            if (CACHE_DIR != null) {
+                ChunkCache.startPersistence(ctx.channel(), Paths.get(CACHE_DIR), scope());
             }
             send(ctx, packet(ctx, 3));
             ByteBuf settings = packet(ctx, 0);
@@ -184,7 +226,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 send(ctx, packet(ctx, 0).writeBytes(data.skipBytes(33)));
                 if (start == 0) {
                     start = System.nanoTime();
-                    progress.start(start, ((QuicChannel) ctx.channel()).wireBytesReceived());
+                    progress.start(start, received(ctx.channel()));
                     ping(ctx);
                 }
                 break;
@@ -200,7 +242,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 }
                 chunkBytes += 1L + data.readableBytes();
                 if (positions.size() <= target) {
-                    progress.received(System.nanoTime(), ((QuicChannel) ctx.channel()).wireBytesReceived());
+                    progress.received(System.nanoTime(), received(ctx.channel()));
                 }
                 if (positions.size() == target) {
                     elapsed = progress.end() - start;
@@ -236,14 +278,19 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             return;
         }
         ChunkStats stats = ChunkCache.stats(ctx.channel());
-        if (start == 0 || sent == 0 || stats.packets() != positions.size()) {
+        if (start == 0 || sent == 0 || (!VANILLA && stats.packets() != positions.size())) {
             throw new IllegalStateException("Incomplete chunk workload");
         }
         Collections.sort(replies);
+        List<Long> coords = new ArrayList<>(positions);
+        Collections.sort(coords);
+        long tx = VANILLA ? tcp.sent() : ((QuicChannel) ctx.channel()).wireBytesSent();
         result.complete("target=" + target + " load_ms=" + TimeUnit.NANOSECONDS.toMillis(elapsed)
                 + " pings=" + sent + " p50_ms=" + percentile(0.50) + " p95_ms=" + percentile(0.95)
                 + " max_ms=" + percentile(1.0)
-                + " decoded=" + positions.size() + " chunk_bytes=" + chunkBytes);
+                + " decoded=" + positions.size() + " chunk_bytes=" + chunkBytes
+                + " coords=" + coords.hashCode() + " disk=" + (VANILLA ? 0 : stats.persistentHits())
+                + " rx=" + received(ctx.channel()) + " tx=" + tx);
     }
 
     private long percentile(double fraction) {
@@ -263,8 +310,12 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         buffer.writeByte(ascii.length()).writeCharSequence(ascii, java.nio.charset.StandardCharsets.US_ASCII);
     }
 
-    private static ByteBuf packet(ChannelHandlerContext ctx, int id) {
-        return ctx.alloc().buffer(64, 128).writeByte(0).writeByte(id);
+    private ByteBuf packet(ChannelHandlerContext ctx, int id) {
+        ByteBuf packet = ctx.alloc().buffer(64, 128).writeByte(0);
+        if (VANILLA && tcp.compressed()) {
+            packet.writeByte(0); // Every outbound probe payload is below the threshold.
+        }
+        return packet.writeByte(id);
     }
 
     private static void send(ChannelHandlerContext ctx, ByteBuf buffer) {

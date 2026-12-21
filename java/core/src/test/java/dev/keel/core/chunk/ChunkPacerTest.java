@@ -50,7 +50,7 @@ class ChunkPacerTest {
             assertEquals(100, new ChunkPacer(controller, new TerrainPool()).limit(1, 0, 50_000, 50_000, 614_400, 0));
         }
         ChunkPacer bbr = new ChunkPacer("BBR", new TerrainPool());
-        assertEquals(2, bbr.limit(1, 0, 50_000, 50_000, 614_400, 0));
+        assertEquals(10, bbr.limit(1, 0, 50_000, 50_000, 614_400, 0));
         assertEquals(1, bbr.limit(2, 0, 50_000, 50_000, 2_400, 0));
         assertEquals(0, bbr.limit(3, 0, 50_000, 50_000, 614_400, 3));
     }
@@ -58,7 +58,7 @@ class ChunkPacerTest {
     @Test
     void aLargeEncodedBatchDefersTerrainButCannotStarveIt() {
         ChunkPacer bbr = new ChunkPacer("bbr", new TerrainPool());
-        assertEquals(2, bbr.limit(1, 0, 80_000, 80_000, 1 << 20, 0));
+        assertEquals(4, bbr.limit(1, 0, 80_000, 80_000, 1 << 20, 0));
         bbr.sent(1, 0, 1);
         assertEquals(0, bbr.limit(2, 96 << 10, 180_000, 80_000, 1 << 20, 1));
         for (int tick = 3; tick < 40; tick++) {

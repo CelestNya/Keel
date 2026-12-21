@@ -36,6 +36,8 @@
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
 - `chunkCache.enabled=true` 默认开启[区块去重](docs/architecture.md#chunk-deduplication)，需要两端都支持。
   每条连接在两端各缓存最多 8 MiB 的区块数据，任一端设为 `false` 即可关闭。
+  缓存未命中时，Keel 会根据相邻方块预测调色板索引。收益不足的区段保留原始数据交给 zstd 压缩。
+  客户端和服务端请使用同一构建。参见[原版对照测试](docs/measurement.md#vanilla-comparison)。
   F3 和 `/keel stats` 显示分段命中率、跨登录缓存引用次数、zstd 压缩前的净节省量和会话缓存数据量。
 - 客户端默认开启 `chunkCache.persistent=true`，将地形和光照分段保存到 `.keel/terrain/`。
   按服务器和玩家隔离，最多保留 8 份快照，每份最多 2 MiB 数据。优先保留重复度低的分段。

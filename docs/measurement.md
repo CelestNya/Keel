@@ -270,6 +270,8 @@ are outside the attached-path counters.
 
 ## Comparing congestion controllers
 
+The controller comparisons below predate spatial palette coding.
+
 ### Fabric chunk loads
 
 Two local Fabric 1.21.1 servers started from copies of the same world
@@ -394,6 +396,79 @@ retransmissions. Elapsed time starts after a one-byte warm-up echo.
 BBR finished faster in this burst test and sent more bytes. Random loss
 excludes queue drops, and reordered packets can be declared lost by QUIC. Scheduling varies between runs. This test does not
 measure multiplayer fairness, game latency or sustained throughput.
+
+## Vanilla comparison
+
+Use a local offline official Minecraft 1.21.1 server with
+`network-compression-threshold=256` for the baseline. For Keel, run a
+Fabric 1.21.1 server with the same world and player save. Keep both on
+127.0.0.1. Start a fresh proxy for each login. This example uses 2 Mbit/s
+and 80 ms base RTT. Replace `--no-udp` with `--no-tcp` for QUIC.
+
+```sh
+cd native
+cargo run --locked -p keel-tools --bin keel-netsim -- \
+  --listen 127.0.0.1:25566 --upstream 127.0.0.1:25565 --no-udp \
+  --delay 40ms --bandwidth 2mbit --queue 256KiB --seed 11
+```
+
+Choose the corresponding client command from the repository root.
+
+```sh
+# Vanilla TCP with per-packet zlib
+./gradlew :java:netty:chunkLoadProbe -PprobeChunks=249 -PprobeVanilla=true
+# Keel QUIC with an empty cache
+./gradlew :java:netty:chunkLoadProbe -PprobeChunks=249
+# Run twice on the same proxy port, using a dedicated directory per world
+./gradlew :java:netty:chunkLoadProbe -PprobeChunks=249 -PprobeCacheDir=build/probe-terrain
+```
+
+The optional cache is scoped by proxy port and player. The probe checks
+that the snapshot is readable after disconnect. Check `disk` for references
+on the next login. In all modes check `decoded`, the sorted coordinate
+hash `coords` and the decoded byte count. The probe counts bytes below
+Minecraft compression for TCP and at the Keel stream boundary for QUIC.
+Add `rx` and `tx` for the combined application stream including the
+manifest. These totals exclude transport headers, QUIC handshakes,
+transport ACKs and retransmissions.
+
+### Local results
+
+Three local servers ran concurrently with identical starting terrain
+(seed 74103), creative player position (4048.5, 140, 4096.5), view
+distance 7 and simulation distance 4. Each used a separate proxy, a
+256 KiB queue in each direction and no configured jitter or random
+loss. The TCP proxy paces reliable reads. It cannot reproduce TCP
+loss recovery. The probe requests nine chunks per tick, times the first
+position packet through chunk 249 and drains play pings as described
+[above](#play-latency-during-chunk-loading). The static view contained
+about 8.37 MB of uncompressed chunk packets.
+
+The [individual runs](benchmarks/vanilla-1.21.1.csv) include three
+series after warm-up, nine observations per mode and profile. The
+first series used the standalone probe, the other two used the Gradle
+test classes. The last series includes the rotating sampling refinement,
+which produced identical byte totals in both offline packet replays.
+The following medians use vanilla / empty Keel cache / returning Keel
+player, in that order.
+
+| Mbit/s | RTT ms | Stream bytes | Load ms | Play ping P95 ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 80 | 1,150,033 / 804,339 / 616,345 | 4660 / 3613 / 2719 | 1629 / 180 / 164 |
+| 5 | 120 | 1,147,079 / 802,155 / 615,121 | 2126 / 1775 / 1780 | 616 / 195 / 194 |
+| 20 | 50 | 1,149,338 / 801,446 / 614,968 | 1476 / 1565 / 1607 | 100 / 100 / 95 |
+| 100 | 10 | 1,148,970 / 801,869 / 615,156 | 1463 / 1545 / 1533 | 68 / 64 / 43 |
+
+Over 36 loads per mode, the streams totalled 41,343,499 bytes for
+vanilla, 28,891,809 for cold Keel (−30.12%) and 22,163,001 for warm
+Keel (−46.39%). Cold loads took 22.5% and 16.5% less time on the two
+slower links. They still took 89 and 82 ms longer on the faster links.
+The results cover one world and fixed client demand. They exclude
+rendering and cannot predict every modded world's compression ratio.
+
+A separate 16-player Keel check used the shared 24 Mbit/s profile
+below with 1% loss and seeds 31–33. Median load was 4500.5 ms, median
+play P95 was 242.5 ms and the median Jain index was 0.9970.
 
 ## Multiplayer chunk loads
 

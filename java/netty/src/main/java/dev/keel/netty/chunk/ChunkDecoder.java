@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.codec.PaletteCodec;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -16,6 +17,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private static final int READ_BUDGET = 16 << 20;
     private final ChunkStats stats;
     private final TerrainSnapshot snapshot;
+    private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
     private int remaining = READ_BUDGET;
@@ -75,14 +77,15 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             checksum.reset();
             for (int i = 0; i < count; i++) {
                 int descriptor = tokens.readUnsignedShort();
-                int length = descriptor & ~ChunkLayout.PERSIST;
+                int length = descriptor & ~(ChunkLayout.PERSIST | ChunkLayout.PALETTE);
                 boolean terrain = (descriptor & ChunkLayout.PERSIST) != 0;
                 if (length < 1 || length > BLOCK_SIZE || length > packet.writableBytes()
                         || (terrain && length < TerrainStore.MIN_BYTES)) {
                     throw new CorruptedFrameException("Invalid chunk range");
                 }
                 int id = tokens.readInt();
-                byte[] bytes = readBlock(in, length, terrain, id);
+                boolean spatial = (descriptor & ChunkLayout.PALETTE) != 0;
+                byte[] bytes = readBlock(in, length, terrain, spatial, id);
                 if (id != 0) {
                     hits++;
                     if (id < 0) {
@@ -111,13 +114,21 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         }
     }
 
-    private byte[] readBlock(ByteBuf in, int length, boolean terrain, int id) {
+    private byte[] readBlock(ByteBuf in, int length, boolean terrain, boolean spatial, int id) {
+        if (spatial && (!terrain || id != 0)) {
+            throw new CorruptedFrameException("Expected palette literal");
+        }
         if (id == 0) {
-            if (in.readableBytes() < length) {
-                throw new CorruptedFrameException("Truncated chunk literal");
+            byte[] bytes;
+            if (spatial) {
+                bytes = palette.decode(in, length);
+            } else {
+                if (in.readableBytes() < length) {
+                    throw new CorruptedFrameException("Truncated chunk literal");
+                }
+                bytes = new byte[length];
+                in.readBytes(bytes);
             }
-            byte[] bytes = new byte[length];
-            in.readBytes(bytes);
             dictionary.acceptLiteral(bytes);
             return bytes;
         }

@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.codec.PaletteCodec;
 import dev.keel.netty.chunk.storage.TerrainCell;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
@@ -9,7 +10,9 @@ import java.util.Arrays;
 /** Ordered ranges of an encoded chunk. Only terrain and light ranges may cross logins. */
 final class ChunkLayout {
     static final int MAX_PARTS = 512;
+    static final int PALETTE = 0x4000;
     static final int PERSIST = 0x8000;
+    // High 16 bits are local parsing hints. Only the low 16 go on the wire.
     private int[] descriptors = new int[32];
     private int count;
 
@@ -18,7 +21,11 @@ final class ChunkLayout {
     }
 
     int descriptor(int index) {
-        return descriptors[index];
+        return descriptors[index] & 0xffff;
+    }
+
+    int paletteOffset(int index) {
+        return descriptors[index] >>> 16;
     }
 
     void append(int length, boolean terrain) {
@@ -68,7 +75,7 @@ final class ChunkLayout {
         while (sections.isReadable()) {
             int start = sections.readerIndex();
             sections.skipBytes(2);
-            palette(sections, 8);
+            int packedStart = palette(sections, 8);
             palette(sections, 3);
             int length = sections.readerIndex() - start;
             if (length < 64) {
@@ -77,6 +84,9 @@ final class ChunkLayout {
                 layout.append(tiny, true);
                 tiny = 0;
                 layout.append(length, true);
+                if (packedStart > 0 && length <= ChunkDictionary.BLOCK_SIZE) {
+                    layout.descriptors[layout.count - 1] |= (packedStart - start) << 16;
+                }
             }
         }
         layout.append(tiny, true);
@@ -105,7 +115,8 @@ final class ChunkLayout {
         }
     }
 
-    private static void palette(ByteBuf in, int indirectBits) {
+    /** Consume a palette and return its packed data offset when it fits the spatial codec. */
+    private static int palette(ByteBuf in, int indirectBits) {
         int bits = in.readUnsignedByte();
         require(bits <= 32);
         if (bits == 0) {
@@ -117,7 +128,10 @@ final class ChunkLayout {
                 varInt(in);
             }
         }
-        longs(in, varInt(in));
+        int words = varInt(in);
+        int start = in.readerIndex();
+        longs(in, words);
+        return words > 0 && words * 8 == PaletteCodec.packedSize(bits) ? start : 0;
     }
 
     private static void longs(ByteBuf in, int count) {

@@ -5,14 +5,16 @@ package dev.keel.core.chunk;
  * terrain queues ahead of play packets on the same ordered stream.
  */
 final class TerrainBudget {
-    // Bytes per game tick. Start with two typical compressed chunks.
+    // Bytes per game tick. Start with four typical spatially encoded chunks.
     private static final int INITIAL_RATE = 12 << 10;
+    private static final int CLEAR_START_RATE = 32 << 10;
     private static final int MIN_RATE = 2 << 10;
     static final int MAX_RATE = 512 << 10;
     private static final long GROW_BELOW_MICROS = 30_000;
     private static final long BACK_OFF_ABOVE_MICROS = 45_000;
 
     private final TerrainPool pool;
+    private boolean initialized;
     private int lastTick;
     private double rate = INITIAL_RATE;
     private double credit;
@@ -23,7 +25,14 @@ final class TerrainBudget {
     }
 
     int limit(int tick, long used, long rttMicros, long baseMicros, double cost) {
-        if (tick - lastTick != 1) {
+        if (!initialized) {
+            // A short, unqueued login can carry a full vanilla batch. Never
+            // grant this initial burst again after a stall or path change.
+            if (baseMicros <= 60_000 && rttMicros - baseMicros < 10_000) {
+                rate = CLEAR_START_RATE;
+            }
+            initialized = true;
+        } else if (tick - lastTick != 1) {
             // A gap can include recovery or a path change. Never bank idle ticks.
             rate = INITIAL_RATE;
             credit = 0;
@@ -49,7 +58,7 @@ final class TerrainBudget {
             cooldown = (int) (rttMicros / ChunkPacer.TICK_MICROS);
         } else if (delayMicros < GROW_BELOW_MICROS && used >= rate * 0.7) {
             // Probe quickly on an empty path and gently near the delay target.
-            double gain = delayMicros < 10_000 ? 1.5 : delayMicros < 18_000 ? 1.1 : 1.035;
+            double gain = delayMicros < 10_000 ? 2.0 : delayMicros < 18_000 ? 1.1 : 1.035;
             rate = Math.min(MAX_RATE, rate * gain);
         }
     }

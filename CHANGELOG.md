@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Adaptive spatial compression for uncached block palettes and a larger
+  first BBR grant on short, unqueued paths. The unreleased protocol 1
+  chunk format changed. Update both endpoints together.
+- The chunk load probe can measure vanilla TCP and repeat logins with
+  a separate terrain snapshot directory.
 - New QUIC configurations use BBR. A per-player terrain byte budget limits
   chunk bursts as RTT rises. Existing controller settings remain in effect.
 
