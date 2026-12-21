@@ -111,6 +111,26 @@ packed words before storing the range or checking the packet CRC. This
 keeps session references and on-disk identifiers independent of the
 encoder's choice. Both peers must use the same protocol 1 build.
 
+### Sparse terrain updates
+
+With `chunkCache.delta=true`, a QUIC listener shares a bounded
+`TerrainHistory` across its channels. Chunk coordinates and range ordinal
+select a bucket of eight immutable versions. The 1024 buckets hold at most
+32 MiB of payload combined. Bucket replacement is atomic. Concurrent writers,
+different dimensions and changes in section layout can cost a prediction.
+A candidate still needs an exact session lookup or a matching 128-bit ID
+in this connection's manifest. No channel can use another player's tokens.
+
+After both exact lookups miss, `DeltaCodec` aligns the ends of the old
+and new ranges so a longer palette header need not invalidate the packed
+grid. It coalesces changes separated by at most four unchanged bytes.
+The encoder compares the bounded patch against the selected literal,
+including spatial coding. Only a smaller patch is sent. The client copies
+the base, applies the runs and inserts the result in the session FIFO.
+The original base remains immutable. A server restart or a history eviction
+leaves exact lookups and literal coding available. The same whole-packet
+CRC and reconstruction budget apply to all formats.
+
 ### Cross-login snapshots
 
 After login acknowledgement, `ChunkLogin` scopes a client file by game
@@ -120,16 +140,19 @@ entry before advertising the snapshot. Missing, corrupt or unavailable
 files give a cold start. A busy worker may skip a load or save. No disk
 operation blocks the Netty loop.
 
-The client pins up to 512 advertised entries and separately selects up to
-512 ranges for the next login (2 MiB of payload per set). Only verified
-records update the selection. Each saved range carries the last 16×16 chunk
+The client reads up to 4096 ranges (16 MiB of payload), pins up to
+2048 advertised entries and independently selects up to 4096 ranges
+for the next login. Only verified records update the selection. Each
+saved range carries the last 16×16 chunk
 cell where it was observed. The file checksum for each range covers both
 cell and data. The disk worker validates the checksum and computes the
 content-only ID. Files without location hints are treated as cold caches.
 
 `TerrainSnapshot` waits until a verified chunk is in the same cell as a
 saved range or one of its eight neighbors. It advertises only ranges within
-two cells on both axes, including an extra ring for travel. A late load
+two cells on both axes, including an extra ring for travel. Under the
+2048-ID upload cap, the trigger area takes precedence over the outer
+ring. Within each area the highest-priority ranges win. A late load
 checks the most recent cell. Moving into a familiar area can trigger the
 offer later. Sending freezes token order until disconnect, including across
 transport recovery. Coordinates stay local. Different dimensions or a
@@ -144,11 +167,11 @@ Each remaining observation ranks by sequence number plus 16 times the
 occupied bucket count, capped at 256 buckets. This favors varied terrain
 without permanently pinning stale data. The estimate only affects eviction.
 The session dictionary still deduplicates all eligible ranges.
-On disconnect the worker atomically replaces the file under
-`.keel/terrain/` and keeps up to eight scopes. A process exit before the
-background write completes may lose that update. The server retains only
-the digest index for the current connection. The manifest can reveal which
-terrain the client has seen. Disable `chunkCache.persistent` on the client
+On disconnect the worker fills any remaining slots with unique ranges
+from the previous file, taking the highest-ranked entries first. It
+atomically replaces the file under `.keel/terrain/` and keeps up to eight
+scopes. A process exit before the background write completes may lose
+that update. The manifest can reveal which terrain the client has seen. Disable `chunkCache.persistent` on the client
 to skip both disk operations and manifest transmission.
 
 ### Scheduling

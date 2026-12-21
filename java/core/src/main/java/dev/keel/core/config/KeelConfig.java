@@ -26,6 +26,7 @@ public final class KeelConfig {
     private final int tcpDelayMillis;
     private final boolean chunkCacheEnabled;
     private final boolean persistentChunks;
+    private final boolean chunkDeltas;
     private final boolean prioritizeChunks;
     private final boolean playCompression;
     private final int compressionLevel;
@@ -43,6 +44,7 @@ public final class KeelConfig {
         this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
         this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
         this.chunkCacheEnabled = Boolean.parseBoolean(properties.getProperty("chunkCache.enabled", "true"));
+        this.chunkDeltas = Boolean.parseBoolean(properties.getProperty("chunkCache.delta", "true"));
         this.persistentChunks = Boolean.parseBoolean(properties.getProperty("chunkCache.persistent", "true"));
         this.prioritizeChunks = Boolean.parseBoolean(properties.getProperty("chunks.prioritize", "true"));
         this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
@@ -104,6 +106,11 @@ public final class KeelConfig {
         return chunkCacheEnabled;
     }
 
+    /** Keep a bounded history on the server to send sparse terrain edits. */
+    public boolean chunkDeltas() {
+        return chunkCacheEnabled && chunkDeltas;
+    }
+
     /** Allow the client to retain terrain and lighting across logins. */
     public boolean persistentChunks() {
         return chunkCacheEnabled && persistentChunks;
@@ -153,6 +160,7 @@ public final class KeelConfig {
         properties.setProperty("connect.quicTimeoutMillis", Integer.toString(quicTimeoutMillis));
         properties.setProperty("connect.tcpDelayMillis", Integer.toString(tcpDelayMillis));
         properties.setProperty("chunkCache.enabled", Boolean.toString(chunkCacheEnabled));
+        properties.setProperty("chunkCache.delta", Boolean.toString(chunkDeltas));
         properties.setProperty("chunkCache.persistent", Boolean.toString(persistentChunks));
         properties.setProperty("chunks.prioritize", Boolean.toString(prioritizeChunks));
         properties.setProperty("compression.play", Boolean.toString(playCompression));

@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Protocol 1 chunk records support sparse edits. Client snapshots hold up
+  to 4096 ranges across visits and advertise up to 2048 nearby IDs. Update
+  both endpoints together. Servers can disable delta history with
+  `chunkCache.delta=false`.
 - Adaptive spatial compression for uncached block palettes and a larger
   first BBR grant on short, unqueued paths. The unreleased protocol 1
   chunk format changed. Update both endpoints together.

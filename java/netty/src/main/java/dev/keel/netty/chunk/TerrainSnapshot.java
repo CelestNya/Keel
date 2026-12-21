@@ -66,6 +66,13 @@ final class TerrainSnapshot {
             }
         }
         candidates = Collections.emptyList();
+        if (nearby.size() > TerrainManifest.MAX_ENTRIES) {
+            // Prioritize the whole trigger ring equally. The first chunk can lie
+            // on a cell boundary. A stable sort preserves the cost rank in each ring.
+            nearby.sort((a, b) -> Boolean.compare(b.cell().distance(position) > TRIGGER_RADIUS,
+                    a.cell().distance(position) > TRIGGER_RADIUS));
+            nearby.subList(0, nearby.size() - TerrainManifest.MAX_ENTRIES).clear();
+        }
         advertised = Collections.unmodifiableList(nearby);
         announce.accept(advertised);
     }

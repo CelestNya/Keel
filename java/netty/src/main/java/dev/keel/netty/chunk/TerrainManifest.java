@@ -16,6 +16,7 @@ import java.util.Map;
 final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
     // Wire identifiers only. Snapshot files always verify the full SHA-256 digest.
     static final int ID_BYTES = 16;
+    static final int MAX_ENTRIES = 2048;
     private final Map<ByteBuffer, Integer> tokens = new HashMap<>();
     private final ChunkStats stats;
 
@@ -25,6 +26,9 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
 
     /** Copy the precomputed lookup IDs in pinned token order. */
     static byte[] identifiers(List<TerrainRange> entries) {
+        if (entries.isEmpty() || entries.size() > MAX_ENTRIES) {
+            throw new IllegalArgumentException("Invalid terrain offer size");
+        }
         ByteBuffer ids = ByteBuffer.allocate(entries.size() * ID_BYTES);
         for (TerrainRange entry : entries) {
             ByteBuffer id = entry.identifier();
@@ -48,7 +52,7 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
         in.skipBytes(5);
         int length = in.readableBytes();
         if (!tokens.isEmpty() || length == 0 || length % ID_BYTES != 0
-                || length > TerrainStore.LIMIT * ID_BYTES) {
+                || length > MAX_ENTRIES * ID_BYTES) {
             ctx.close();
             throw new CorruptedFrameException("Invalid or repeated terrain manifest");
         }

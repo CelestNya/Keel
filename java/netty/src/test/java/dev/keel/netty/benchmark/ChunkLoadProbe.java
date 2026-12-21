@@ -2,6 +2,7 @@ package dev.keel.netty.benchmark;
 
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
+import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.FallbackConnector;
 import dev.keel.netty.QuicChannel;
 import dev.keel.netty.chunk.ChunkCache;
@@ -27,11 +28,12 @@ import java.nio.file.Paths;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.CRC32;
 
 /** Local offline 1.21.1 (protocol 767) client for the opt-in chunk loading benchmark. */
 public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
@@ -39,21 +41,24 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
 
     private static final boolean VANILLA = Boolean.getBoolean("keel.probe.vanilla");
     private static final String CACHE_DIR = System.getProperty("keel.probe.cacheDir");
+    private static final boolean FLIGHT = Boolean.getBoolean("keel.probe.flight");
     private static final int PLAY_SECONDS = Integer.getInteger("keel.probe.playSeconds", 0);
     private final VanillaProbeCodec tcp = VANILLA ? new VanillaProbeCodec() : null;
     private final PlayWindow window = new PlayWindow(PLAY_SECONDS);
+    private final FlightRoute route = FLIGHT ? new FlightRoute() : null;
     private final int target;
     private final String name;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
     private final CompletableFuture<Void> release;
     private final ChunkProgress progress = new ChunkProgress();
-    private final Set<Long> positions = new HashSet<>();
+    private final Map<Long, Long> positions = new TreeMap<>();
     private final CompletableFuture<String> result = new CompletableFuture<>();
     private final ArrayDeque<Long> outstanding = new ArrayDeque<>();
     private final List<Long> replies = new ArrayList<>();
     private final int port;
     private Phase phase = Phase.LOGIN;
     private int sent;
+    private int chunks;
     private long chunkBytes;
     private long start;
     private long elapsed;
@@ -89,6 +94,9 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         }
         if (CACHE_DIR != null && players != 1) {
             throw new IllegalArgumentException("Use a single player for cross-login measurements");
+        }
+        if (FLIGHT && (VANILLA || players != 1 || PLAY_SECONDS != 0)) {
+            throw new IllegalArgumentException("Flight requires one QUIC player without a play window");
         }
         KeelConfig config = KeelConfig.DEFAULTS;
         if (args.length > 2) {
@@ -256,7 +264,16 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     private void play(ChannelHandlerContext ctx, int id, ByteBuf data) {
         switch (id) {
             case 64: // Player position, echo the teleport ID.
+                if (route != null) {
+                    if (start != 0) {
+                        throw new IllegalStateException("Unexpected flight position correction");
+                    }
+                    route.position(data);
+                }
                 send(ctx, packet(ctx, 0).writeBytes(data.skipBytes(33)));
+                if (route != null) {
+                    move(ctx);
+                }
                 if (start == 0) {
                     start = System.nanoTime();
                     progress.start(start, received(ctx.channel()));
@@ -270,14 +287,21 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                 send(ctx, packet(ctx, 8).writeFloat(9));
                 break;
             case 39: // Level chunk with light.
-                if (!positions.add(data.getLong(data.readerIndex()))) {
+                CRC32 crc = new CRC32();
+                crc.update(id);
+                crc.update(data.nioBuffer());
+                long position = data.getLong(data.readerIndex());
+                Long previous = positions.get(position);
+                if (previous != null && (route == null || elapsed == 0)) {
                     throw new IllegalStateException("Repeated chunk in static workload");
                 }
+                positions.put(position, previous == null ? crc.getValue() : 31 * previous + crc.getValue());
+                chunks++;
                 chunkBytes += 1L + data.readableBytes();
-                if (positions.size() <= target) {
+                if (chunks <= target) {
                     progress.received(System.nanoTime(), received(ctx.channel()));
                 }
-                if (positions.size() == target) {
+                if (chunks == target) {
                     elapsed = progress.end() - start;
                     finish(ctx);
                 }
@@ -310,20 +334,40 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         if (elapsed == 0 || replies.size() != sent || result.isDone()) {
             return;
         }
+        if (route != null) {
+            route.start(ctx, () -> move(ctx), () -> report(ctx));
+        } else {
+            report(ctx);
+        }
+    }
+
+    private void move(ChannelHandlerContext ctx) {
+        ByteBuf packet = packet(ctx, 27);
+        route.writePosition(packet);
+        send(ctx, packet);
+    }
+
+    private void report(ChannelHandlerContext ctx) {
         ChunkStats stats = ChunkCache.stats(ctx.channel());
-        if (start == 0 || sent == 0 || (!VANILLA && stats.packets() != positions.size())) {
+        if (start == 0 || sent == 0 || (!VANILLA && stats.packets() != chunks)) {
             throw new IllegalStateException("Incomplete chunk workload");
         }
         Collections.sort(replies);
-        List<Long> coords = new ArrayList<>(positions);
-        Collections.sort(coords);
+        List<Long> coords = new ArrayList<>(positions.keySet());
+        String transport = "";
+        if (!VANILLA) {
+            QuicStats quic = ((QuicChannel) ctx.channel()).quicStats();
+            transport = " udp_rx=" + quic.udpBytesReceived() + " udp_tx=" + quic.udpBytesSent()
+                    + " manifest=" + stats.manifestBytes() + " deltas=" + stats.deltas();
+        }
         long tx = VANILLA ? tcp.sent() : ((QuicChannel) ctx.channel()).wireBytesSent();
         result.complete("target=" + target + " load_ms=" + TimeUnit.NANOSECONDS.toMillis(elapsed)
                 + " pings=" + sent + " p50_ms=" + percentile(0.50) + " p95_ms=" + percentile(0.95)
                 + " max_ms=" + percentile(1.0)
-                + " decoded=" + positions.size() + " chunk_bytes=" + chunkBytes
+                + " decoded=" + chunks + " distinct=" + positions.size() + " chunk_bytes=" + chunkBytes
                 + " coords=" + coords.hashCode() + " disk=" + (VANILLA ? 0 : stats.persistentHits())
-                + " rx=" + received(ctx.channel()) + " tx=" + tx);
+                + " content=" + new ArrayList<>(positions.values()).hashCode()
+                + transport + " rx=" + received(ctx.channel()) + " tx=" + tx);
     }
 
     private long percentile(double fraction) {

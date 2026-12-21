@@ -49,18 +49,18 @@ class TerrainSelectionTest {
     }
 
     @Test
-    void fullManifestFitsEightKiBAndResolvesPinnedOrder() {
-        for (int i = 0; i < TerrainStore.LIMIT; i++) {
+    void fullManifestFitsThirtyTwoKiBAndResolvesPinnedOrder() {
+        for (int i = 0; i < TerrainManifest.MAX_ENTRIES; i++) {
             selection.remember(cell, range(512));
         }
         byte[] ids = TerrainManifest.identifiers(selection.entries());
-        assertEquals(8192, ids.length);
+        assertEquals(32768, ids.length);
         ChunkStats stats = new ChunkStats();
         TerrainManifest manifest = new TerrainManifest(stats);
         EmbeddedChannel server = new EmbeddedChannel(manifest);
         try {
             assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeBytes(ids)));
-            assertEquals(8197, stats.manifestBytes());
+            assertEquals(32773, stats.manifestBytes());
             int token = -1;
             for (TerrainRange range : selection.entries()) {
                 assertEquals(token--, manifest.lookup(range.data()));
@@ -73,7 +73,7 @@ class TerrainSelectionTest {
 
     @Test
     void malformedIdentifierLengthsCloseTheChannel() {
-        for (int length : new int[]{0, 15, 17, 8192 + 16}) {
+        for (int length : new int[]{0, 15, 17, 32768 + 16}) {
             EmbeddedChannel server = new EmbeddedChannel(new TerrainManifest(new ChunkStats()));
             try {
                 assertThrows(CorruptedFrameException.class, () ->

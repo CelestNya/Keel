@@ -61,6 +61,23 @@ class TerrainSnapshotTest {
     }
 
     @Test
+    void boundsLargeOffersAndKeepsHighPriorityNeighborsAheadOfDistantCells() {
+        List<TerrainRange> entries = new ArrayList<>();
+        for (int i = 0; i < TerrainManifest.MAX_ENTRIES; i++) {
+            entries.add(range(0, 0));
+        }
+        TerrainRange neighbor = range(-1, 0);
+        entries.add(neighbor);
+        entries.add(range(32, 0));
+        snapshot.activate(offers::add);
+        snapshot.load(entries);
+        visit(0, 0);
+        assertEquals(TerrainManifest.MAX_ENTRIES, offers.get(0).size());
+        assertSame(entries.get(1), offers.get(0).get(0));
+        assertSame(neighbor.data(), snapshot.resolve(-TerrainManifest.MAX_ENTRIES));
+    }
+
+    @Test
     void delayedDiskReadUsesTheLatestVerifiedPosition() {
         snapshot.activate(offers::add);
         visit(0, 0);

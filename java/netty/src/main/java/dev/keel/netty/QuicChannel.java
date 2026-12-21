@@ -8,6 +8,7 @@ import dev.keel.core.nativeio.QuicConnection;
 import dev.keel.core.nativeio.QuicConnectionListener;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.core.nativeio.QuicStats;
+import dev.keel.netty.chunk.TerrainHistory;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.AbstractChannel;
 import io.netty.channel.ChannelConfig;
@@ -78,12 +79,16 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     /** Register accepted streams on the same child event loops as TCP clients. */
     public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
                                                ChannelHandler initializer, KeelConfig settings) {
+        TerrainHistory history = settings.chunkDeltas() ? new TerrainHistory() : null;
         return (connection, host, port) -> {
             EventLoop loop = group.next();
             if (loop.isShuttingDown()) {
                 return null;
             }
             QuicChannel channel = new QuicChannel(loop, new InetSocketAddress(host, port), local, initializer);
+            if (history != null) {
+                history.attach(channel);
+            }
             channel.connection = connection;
             try {
                 loop.execute(() -> channel.start(settings, () -> true));

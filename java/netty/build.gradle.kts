@@ -35,6 +35,7 @@ tasks.register<JavaExec>("chunkLoadProbe") {
     providers.gradleProperty("probeCacheDir").orNull?.let { systemProperty("keel.probe.cacheDir", rootProject.file(it)) }
     systemProperty("keel.probe.players", providers.gradleProperty("probePlayers").getOrElse("1"))
     providers.gradleProperty("probeSecondPort").orNull?.let { systemProperty("keel.probe.secondPort", it) }
+    systemProperty("keel.probe.flight", providers.gradleProperty("probeFlight").getOrElse("false"))
     providers.gradleProperty("probePlaySeconds").orNull?.let { systemProperty("keel.probe.playSeconds", it) }
     providers.gradleProperty("probeSecondConfig").orNull?.let {
         systemProperty("keel.probe.secondConfig", rootProject.file(it))

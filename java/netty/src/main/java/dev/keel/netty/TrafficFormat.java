@@ -49,7 +49,7 @@ public final class TrafficFormat {
         long saved = stats.savedBytes() - stats.manifestBytes();
         String delta = saved < 0 ? bytes(-saved) + " overhead" : bytes(saved) + " saved";
         return "chunk cache " + percent(stats.hits(), stats.blocks()) + " hits, "
-                + stats.persistentHits() + " disk, " + stats.manifestBytes() + " B manifest, "
+                + stats.persistentHits() + " disk, " + stats.deltas() + " deltas, " + stats.manifestBytes() + " B manifest, "
                 + delta + " net before zstd, "
                 + bytes(stats.retainedBytes()) + " held";
     }

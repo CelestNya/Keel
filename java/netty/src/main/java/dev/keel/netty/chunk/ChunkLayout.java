@@ -10,11 +10,17 @@ import java.util.Arrays;
 /** Ordered ranges of an encoded chunk. Only terrain and light ranges may cross logins. */
 final class ChunkLayout {
     static final int MAX_PARTS = 512;
+    static final int DELTA = 0x2000;
     static final int PALETTE = 0x4000;
     static final int PERSIST = 0x8000;
     // High 16 bits are local parsing hints. Only the low 16 go on the wire.
     private int[] descriptors = new int[32];
     private int count;
+    private long position;
+
+    long position() {
+        return position;
+    }
 
     int count() {
         return count;
@@ -60,7 +66,7 @@ final class ChunkLayout {
     private static ChunkLayout read(ByteBuf in, int sky, int block) {
         ChunkLayout layout = new ChunkLayout();
         varInt(in);
-        in.skipBytes(8); // Chunk coordinates.
+        layout.position = in.readLong(); // Chunk coordinates.
         require(in.readUnsignedByte() == 10);
         // Vanilla heightmaps are an unnamed compound of named long arrays.
         for (int tag = in.readUnsignedByte(); tag != 0; tag = in.readUnsignedByte()) {

@@ -6,7 +6,10 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +43,28 @@ class TerrainStoreTest {
         }
         fresh.write(Collections.singletonList(entry));
         assertArrayEquals(terrain, fresh.read().get(0).data());
+    }
+
+    @Test
+    void shortLoginKeepsPreviousRegionsAndRefreshesDuplicateLocations() throws Exception {
+        TerrainStore store = new TerrainStore(directory, "host/player");
+        List<TerrainRange> previous = new ArrayList<>();
+        for (int i = 0; i < TerrainStore.LIMIT; i++) {
+            byte[] data = ByteBuffer.allocate(256).putInt(i).array();
+            previous.add(new TerrainRange(TerrainCell.at(900, 0), data));
+        }
+        store.write(previous);
+        TerrainCell current = TerrainCell.at(-300, 0);
+        List<TerrainRange> visit = new ArrayList<>();
+        visit.add(new TerrainRange(current, previous.get(54).data()));
+        visit.add(new TerrainRange(current, ByteBuffer.allocate(256).putInt(-1).array()));
+        List<TerrainRange> combined = store.merge(visit);
+        assertEquals(4096, combined.size());
+        assertArrayEquals(previous.get(1).data(), combined.get(0).data());
+        assertEquals(0, combined.get(combined.size() - 2).cell().distance(current));
+        assertEquals(4096, combined.stream().map(TerrainRange::identifier).distinct().count());
+        store.write(combined);
+        assertEquals(4096, store.read().size());
     }
 
     @Test

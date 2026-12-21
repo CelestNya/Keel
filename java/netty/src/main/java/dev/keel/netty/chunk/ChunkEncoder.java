@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.codec.DeltaCodec;
 import dev.keel.netty.chunk.codec.PaletteCodec;
 import io.netty.buffer.ByteBuf;
 
@@ -11,9 +12,16 @@ final class ChunkEncoder {
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private final TerrainManifest manifest;
+    private final TerrainHistory history;
+    private final DeltaCodec delta = new DeltaCodec();
 
     ChunkEncoder(TerrainManifest manifest) {
+        this(manifest, null);
+    }
+
+    ChunkEncoder(TerrainManifest manifest, TerrainHistory history) {
         this.manifest = manifest;
+        this.history = history;
     }
 
     void encode(ByteBuf packet, ChunkLayout layout, ChunkStats stats) {
@@ -31,6 +39,7 @@ final class ChunkEncoder {
         checksum.reset();
         int hits = 0;
         int persistentHits = 0;
+        int patches = 0;
         int offset = 0;
         int encoded = ChunkCache.HEADER + count * ChunkCache.TOKEN_BYTES;
         for (int i = 0; i < count; i++) {
@@ -40,7 +49,9 @@ final class ChunkEncoder {
             packet.getBytes(start + offset, bytes);
             checksum.update(bytes);
             offset += bytes.length;
-            int disk = (descriptor & ChunkLayout.PERSIST) != 0 ? manifest.lookup(bytes) : 0;
+            boolean terrain = (descriptor & ChunkLayout.PERSIST) != 0;
+            byte[] base = terrain && history != null ? history.previous(layout.position(), i, bytes) : null;
+            int disk = terrain ? manifest.lookup(bytes) : 0;
             if (disk != 0) {
                 persistentHits++;
             }
@@ -48,7 +59,14 @@ final class ChunkEncoder {
             if (tokens[i] == 0) {
                 int grid = layout.paletteOffset(i);
                 byte[] literal = grid == 0 ? bytes : palette.encode(bytes, grid);
-                if (literal != bytes) {
+                int reference = base == null ? 0 : reference(base);
+                byte[] patch = reference == 0 ? null : delta.encode(base, bytes);
+                if (patch != null && patch.length < literal.length) {
+                    descriptors[i] |= ChunkLayout.DELTA;
+                    tokens[i] = reference;
+                    literal = patch;
+                    patches++;
+                } else if (literal != bytes) {
                     descriptors[i] |= ChunkLayout.PALETTE;
                 }
                 literals[i] = literal;
@@ -68,6 +86,11 @@ final class ChunkEncoder {
                 packet.writeBytes(literal);
             }
         }
-        stats.record(count, hits, persistentHits, size - encoded, dictionary.retainedBytes());
+        stats.record(count, hits, persistentHits, patches, size - encoded, dictionary.retainedBytes());
+    }
+
+    private int reference(byte[] base) {
+        int id = dictionary.lookup(base);
+        return id != 0 ? id : manifest.lookup(base);
     }
 }

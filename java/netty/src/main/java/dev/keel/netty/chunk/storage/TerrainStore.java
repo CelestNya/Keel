@@ -7,6 +7,7 @@ import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -20,7 +21,9 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -29,7 +32,7 @@ import java.util.function.Consumer;
 
 /** Bounded client snapshots. The single worker orders a disconnect before the next login. */
 public final class TerrainStore {
-    public static final int LIMIT = 512;
+    public static final int LIMIT = 4096;
     public static final int MIN_BYTES = 256;
     public static final int MAX_BYTES = 4096;
     public static final int DIGEST_BYTES = 32;
@@ -82,12 +85,43 @@ public final class TerrainStore {
         if (!snapshot.isEmpty()) {
             IO.execute(() -> {
                 try {
-                    write(snapshot);
+                    write(merge(snapshot));
                 } catch (IOException | SecurityException e) {
                     KeelLog.debug("Could not save terrain cache: " + e);
                 }
             });
         }
+    }
+
+    /** Lists are in ascending priority order. Keep the current visit and fill spare slots from disk. */
+    List<TerrainRange> merge(List<TerrainRange> current) {
+        if (current.size() >= LIMIT) {
+            return current;
+        }
+        List<TerrainRange> previous;
+        try {
+            previous = read();
+        } catch (IOException corrupt) {
+            // A broken snapshot must not prevent a clean replacement.
+            return current;
+        }
+        if (previous.isEmpty()) {
+            return current;
+        }
+        Set<ByteBuffer> seen = new HashSet<>();
+        for (TerrainRange entry : current) {
+            seen.add(entry.identifier());
+        }
+        List<TerrainRange> combined = new ArrayList<>(LIMIT);
+        for (int i = previous.size() - 1; i >= 0 && combined.size() + current.size() < LIMIT; i--) {
+            TerrainRange entry = previous.get(i);
+            if (seen.add(entry.identifier())) {
+                combined.add(entry);
+            }
+        }
+        Collections.reverse(combined);
+        combined.addAll(current);
+        return combined;
     }
 
     List<TerrainRange> read() throws IOException {

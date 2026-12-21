@@ -105,7 +105,7 @@ public final class ChunkCache {
                 return;
             }
             if (cache.encoder == null) {
-                cache.encoder = new ChunkEncoder(cache.manifest);
+                cache.encoder = new ChunkEncoder(cache.manifest, TerrainHistory.of(channel));
             }
             try {
                 cache.encoder.encode(packet, layout, cache.stats);

@@ -174,7 +174,7 @@ server → client    FF FF FF FF 0F | size:u32 | crc32:u32 | count:u16 | part[co
 part            := descriptor:u16 | token:i32
 ```
 
-After login the client may advertise one immutable list of 1–512 range IDs.
+After login the client may advertise one immutable list of 1–2048 range IDs.
 Each ID is the first 16 bytes of SHA-256 over the original range. The enclosing
 length determines the number of IDs. Reject repeated lists, partial IDs and
 out-of-range counts. IDs are lookup keys. A client can wait for nearby
@@ -185,10 +185,11 @@ digest. Chunk delivery never waits for a list.
 The original chunk size includes the packet ID and excludes the outer length.
 It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
 1–512 parts in order. Each descriptor stores the original length in its
-low 14 bits (1–4096 bytes). Bit 15 marks terrain or lighting eligible for
+low 13 bits (1–4096 bytes). Bit 15 marks terrain or lighting eligible for
 client storage and requires at least 256 bytes. Bit 14 selects a spatial
-palette literal and requires bit 15 and token zero. Part lengths must sum
-to size.
+palette literal and requires bit 15 and token zero. Bit 13 selects a
+delta and requires bit 15, a nonzero token and bit 14 clear. Part lengths
+must sum to size.
 
 - Zero consumes a literal, plain or spatial. Insert the original bytes into
   session slot `next % 8192` with ID `next`. Start at 1 and increment after
@@ -197,12 +198,30 @@ to size.
 - Positive tokens reference an exact session ID after the sender compares
   candidate bytes for equality. Negative tokens reference the advertised
   list, starting at -1, and require the terrain bit. The sender looks up
-  the ID of the current bytes. Neither reference advances the FIFO.
+  the ID of the current bytes for exact references or the base for a
+  delta. Exact references leave the FIFO unchanged.
 
 Close on invalid references, wrong lengths, truncation, trailing data,
 checksum mismatch or more than 16 MiB of reconstructed chunks per Netty
 read cycle. Only complete, checked packets reach Minecraft. The checksum
 detects inconsistent reconstruction. It provides no authentication.
+
+### Terrain deltas
+
+```text
+patch := size:u16 | runs[size]
+run   := skip:u16 | length:u16 | replacement[length]
+```
+
+Read the patch in literal order. Resolve the token before inserting
+anything. The base must be at least 256 bytes long. Copy its trailing
+bytes into a separate zeroed result, aligning the ends and copying the
+shorter length. Start at offset zero. Each run advances by skip, writes
+a positive number of replacement bytes and advances past them. The
+runs must consume exactly size bytes and stay inside the result.
+Including the two-byte size, a patch may occupy at most 256 bytes and
+at most one eighth of the target length. Insert the reconstructed result
+as a new session literal. Never change the original base.
 
 ### Spatial palette literals
 

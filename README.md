@@ -55,13 +55,17 @@ server's accepted address and port to the player's login log.
   On a miss, Keel predicts nearby palette indices in supported sections
   and keeps the original literal if savings are small. Use matching builds
   at both ends. See the [vanilla comparison](docs/measurement.md#vanilla-comparison).
-  F3 and `/keel stats` show range hits, snapshot references, savings before
+  F3 and `/keel stats` show range hits, snapshot references, patch counts, savings before
   zstd and session cache bytes.
+- `chunkCache.delta=true` enables [sparse terrain updates](docs/measurement.md#terrain-revisits)
+  when the client has a matching base. Each QUIC listener retains up to
+  32 MiB of terrain and light payload shared across connections. Set this
+  to `false` on the server to disable that history and patch transmission.
 - `chunkCache.persistent=true` stores terrain and light ranges under
-  `.keel/terrain/` on the client. Up to eight snapshots hold 2 MiB of data
-  each. Keel favors varied ranges that cost more to transmit. The client
+  `.keel/terrain/` on the client. Up to eight snapshots hold 16 MiB of data
+  each. Spare slots preserve ranges from earlier visits. The client
   records coarse locations locally. Once it receives nearby terrain, it
-  sends up to 8 KiB of range identifiers for the area to that server.
+  sends up to 32 KiB of range identifiers for the area to that server.
   Set it to `false` to disable storage and sharing. Delete the directory
   while the game is closed to clear existing snapshots.
 - `chunks.prioritize=true` keeps nearby chunks first. At speed, the server

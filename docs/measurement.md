@@ -36,14 +36,15 @@ declarations, so its loss rate can exceed the rate a simulator was set to.
 
 After the first eligible chunk, F3 and `/keel stats` report the fraction of
 semantic ranges sent by reference, the number resolved from the login
-snapshot (`disk`), manifest bytes, savings before framing and zstd, and FIFO
-payload. Savings subtract both chunk record overhead and the upload
+snapshot (`disk`), patch counts (`deltas`), manifest bytes, savings before
+framing and zstd, and FIFO payload. Savings subtract both chunk record
+overhead and the upload
 manifest, including its marker. They can be negative. The disk
 counter counts references, including repeated uses of one snapshot entry.
 
 For a cold/warm comparison, use a fresh test game directory, join a server,
 visit the test area, disconnect normally and rejoin with the same profile.
-Compare downlink and uplink separately. A manifest adds up to 8 KiB of
+Compare downlink and uplink separately. A manifest adds up to 32 KiB of
 range IDs on the uplink. A high hit rate on identical light layers can
 produce little additional bandwidth saving after compression.
 
@@ -56,7 +57,61 @@ Zstd already compresses repeated bytes, so hit rate alone cannot predict
 bandwidth savings. The Rust `keel-trace bench` command models the baseline
 without the optional Java packet transform.
 
-### Local replay example
+### Terrain revisits
+
+The [individual runs](benchmarks/terrain-1.21.1.csv) use a local Fabric
+1.21.1 dedicated server, BBR, view distance 7, simulation distance 4 and
+a headless QUIC client requesting nine chunks per tick. Counters include
+login and both directions up to the final sample, including the cache
+manifest, QUIC overhead and ACKs. UDP payload excludes IP and UDP headers.
+No loss or delay was injected. Values are medians of three runs per
+setting, apart from the single cold flight used to populate each cache.
+
+| Scenario | Previous UDP bytes | Updated UDP bytes | Change |
+|---|---:|---:|---:|
+| Cold login, 249 chunks | 842,617 | 842,054 | −0.07% |
+| Unchanged rejoin | 649,520 | 339,065 | −47.80% |
+| Rejoin after 192 block edits | 651,809 | 345,155 | −47.05% |
+| Repeated 320-block flight including login | 1,429,757 | 826,157 | −42.22% |
+
+The static control used the packet path from `5e9e6c3`. Restore a copy
+of the same first-login snapshot before each rejoin. For the edit test,
+start from identical worlds and change one block at each of Y −22, 22
+and 56 at local x and z 7 in each of 64 central chunks while the client
+is away. Keep the server running between visits. With the larger snapshot
+but `chunkCache.delta=false`, the median was 361,642 bytes. Enabling
+deltas saved a further 4.56% and patched a median of 55 ranges. Static
+content checks matched across builds for each scenario. Cold login took
+1,381 ms in both builds. The unchanged rejoin uplink rose from 21,616 to
+46,118 UDP bytes as the ID list grew. A slow uplink can delay its benefit.
+
+To measure flight, prepare a creative player with a clear level path
+160 blocks east and a complete initial view of 249 chunks. Use one client
+against an isolated offline test world with flight allowed. Run once
+to seed the cache, then repeat with fresh copies of that directory.
+
+```sh
+./gradlew :java:netty:chunkLoadProbe -PprobePort=25565 -PprobeChunks=249 \
+  -PprobeCacheDir=build/flight-cache -PprobeFlight=true
+```
+
+After the initial view and ping replies, the probe waits 500 ms, moves
+two blocks every 50 ms and pauses 1.5 seconds at the turn and at the end.
+Position corrections fail the run. Load time and ping metrics cover only
+initial loading. Byte totals include the route. Compare `decoded`, `distinct`,
+`coords`, `chunk_bytes` and `content`. The last field hashes per-coordinate
+CRC32 sequences in coordinate order to tolerate different delivery orders.
+
+The flight pair used two copies of a pre-generated world. The control
+ran the previous client selection, manifest and storage classes with
+server deltas disabled. Each paired run matched on all five checks,
+including 589 deliveries at 419 positions and 19,256,822 decoded bytes.
+The cold runs used 1,821,143 and 1,819,555 UDP bytes respectively.
+Repeated flights had no patches, so the savings came from exact reuse.
+These runs measure transport traffic on a specific route. They do not
+measure client rendering or establish savings for new terrain.
+
+### Earlier 512-entry replay example
 
 A 449-chunk server capture was replayed twice through separate sessions
 with the original outbound batch boundaries, zstd level 3 and a 4 MiB

@@ -6,14 +6,16 @@ public final class ChunkStats {
     private volatile long blocks;
     private volatile long hits;
     private volatile long persistentHits;
+    private volatile long deltas;
     private volatile long saved;
     private volatile int retained;
     private volatile int manifestBytes;
 
-    void record(int count, int references, int persistent, int delta, int bytes) {
+    void record(int count, int references, int persistent, int patches, int delta, int bytes) {
         blocks += count;
         hits += references;
         persistentHits += persistent;
+        deltas += patches;
         saved += delta;
         retained = bytes;
         packets++;
@@ -43,6 +45,11 @@ public final class ChunkStats {
     /** Subset of hits resolved against the previous login's snapshot. */
     public long persistentHits() {
         return persistentHits;
+    }
+
+    /** Sparse patches, counted separately from exact references. */
+    public long deltas() {
+        return deltas;
     }
 
     /** Net reduction before length framing and zstd. Can be negative for cold caches. */

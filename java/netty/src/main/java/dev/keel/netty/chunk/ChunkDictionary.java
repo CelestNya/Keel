@@ -37,8 +37,17 @@ final class ChunkDictionary {
         return retained;
     }
 
+    /** A patch may reference only a still-live, byte-identical session entry. */
+    int lookup(byte[] bytes) {
+        return find(bytes, false);
+    }
+
     /** Sender only. A hash collision can cost a miss but never selects different bytes. */
     int intern(byte[] bytes) {
+        return find(bytes, true);
+    }
+
+    private int find(byte[] bytes, boolean insertOnMiss) {
         hash.reset();
         hash.update(bytes);
         int key = (int) hash.getValue();
@@ -46,7 +55,9 @@ final class ChunkDictionary {
         if (candidate != null && Arrays.equals(bytes, candidate.bytes)) {
             return candidate.id;
         }
-        index.put(key, insert(bytes, key));
+        if (insertOnMiss) {
+            index.put(key, insert(bytes, key));
+        }
         return 0;
     }
 
