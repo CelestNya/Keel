@@ -130,10 +130,14 @@ nonzero padding or less than 25% grid savings including the subheader
 keep the literal unchanged. The two-byte prefix on a complete light layer
 selects low-nibble-first decoding. Standalone light updates are unaffected.
 
-`RangeCoder` models axis and diagonal matches and adapts to changing local
-distributions by halving counts. Light rows can repeat a previous row or
-predict a level one step from the brightest neighbour. Its
-scratch space and model are connection-local. The client restores the
+Rust `codec::grid` models axis and diagonal matches and adapts to changing
+local distributions by halving counts. Light rows can repeat a previous row
+or predict a level one step from the brightest neighbour. Java handles
+framing and the density check. Each `PaletteCodec` reuses an 8 KiB direct
+buffer split into separate input and output halves. One JNI call transforms
+the packed grid with fresh stack-local history and counters. A zero result
+keeps a literal on encode but rejects the stream on decode. No native handle
+or packet buffer is retained across calls. The client restores the
 packed words before storing the range or checking the packet CRC. This
 keeps session references and on-disk identifiers independent of the
 encoder's choice. Both peers must use the same protocol 1 build.

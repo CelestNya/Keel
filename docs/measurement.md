@@ -336,6 +336,31 @@ exclude zstd and transport. The complete 122,554-packet gameplay replay
 above went from 1,767,623 to 1,605,001 stream bytes. These samples were
 also used to choose predictors; they do not estimate other worlds or FPS.
 
+### Native grid replay
+
+Compared the Java spatial codec from `c905b01` against the release Rust
+implementation on Apple Silicon. Used the two cold samples above, Netty
+4.1.97.Final, direct packet buffers and fresh session dictionaries and
+listener history per pass. Times are median current-thread CPU milliseconds
+for the entire sample over seven passes after five warmups in separate JVMs.
+Encode includes layout parsing, chunk encoding, VarInt framing and streaming
+zstd level 3 (4 MiB, nine packets per write). Decode includes decompression,
+frame splitting, dictionary reconstruction and CRC verification. Both include
+JNI and buffer copies. Handshakes, network I/O, final byte comparisons,
+world generation and rendering are outside the timed regions.
+
+| Sample | JDK | Encode Java / Rust ms | Decode Java / Rust ms | Stream B, both |
+|---|---:|---:|---:|---:|
+| 26.3, 265 chunks | 25 | 126.50 / 93.25 | 146.02 / 92.27 | 679,696 |
+| 1.21.1, 325 chunks | 21 | 152.61 / 114.03 | 174.51 / 112.14 | 810,843 |
+
+Compared all 590 encoded records and the complete compressed streams byte
+for byte, then checked every reconstructed packet against its input. The
+change targets CPU time, not bandwidth. These are local codec results, not
+server tick times or predictions for other processors. `PaletteCodecTest`
+pins the old encoder's checksums for all four widths and four light patterns
+without bundling private captures or maintaining two implementations.
+
 ## Measuring flight scheduling
 
 Use a pre-generated route with the same view distance and client chunk
