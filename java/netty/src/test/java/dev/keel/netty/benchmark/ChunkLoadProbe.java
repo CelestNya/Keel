@@ -137,7 +137,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         List<ChunkLoadProbe> probes = new ArrayList<>();
         List<ChannelFuture> connections = new ArrayList<>();
         CompletableFuture<Void> release = new CompletableFuture<>();
-        try {
+        try (ServerSample sample = ServerSample.connect()) {
             for (int i = 1; i <= players; i++) {
                 String name = players == 1 ? "KeelProbe" : "KeelProbe" + i;
                 ChunkLoadProbe probe = new ChunkLoadProbe(i % 2 == 0 ? secondPort : port, target, name, release);
@@ -150,9 +150,11 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             // Hold the configuration ACK until everyone can enter play together.
             CompletableFuture.allOf(probes.stream().map(p -> p.ready).toArray(CompletableFuture[]::new))
                     .get(30, TimeUnit.SECONDS);
+            if (sample != null) sample.start();
             release.complete(null);
             CompletableFuture.allOf(probes.stream().map(p -> p.result).toArray(CompletableFuture[]::new))
                     .get(90, TimeUnit.SECONDS);
+            if (sample != null) sample.report();
             if (PLAY_SECONDS > 0) {
                 for (ChunkLoadProbe probe : probes) {
                     probe.window.arm();

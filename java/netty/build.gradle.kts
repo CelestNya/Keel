@@ -1,3 +1,5 @@
+import com.sun.tools.attach.VirtualMachine
+
 plugins {
     id("keel.java-library")
 }
@@ -35,6 +37,16 @@ tasks.register<JavaExec>("chunkLoadProbe") {
     systemProperty("keel.probe.tcp", providers.gradleProperty("probeTcp").getOrElse("false"))
     providers.gradleProperty("probeCacheDir").orNull?.let { systemProperty("keel.probe.cacheDir", rootProject.file(it)) }
     systemProperty("keel.probe.players", providers.gradleProperty("probePlayers").getOrElse("1"))
+    providers.gradleProperty("probeServerPid").orNull?.let { pid ->
+        doFirst {
+            val vm = VirtualMachine.attach(pid)
+            try {
+                systemProperty("keel.probe.jmx", vm.startLocalManagementAgent())
+            } finally {
+                vm.detach()
+            }
+        }
+    }
     providers.gradleProperty("probeSecondPort").orNull?.let { systemProperty("keel.probe.secondPort", it) }
     systemProperty("keel.probe.flight", providers.gradleProperty("probeFlight").getOrElse("false"))
     providers.gradleProperty("probePlaySeconds").orNull?.let { systemProperty("keel.probe.playSeconds", it) }
