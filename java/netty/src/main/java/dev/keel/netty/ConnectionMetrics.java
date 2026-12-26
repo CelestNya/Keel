@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <ul>
  *   <li><b>packets</b>: uncompressed packet bytes per type, reported by the platform's
  *       packet encoder and decoder hooks;</li>
- *   <li><b>stream</b>: Keel frames on QUIC or vanilla wire bytes on TCP;</li>
+ *   <li><b>stream</b>: Keel frames on QUIC or bytes at the TCP pipeline head;</li>
  *   <li><b>transport</b>: for QUIC, UDP bytes (see {@link QuicChannel}).</li>
  * </ul>
  * Counters are written on the channel's event loop and may be read from any thread.
@@ -64,7 +64,7 @@ public final class ConnectionMetrics {
     private ConnectionMetrics(Channel channel, boolean server) {
         this.channel = channel;
         this.server = server;
-        boolean compare = !server && channel instanceof QuicChannel;
+        boolean compare = !server;
         vanillaRx = compare ? new VanillaTraffic() : null;
         vanillaTx = compare ? new VanillaTraffic() : null;
     }
@@ -137,7 +137,7 @@ public final class ConnectionMetrics {
             counter = packets.computeIfAbsent(type, PacketCounter::new);
         }
         counter.record(sent, length);
-        if (vanillaRx != null) {
+        if (vanillaRx != null && (optimized() || !vanillaRx.compressed())) {
             if (!sent && ("game_profile".equals(type) || "login_finished".equals(type))) {
                 vanillaRx.enableCompression(true);
                 vanillaTx.enableCompression(false);
@@ -190,9 +190,12 @@ public final class ConnectionMetrics {
         return server;
     }
 
-    /** {@code "QUIC"} or {@code "TCP"}. */
+    public boolean optimized() {
+        return KeelSession.active(channel);
+    }
+
     public String transport() {
-        return channel instanceof QuicChannel ? "QUIC" : "TCP";
+        return channel instanceof QuicChannel ? "QUIC" : optimized() ? "Keel TCP" : "Vanilla TCP";
     }
 
     /** The QUIC channel, or {@code null} for TCP connections. */
@@ -223,13 +226,13 @@ public final class ConnectionMetrics {
         return openedMillis;
     }
 
-    /** Estimated vanilla stream bytes for QUIC clients, otherwise the measured stream. */
+    /** Estimated vanilla stream bytes for optimized clients, otherwise the measured stream. */
     public long vanillaBytesReceived() {
-        return vanillaRx == null ? streamBytesReceived() : vanillaRx.bytes();
+        return vanillaRx == null || !optimized() ? streamBytesReceived() : vanillaRx.bytes();
     }
 
     public long vanillaBytesSent() {
-        return vanillaTx == null ? streamBytesSent() : vanillaTx.bytes();
+        return vanillaTx == null || !optimized() ? streamBytesSent() : vanillaTx.bytes();
     }
 
     /** Bytes sent on the reliable stream, including framing and the Keel hello. */

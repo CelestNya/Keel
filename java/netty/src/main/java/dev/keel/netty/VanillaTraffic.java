@@ -79,6 +79,8 @@ final class VanillaTraffic {
         return total.get();
     }
 
+    boolean compressed() { return compression; }
+
     void enableCompression(boolean inbound) {
         if (!compression && inbound) {
             // Vanilla sends the threshold just before login success. Keel suppresses that packet.

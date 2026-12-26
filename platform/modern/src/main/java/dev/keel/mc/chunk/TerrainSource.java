@@ -5,4 +5,6 @@ import dev.keel.core.chunk.TerrainPool;
 /** Implemented by the server connection listener for the lifetime of one server. */
 public interface TerrainSource {
     TerrainPool keel$terrainPool();
+
+    String keel$udpPorts();
 }

@@ -37,7 +37,7 @@ class ConnectionMetricsTest {
         assertSame(metrics, ConnectionMetrics.install(channel, true));
         assertSame(metrics, ConnectionMetrics.of(channel));
         assertEquals(ConnectionMetrics.HANDLER_NAME, channel.pipeline().names().get(0));
-        assertEquals("TCP", metrics.transport());
+        assertEquals("Vanilla TCP", metrics.transport());
         assertNull(metrics.quicStats());
 
         channel.writeOutbound(bytes(10));

@@ -1,0 +1,205 @@
+package dev.keel.netty;
+
+import dev.keel.core.config.KeelConfig;
+import dev.keel.core.nativeio.NativeLibrary;
+import dev.keel.core.nativeio.NativeSession;
+import dev.keel.netty.chunk.ChunkCache;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.CorruptedFrameException;
+import io.netty.handler.codec.MessageToMessageDecoder;
+import io.netty.handler.codec.MessageToMessageEncoder;
+import io.netty.handler.codec.protobuf.ProtobufVarint32FrameDecoder;
+import io.netty.handler.codec.protobuf.ProtobufVarint32LengthFieldPrepender;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TcpLoginTest {
+    private final EmbeddedChannel client = channel(false);
+    private final EmbeddedChannel server = channel(true);
+
+    @BeforeAll static void load() {
+        assertTrue(NativeLibrary.load(NativeLibrary.defaultCacheDir()));
+    }
+
+    private static EmbeddedChannel channel(boolean server) {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        ConnectionMetrics.install(channel, server);
+        channel.pipeline().addLast("splitter", new ProtobufVarint32FrameDecoder());
+        channel.pipeline().addLast("prepender", new ProtobufVarint32LengthFieldPrepender());
+        return channel;
+    }
+
+    @AfterEach void close() {
+        client.finishAndReleaseAll();
+        server.finishAndReleaseAll();
+    }
+
+    private static void encrypt(EmbeddedChannel channel) throws Exception {
+        Cipher decrypt = Cipher.getInstance("AES/CFB8/NoPadding");
+        Cipher encrypt = Cipher.getInstance("AES/CFB8/NoPadding");
+        SecretKeySpec key = new SecretKeySpec(new byte[16], "AES");
+        IvParameterSpec iv = new IvParameterSpec(new byte[16]);
+        decrypt.init(Cipher.DECRYPT_MODE, key, iv);
+        encrypt.init(Cipher.ENCRYPT_MODE, key, iv);
+        channel.pipeline().addBefore("splitter", "decrypt", new MessageToMessageDecoder<ByteBuf>() {
+            @Override protected void decode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) {
+                out.add(Unpooled.wrappedBuffer(decrypt.update(ByteBufUtil.getBytes(in))));
+            }
+        });
+        channel.pipeline().addBefore("prepender", "encrypt", new MessageToMessageEncoder<ByteBuf>() {
+            @Override protected void encode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) {
+                out.add(Unpooled.wrappedBuffer(encrypt.update(ByteBufUtil.getBytes(in))));
+            }
+        });
+    }
+
+    private CompletableFuture<Void> query() {
+        CompletableFuture<Void> waiting = TcpLogin.query(server, KeelConfig.DEFAULTS);
+        server.runPendingTasks();
+        assertFalse(waiting.isDone());
+        return waiting;
+    }
+
+    private static ByteBuf wire(EmbeddedChannel channel) {
+        channel.runPendingTasks();
+        ByteBuf combined = Unpooled.buffer();
+        ByteBuf next;
+        while ((next = channel.readOutbound()) != null) {
+            combined.writeBytes(next);
+            next.release();
+        }
+        assertTrue(combined.isReadable());
+        return combined;
+    }
+
+    @Test void encryptedNegotiationHandlesFragmentsCoalescedHelloAndLargeBatches() throws Exception {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        encrypt(client);
+        encrypt(server);
+        CompletableFuture<Void> waiting = query();
+        ByteBuf query = wire(server);
+        assertFalse(client.writeInbound(query.readRetainedSlice(3)));
+        assertFalse(client.writeInbound(query));
+        assertFalse(server.writeInbound(wire(client)));
+        assertTrue(waiting.isDone());
+        assertTrue(KeelSession.active(server));
+        assertFalse(KeelSession.active(client));
+        byte[] data = new byte[300000];
+        new Random(41).nextBytes(data);
+        data[0] = 23;
+        server.writeOutbound(Unpooled.buffer().writeByte(2), Unpooled.wrappedBuffer(data));
+        ByteBuf reply = wire(server);
+        assertFalse(client.writeInbound(reply.readRetainedSlice(5)));
+        assertTrue(client.writeInbound(reply));
+        assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_CHUNK_CACHE | NativeSession.CAPABILITY_PLAY));
+        assertNotNull(ChunkCache.stats(client));
+        assertEquals("Keel TCP", ConnectionMetrics.of(client).transport());
+        assertNull(ConnectionMetrics.of(client).quicStats());
+        assertPacket(client, new byte[]{2});
+        assertPacket(client, data);
+        client.writeOutbound(Unpooled.buffer().writeZero(4096));
+        ByteBuf upload = wire(client);
+        assertTrue(upload.readableBytes() < 100);
+        assertTrue(server.writeInbound(upload));
+        assertPacket(server, new byte[4096]);
+        assertEquals(ConnectionMetrics.of(client).streamBytesSent(), ConnectionMetrics.of(server).streamBytesReceived());
+    }
+
+    private static void assertPacket(EmbeddedChannel channel, byte[] expected) {
+        ByteBuf packet = channel.readInbound();
+        try {
+            assertArrayEquals(expected, ByteBufUtil.getBytes(packet));
+        } finally {
+            packet.release();
+        }
+    }
+
+    @Test void vanillaDeclineKeepsOriginalFramingAndUnrelatedAnswersPassThrough() {
+        CompletableFuture<Void> waiting = query();
+        ByteBuf query = wire(server);
+        int transaction = query.getUnsignedMedium(2);
+        query.release();
+        assertTrue(server.writeInbound(Unpooled.buffer().writeByte(3).writeByte(2).writeByte(1).writeByte(0)));
+        assertPacket(server, new byte[]{2, 1, 0});
+        assertFalse(waiting.isDone());
+        assertFalse(server.writeInbound(Unpooled.buffer().writeByte(5).writeByte(2).writeMedium(transaction).writeByte(0)));
+        assertTrue(waiting.isDone());
+        assertFalse(KeelSession.active(server));
+        assertNull(ChunkCache.stats(server));
+        assertEquals("Vanilla TCP", ConnectionMetrics.of(server).transport());
+        server.writeOutbound(Unpooled.buffer().writeByte(3).writeShort(0x8002));
+        assertTrue(client.writeInbound(wire(server)));
+        assertPacket(client, new byte[]{3, (byte) 128, 2});
+    }
+
+    @Test void vanillaServerAndForeignLoginQueriesNeverSwitchTheClient() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        ByteBuf foreign = wireAfterQuery();
+        foreign.setByte(6, 'z');
+        byte[] original = ByteBufUtil.getBytes(foreign.skipBytes(1));
+        assertTrue(client.writeInbound(foreign.readerIndex(0)));
+        assertPacket(client, original);
+        assertTrue(client.writeInbound(Unpooled.buffer().writeByte(3).writeByte(3).writeShort(0x8002)));
+        assertPacket(client, new byte[]{3, (byte) 128, 2});
+        assertNull(client.pipeline().get(TcpLogin.class));
+        assertFalse(KeelSession.active(client));
+    }
+
+    private ByteBuf wireAfterQuery() {
+        query();
+        return wire(server);
+    }
+
+    @Test void incompatibleWindowDeclinesBeforeChangingThePipeline(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        Files.write(file, Collections.singletonList("compression.maxPeerWindowLog=16"));
+        TcpLogin.listen(client, KeelConfig.load(file));
+        CompletableFuture<Void> waiting = query();
+        assertFalse(client.writeInbound(wire(server)));
+        assertFalse(server.writeInbound(wire(client)));
+        assertTrue(waiting.isDone());
+        assertFalse(KeelSession.active(client));
+        assertFalse(KeelSession.active(server));
+    }
+
+    @Test void tcpAndQuicCanBeDisabledIndependently(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        assertTrue(KeelConfig.load(file).tcpEnabled());
+        assertTrue(Files.readAllLines(file).contains("tcp.enabled=true"));
+        Files.write(file, Collections.singletonList("tcp.enabled=false"));
+        KeelConfig disabled = KeelConfig.load(file);
+        assertTrue(disabled.quicEnabled());
+        assertFalse(TcpLogin.enabled(server, disabled));
+        TcpLogin.listen(client, disabled);
+        assertNull(client.pipeline().get(TcpLogin.class));
+        Files.write(file, Collections.singletonList("quic.enabled=false"));
+        assertTrue(TcpLogin.enabled(server, KeelConfig.load(file)));
+    }
+
+    @Test void invalidPositiveAnswerDoesNotContinueLogin() {
+        ByteBuf query = wireAfterQuery();
+        int transaction = query.getUnsignedMedium(2);
+        query.release();
+        ByteBuf answer = Unpooled.buffer().writeByte(5).writeByte(2).writeMedium(transaction).writeByte(1);
+        assertThrows(CorruptedFrameException.class, () -> server.writeInbound(answer));
+        assertFalse(server.isOpen());
+    }
+}

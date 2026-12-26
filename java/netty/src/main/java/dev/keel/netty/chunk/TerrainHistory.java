@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
- * Recent immutable terrain versions, shared by one QUIC listener.
+ * Recent immutable terrain versions, shared by one TCP or QUIC listener.
  * Position is only a search hint. A channel must independently prove that
  * the peer can resolve the selected bytes before sending a patch.
  */
@@ -21,7 +21,7 @@ public final class TerrainHistory {
         channel.attr(KEY).set(this);
     }
 
-    static TerrainHistory of(Channel channel) {
+    public static TerrainHistory of(Channel channel) {
         return channel.attr(KEY).get();
     }
 

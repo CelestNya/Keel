@@ -1,8 +1,10 @@
 package dev.keel.mc.mixin;
 
+import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.ChunkLogin;
 import dev.keel.mc.metrics.PacketNames;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.TcpLogin;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
@@ -10,6 +12,7 @@ import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -27,13 +30,12 @@ abstract class PacketEncoderMixin {
         }
         String name = PacketNames.of(packet);
         metrics.packetSent(name, out, out.readerIndex(), out.readableBytes());
-        if (metrics.quic() == null) {
-            return;
-        }
         if (!metrics.server()) {
+            if (packet instanceof ServerboundHelloPacket) TcpLogin.listen(ctx.channel(), KeelMod.config());
             ChunkLogin.observe(ctx.channel(), packet);
             return;
         }
+        if (!metrics.optimized()) return;
         if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
             //? if >=26.3 {
             /*var light = chunk.lightData();
