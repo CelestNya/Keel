@@ -25,6 +25,17 @@ public final class ChunkPriority {
         this.lead = lead;
     }
 
+    /** Translate the candidate backwards to test the projected view against the actual tracking shape. */
+    public boolean expires(int targetX, int targetZ, FlightDeferral.View view) {
+        int dx = targetX - x;
+        int dz = targetZ - z;
+        if ((Math.abs(dx) <= 3 && Math.abs(dz) <= 3) || dx * travelX + dz * travelZ >= 0) {
+            return false;
+        }
+        return view.contains(targetX, targetZ)
+                && !view.contains(targetX - (int) Math.round(2 * travelX), targetZ - (int) Math.round(2 * travelZ));
+    }
+
     /** Keep the 3x3 neighborhood first, then rank the path from here to the predicted position. */
     public double score(int targetX, int targetZ) {
         double dx = (double) targetX - x;

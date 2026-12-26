@@ -5,34 +5,60 @@ public final class ChunkMotion {
     private static final double MAX_BLOCKS_PER_TICK = 12.0;
     private static final double MIN_SPEED = 0.55;
     private static final double MAX_LEAD = 5.0;
+    private static final double FLIGHT_SPEED = 2.0;
+    private static final int STEADY_TICKS = 2;
 
     private boolean initialized;
     private int lastTick;
     private double lastX;
+    private double lastY;
     private double lastZ;
     private double vx;
     private double vz;
+    private boolean flying;
+    private int steadyTicks;
 
     public void sample(int tick, double x, double z) {
+        sample(tick, x, 0, z, false);
+    }
+
+    public void sample(int tick, double x, double y, double z, boolean airborneFlight) {
         int elapsed = tick - lastTick;
-        if (initialized && elapsed == 0) {
+        if (initialized && elapsed == 0 && x == lastX && y == lastY && z == lastZ && flying == airborneFlight) {
             return;
         }
         double dx = x - lastX;
+        double dy = y - lastY;
         double dz = z - lastZ;
+        boolean landed = flying && !airborneFlight;
+        flying = airborneFlight;
         lastX = x;
+        lastY = y;
         lastZ = z;
         lastTick = tick;
         double limit = MAX_BLOCKS_PER_TICK * elapsed;
-        if (!initialized || elapsed < 1 || elapsed > 4 || dx * dx + dz * dz > limit * limit) {
+        double horizontal = dx * dx + dz * dz;
+        if (!initialized || landed || elapsed < 1 || elapsed > 4 || horizontal + dy * dy > limit * limit) {
             initialized = true;
+            steadyTicks = 0;
             vx = vz = 0;
             return;
         }
-        // Discard the old heading on sharp turns. Otherwise absorb packet jitter.
-        double weight = dx * vx + dz * vz < 0 ? 1.0 : 0.5;
+        // Compare the raw step to the previous heading before smoothing can hide a turn.
+        double dot = dx * vx + dz * vz;
+        boolean turn = dot < 0 || dot * dot < 0.75 * horizontal * (vx * vx + vz * vz);
+        if (!flying || elapsed != 1 || turn || horizontal < FLIGHT_SPEED * FLIGHT_SPEED || dy < -1) {
+            steadyTicks = 0;
+        } else if (steadyTicks < STEADY_TICKS) {
+            steadyTicks++;
+        }
+        double weight = turn || (flying && horizontal == 0) ? 1.0 : 0.5;
         vx += (dx / elapsed - vx) * weight;
         vz += (dz / elapsed - vz) * weight;
+    }
+
+    public boolean canDefer() {
+        return steadyTicks == STEADY_TICKS;
     }
 
     public ChunkPriority priority(int centerX, int centerZ, double lookX, double lookZ, long rttMicros) {

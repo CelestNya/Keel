@@ -13,6 +13,79 @@ class ChunkMotionTest {
         }
     }
 
+    private void flyEast() {
+        for (int tick = 0; tick <= 5; tick++) {
+            motion.sample(tick, 3 * tick, 100, 0, true);
+            assertEquals(tick >= 2, motion.canDefer());
+        }
+    }
+
+    @Test
+    void onlySustainedFastFlightCanDefer() {
+        east();
+        assertFalse(motion.canDefer());
+        for (int tick = 9; tick <= 18; tick++) {
+            motion.sample(tick, 24 + tick, 0, 0, true);
+        }
+        assertFalse(motion.canDefer());
+    }
+
+    @Test
+    void turnChangesHeadingImmediatelyButRequiresTwoFreshStepsBeforeDeferring() {
+        flyEast();
+        for (int tick = 6; tick <= 11; tick++) {
+            motion.sample(tick, 15, 100, 3 * (tick - 5), true);
+            assertEquals(tick >= 8, motion.canDefer());
+            ChunkPriority priority = motion.priority(0, 0, 1, 0, 80000);
+            assertTrue(priority.score(0, 2) < priority.score(2, 0));
+        }
+        motion.sample(12, 15, 100, 15, true);
+        assertFalse(motion.canDefer());
+    }
+
+    @Test
+    void stopAndLandingClearTheFlightLeadWithoutWaitingForSmoothing() {
+        flyEast();
+        motion.sample(6, 15, 100, 0, true);
+        assertFalse(motion.canDefer());
+        assertEquals(9, motion.priority(0, 0, 0, 0, 0).score(3, 0));
+        for (int tick = 7; tick <= 11; tick++) {
+            motion.sample(tick, 15 + 3 * (tick - 6), 100, 0, true);
+        }
+        assertTrue(motion.canDefer());
+        motion.sample(12, 33, 100, 0, false);
+        assertFalse(motion.canDefer());
+        assertEquals(9, motion.priority(0, 0, 0, 0, 0).score(3, 0));
+    }
+
+    @Test
+    void descentCancelsEvenWithForwardProgress() {
+        flyEast();
+        motion.sample(6, 18, 98, 0, true);
+        assertFalse(motion.canDefer());
+    }
+
+    @Test
+    void missingSampleCancelsEvenAtTheSameAverageSpeed() {
+        flyEast();
+        motion.sample(7, 21, 100, 0, true);
+        assertFalse(motion.canDefer());
+    }
+
+    @Test
+    void horizontalTeleportCancelsDeferral() {
+        flyEast();
+        motion.sample(6, 315, 100, 0, true);
+        assertFalse(motion.canDefer());
+    }
+
+    @Test
+    void verticalTeleportCancelsDeferral() {
+        flyEast();
+        motion.sample(6, 18, 130, 0, true);
+        assertFalse(motion.canDefer());
+    }
+
     @Test
     void flightFollowsTravelEvenWhenLookingBack() {
         east();
