@@ -1,7 +1,7 @@
 {
   "key.keel.traffic": "Keel traffic (with debug modifier)",
   "key.keel.direct": "Keel traffic (single key)",
-  "keel.debug.stream": "Keel %s: rx %s tx %s | rx stream ratio %s",
+  "keel.debug.stream": "%s: rx %s tx %s | rx stream ratio %s",
   "keel.debug.path": "QUIC rtt %s ms (min %s) loss %s cwnd %s mtu %s",
   "keel.debug.recovering": " | recovering",
   "keel.debug.resumed": " | resumed %s",
@@ -26,7 +26,7 @@
   "keel.traffic.extra": "Est. extra: %s",
   "keel.traffic.udp": "UDP: %s, %s total",
   "keel.traffic.cache": "Chunk hits: %s",
-  "keel.traffic.tcp": "Using TCP. QUIC optimizations are inactive.",
+  "keel.traffic.tcp": "Vanilla TCP. Keel compression is inactive.",
   "keel.recovery.retrying": "Reconnecting… You’re still in the world",
   "keel.recovery.restored": "Connection restored"
 }

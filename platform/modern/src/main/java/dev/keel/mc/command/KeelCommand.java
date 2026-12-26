@@ -1,8 +1,10 @@
 package dev.keel.mc.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.mc.KeelMod;
+import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.TrafficFormat;
@@ -22,7 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code /keel stats | packets [sent|received] | trace start|stop|status}.
+ * {@code /keel status | stats | packets [sent|received] | trace start|stop|status}.
  *
  * <p>Reports server-side measurements of every remote connection.
  */
@@ -39,6 +41,7 @@ public final class KeelCommand {
                 *///?} else {
                 .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 //?}
+                .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                 .then(Commands.literal("stats").executes(ctx -> stats(ctx.getSource())))
                 .then(Commands.literal("packets")
                         .executes(ctx -> packets(ctx.getSource(), true))
@@ -53,6 +56,24 @@ public final class KeelCommand {
                         .then(Commands.literal("start").executes(ctx -> traceStart(ctx.getSource())))
                         .then(Commands.literal("stop").executes(ctx -> traceStop(ctx.getSource())))
                         .then(Commands.literal("status").executes(ctx -> traceStatus(ctx.getSource())))));
+    }
+
+    private static int status(CommandSourceStack source) {
+        var listener = source.getServer().getConnection();
+        var settings = KeelMod.config();
+        boolean loaded = NativeLibrary.isAvailable();
+        String ports = listener == null ? "[]" : ((TerrainSource) listener).keel$udpPorts();
+        reply(source, "Keel " + NativeLibrary.classifier() + " | native: " + (loaded ? "loaded" : "unavailable")
+                + " | QUIC UDP: " + (settings.quicEnabled() ? ports : "disabled")
+                + " | Keel TCP: " + (loaded && settings.tcpEnabled() ? "enabled" : "disabled"));
+        int quic = 0, enhanced = 0, vanilla = 0;
+        for (ConnectionMetrics metrics : connections(source).keySet()) {
+            if (metrics.quic() != null) quic++;
+            else if (metrics.optimized()) enhanced++;
+            else vanilla++;
+        }
+        reply(source, "Remote connections: QUIC " + quic + " | Keel TCP " + enhanced + " | Vanilla TCP " + vanilla);
+        return quic + enhanced + vanilla;
     }
 
     private static int stats(CommandSourceStack source) {

@@ -157,9 +157,10 @@ public final class TrafficOverlay {
     }
 
     private void layout(ConnectionMetrics metrics) {
-        boolean compare = metrics.quic() != null;
+        boolean compare = metrics.optimized();
         String duration = TrafficFormat.duration(System.currentTimeMillis() - metrics.openedMillis());
-        rows.add(new Row(0xFFFFFFFF, "Keel (" + metrics.transport() + ")  " + I18n.get("keel.traffic.session", duration)));
+        rows.add(new Row(0xFFFFFFFF, (metrics.quic() != null ? "Keel (QUIC)" : metrics.transport())
+                + "  " + I18n.get("keel.traffic.session", duration)));
         var path = metrics.quicStats();
         if (path != null) {
             rows.add(new Row(TEXT, I18n.get("keel.traffic.path", Math.round(path.rttMicros() / 1000.0),
@@ -180,7 +181,9 @@ public final class TrafficOverlay {
             long delta = baseline - total;
             rows.add(new Row(delta < 0 ? EXTRA : ACCENT, I18n.get(delta < 0 ? "keel.traffic.extra" : "keel.traffic.reduced",
                     TrafficFormat.bytes(Math.abs(delta)))));
-            rows.add(new Row(MUTED, I18n.get("keel.traffic.udp", TrafficFormat.rate(udp.rate()), TrafficFormat.bytes(udp.bytes()))));
+            if (path != null) {
+                rows.add(new Row(MUTED, I18n.get("keel.traffic.udp", TrafficFormat.rate(udp.rate()), TrafficFormat.bytes(udp.bytes()))));
+            }
             var chunks = metrics.chunkStats();
             if (chunks != null && chunks.blocks() > 0) {
                 rows.add(new Row(MUTED, I18n.get("keel.traffic.cache", TrafficFormat.percent(chunks.hits(), chunks.blocks()))));

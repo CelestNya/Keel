@@ -1,7 +1,7 @@
 {
   "key.keel.traffic": "Keel 流量对比（配合调试键）",
   "key.keel.direct": "Keel 流量对比（单键）",
-  "keel.debug.stream": "Keel %s：下载 %s 上传 %s | 接收压缩比 %s",
+  "keel.debug.stream": "%s：下载 %s 上传 %s | 接收压缩比 %s",
   "keel.debug.path": "QUIC 延迟 %s ms（最低 %s）丢包 %s 拥塞窗口 %s MTU %s",
   "keel.debug.recovering": " | 正在恢复",
   "keel.debug.resumed": " | 已恢复 %s 次",
@@ -26,7 +26,7 @@
   "keel.traffic.extra": "预计多用 %s",
   "keel.traffic.udp": "UDP 收发：%s，累计 %s",
   "keel.traffic.cache": "区块分段命中率 %s",
-  "keel.traffic.tcp": "当前使用 TCP，未启用 QUIC 优化",
+  "keel.traffic.tcp": "当前使用原版 TCP，未启用 Keel 压缩",
   "keel.recovery.retrying": "正在恢复连接… 角色仍在世界中",
   "keel.recovery.restored": "连接已恢复"
 }

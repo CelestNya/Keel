@@ -73,7 +73,7 @@ public final class KeelDebugInfo {
             packetBytesReceived += counter.receivedBytes();
         }
         cached.add("");
-        cached.add(I18n.get("keel.debug.stream", metrics.transport(), TrafficFormat.rate(rates[0]),
+        cached.add(I18n.get("keel.debug.stream", metrics.quic() == null ? metrics.transport() : "Keel QUIC", TrafficFormat.rate(rates[0]),
                 TrafficFormat.rate(rates[1]), TrafficFormat.percent(current[0], packetBytesReceived))
                 + (metrics.tracing() ? " | REC" : ""));
         if (quic != null) {
