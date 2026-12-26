@@ -58,7 +58,67 @@ Zstd already compresses repeated bytes, so hit rate alone cannot predict
 bandwidth savings. The Rust `keel-trace bench` command models the baseline
 without the optional Java packet transform.
 
-### Terrain revisits
+## Concurrent chunk loads
+
+Use a disposable offline 1.21.1 server bound to loopback. Enable
+`enable-jmx-monitoring=true`, set `max-players` high enough and restart.
+Use `jcmd -l` to find the Minecraft server JVM (not Gradle). Supply its PID
+only on a test server: the probe starts the JDK local management agent and
+requests GC before and after the measurement. No remote JMX port is needed.
+Omit `probeServerPid` to skip attachment and both GC requests.
+
+```sh
+./gradlew :java:netty:chunkLoadProbe -PprobePlayers=20 -PprobeChunks=249 \
+  -PprobeTcp=true -PprobePort=25752 -PprobeServerPid="${SERVER_PID:?set SERVER_PID first}"
+```
+
+Omit `probeTcp` for QUIC. Use existing test players at the same location;
+set `spawnRadius` to zero for new players and check that saved positions
+agree. Reject runs with differing `coords`, `chunk_bytes` or `content`.
+The test holds configuration ACKs until all clients are ready. `server_ms`
+and process `cpu_ms` cover the release through the last drained load ping.
+CPU sums all server JVM threads, including native work, not client CPU.
+`heap_delta` is the change in used Java heap in bytes across the two GC
+requests, before disconnect. It excludes native memory, direct buffers and
+already resident history. It is neither peak RSS nor an allocation count.
+Use a JVM honoring explicit GC. `mspt_p95` uses changed slots in Minecraft's
+100-tick `tickTimes` ring. A full ring can omit earlier ticks; equal values
+in a reused slot are indistinguishable. Check `tick_samples`.
+
+### Local shared-spawn results
+
+Compared server `527abbf` with shared terrain arrays and spatial results,
+using the same instrumented probe, default codecs, view 7, simulation 4,
+nine chunks per batch, loopback on a single 8-core Apple Silicon machine.
+Each server started fresh, warmed up with ten TCP and ten QUIC clients,
+then ran TCP at 1, 5 and 10 players before repeating TCP 20, QUIC 10,
+TCP 50 three times. New connections, no disk offers, **warm listener history**.
+All players received 249 distinct chunks (8,376,369 bytes, coordinates
+hash -1294698952, content hash -1147461416). [Trial data](benchmarks/shared-spawn-1.21.1.csv).
+Each column is a separate median of three runs, before / after. Load is the
+slowest client from position to chunk 249. Stream is mean bidirectional
+application bytes per player including login, not a wire bill.
+
+| Transport / players | Server CPU ms | Heap delta MiB | P95 MSPT | Last load ms | Stream B/player |
+|---|---:|---:|---:|---:|---:|
+| Keel TCP 20 | 4,344 / 1,128 | 166.7 / 22.2 | 21.93 / 10.26 | 1,590 / 1,458 | 677,341 / 677,252 |
+| Keel TCP 50 | 11,575 / 3,654 | 419.2 / 57.8 | 42.54 / 32.91 | 3,798 / 2,539 | 678,774 / 678,786 |
+| QUIC 10 | 2,213 / 734 | 82.1 / 12.5 | 5.85 / 4.71 | 1,599 / 1,593 | 676,971 / 676,968 |
+
+QUIC UDP payload averaged 718,378 / 718,486 B per player (median run).
+The change saves server work, not bandwidth. In one separate **cold** start
+with 50 TCP clients the new server used 9,549 CPU ms, 85.8 MiB additional
+heap and 53.84 ms P95 tick time. The warmed result is not a startup bound.
+
+In a separate single-threaded 26.3 encoder replay, five independent sessions
+processed each of 265 captured chunks in turn, starting with empty history.
+With identical positions, median CPU time over three trials was 602 / 137 ms.
+Shifting X by 4,000 chunks per session to prevent sharing gave 601 / 589 ms;
+the listener held 16.20 / 17.33 MiB of payload. Do not expect a speedup on
+disjoint terrain. Both workloads produced byte-identical records before and
+after the change. This replay excludes zstd, transport and chunk generation.
+
+## Terrain revisits
 
 The [individual runs](benchmarks/terrain-1.21.1.csv) use a local Fabric
 1.21.1 dedicated server, BBR, view distance 7, simulation distance 4 and

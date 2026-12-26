@@ -117,7 +117,8 @@ serialized ranges, not live chunks or tickets. Unloads, tracking and simulation
 are unchanged. Fully reused session ranges can omit lengths and consecutive
 IDs. The server indexes candidates by CRC32 and compares exact bytes.
 Transport recovery replays missing stream bytes in order, preserving this FIFO.
-A new login starts with an empty session dictionary.
+A new login starts with an empty session dictionary. Reported FIFO bytes
+are logical payload per channel, not a count of distinct heap allocations.
 
 ### Spatial coding
 
@@ -146,6 +147,18 @@ select a bucket of eight immutable versions. The 1024 buckets hold at most
 different dimensions and changes in section layout can cost a prediction.
 A candidate still needs an exact session lookup or a matching 128-bit ID
 in this connection's manifest. No channel can use another player's tokens.
+
+For a matching position and ordinal, the sender compares every byte of the
+serialized range before reusing the immutable array in the channel FIFO.
+Only persistent terrain and light qualify, not headers or block entity data.
+On a literal miss, the same grid offset also permits reuse of the spatial
+encoding. A version publishes the finished array via a volatile reference;
+concurrent misses may compute twice but never block one another. The raw
+range and any distinct cached encoding must fit together in 4096 bytes.
+Otherwise only the raw range is retained. No pooled packet buffer or encoder
+is shared. An evicted version's raw bytes can still be held by live FIFOs;
+its encoded bytes are not pinned by those FIFOs. Delta selection, heightmaps,
+checksums, packet order, stream compression and encryption remain per channel.
 
 After both exact lookups miss, `DeltaCodec` aligns the ends of the old
 and new ranges so a longer palette header need not invalidate the packed

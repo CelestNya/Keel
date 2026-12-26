@@ -87,8 +87,10 @@ server's accepted address and port to the player's login log.
   zstd and session cache bytes.
 - `chunkCache.delta=true` enables [sparse terrain updates](docs/measurement.md#terrain-revisits)
   when the client has a matching base. Each QUIC or Keel TCP listener retains up to
-  32 MiB of terrain and light payload shared across connections. Set this
-  to `false` on the server to disable that history and patch transmission.
+  32 MiB of terrain and light payload, including [shared spatial encodings](docs/measurement.md#concurrent-chunk-loads).
+  Players receiving identical ranges can reuse the same bytes without sharing
+  their dictionary IDs. Set this to `false` on the server to disable the
+  history, spatial reuse and patch transmission.
 - `chunkCache.persistent=true` stores terrain and light ranges under
   `.keel/terrain/` on the client. Up to eight snapshots hold 16 MiB of data
   each. Spare slots preserve ranges from earlier visits. The client
