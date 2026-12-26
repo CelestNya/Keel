@@ -14,14 +14,20 @@ final class ChunkEncoder {
     private final TerrainManifest manifest;
     private final TerrainHistory history;
     private final DeltaCodec delta = new DeltaCodec();
+    private final boolean heightmaps;
 
     ChunkEncoder(TerrainManifest manifest) {
         this(manifest, null);
     }
 
     ChunkEncoder(TerrainManifest manifest, TerrainHistory history) {
+        this(manifest, history, false);
+    }
+
+    ChunkEncoder(TerrainManifest manifest, TerrainHistory history, boolean heightmaps) {
         this.manifest = manifest;
         this.history = history;
+        this.heightmaps = heightmaps;
     }
 
     void encode(ByteBuf packet, ChunkLayout layout, ChunkStats stats) {
@@ -75,9 +81,17 @@ final class ChunkEncoder {
                 hits++;
             }
         }
+        int flags = 0;
+        ChunkHeader header = layout.header();
+        if (heightmaps && header != null && header.flags != 0 && literals[0] != null) {
+            // The FIFO owns the original header. Only predict the outgoing copy.
+            flags = header.flags;
+            literals[0] = literals[0].clone();
+            header.transform(literals[0], false);
+        }
         packet.writerIndex(start).ensureWritable(encoded);
         packet.writeInt(-1).writeByte(0x0f).writeInt(size).writeInt((int) checksum.getValue());
-        packet.writeShort(count);
+        packet.writeShort(count | flags);
         for (int i = 0; i < count; i++) {
             packet.writeShort(descriptors[i]).writeInt(tokens[i]);
         }

@@ -18,6 +18,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private static final int READ_BUDGET = 16 << 20;
     private final ChunkStats stats;
     private final TerrainSnapshot snapshot;
+    private final boolean heightmaps;
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
@@ -25,8 +26,13 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private boolean failed;
 
     ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot) {
+        this(stats, snapshot, false);
+    }
+
+    ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot, boolean heightmaps) {
         this.snapshot = snapshot;
         this.stats = stats;
+        this.heightmaps = heightmaps;
     }
 
     @Override
@@ -60,7 +66,12 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         if (!ChunkCache.eligible(size) || size > remaining) {
             throw new CorruptedFrameException("Chunk output limit exceeded");
         }
-        int count = in.readUnsignedShort();
+        int table = in.readUnsignedShort();
+        int flags = table & (ChunkHeader.HEIGHTMAP | ChunkHeader.COMPACT);
+        if (flags != 0 && (!heightmaps || (flags & ChunkHeader.HEIGHTMAP) == 0)) {
+            throw new CorruptedFrameException("Unexpected chunk header flags");
+        }
+        int count = table & ~flags;
         if (count == 0 || count > ChunkLayout.MAX_PARTS || in.readableBytes() < count * ChunkCache.TOKEN_BYTES) {
             throw new CorruptedFrameException("Truncated chunk table");
         }
@@ -86,7 +97,18 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                     throw new CorruptedFrameException("Invalid chunk range");
                 }
                 int id = tokens.readInt();
-                byte[] bytes = readBlock(in, length, descriptor, id);
+                byte[] bytes;
+                if (i == 0 && flags != 0) {
+                    if (descriptor != length || id != 0 || in.readableBytes() < length) {
+                        throw new CorruptedFrameException("Expected predicted header literal");
+                    }
+                    bytes = new byte[length];
+                    in.readBytes(bytes);
+                    ChunkHeader.restore(bytes, (flags & ChunkHeader.COMPACT) != 0, size);
+                    dictionary.acceptLiteral(bytes);
+                } else {
+                    bytes = readBlock(in, length, descriptor, id);
+                }
                 if ((descriptor & ChunkLayout.DELTA) != 0) {
                     patches++;
                 } else if (id != 0) {

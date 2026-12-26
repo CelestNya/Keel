@@ -16,10 +16,14 @@ final class ChunkLayout {
     // High 16 bits are local parsing hints. Only the low 16 go on the wire.
     private int[] descriptors = new int[32];
     private int count;
-    private long position;
+    private ChunkHeader header;
 
     long position() {
-        return position;
+        return header == null ? 0 : header.position;
+    }
+
+    ChunkHeader header() {
+        return header;
     }
 
     int count() {
@@ -49,9 +53,9 @@ final class ChunkLayout {
     }
 
     /** Parse a read-only view. Unrecognized modded layouts keep the original packet. */
-    static ChunkLayout parse(ByteBuf packet, int sky, int block) {
+    static ChunkLayout parse(ByteBuf packet, int sky, int block, boolean compact) {
         try {
-            return read(packet.slice(), sky, block);
+            return read(packet.slice(), sky, block, compact);
         } catch (IndexOutOfBoundsException | IllegalArgumentException unsupported) {
             return null;
         }
@@ -63,26 +67,23 @@ final class ChunkLayout {
         return TerrainCell.at(header.readInt(), header.readInt());
     }
 
-    private static ChunkLayout read(ByteBuf in, int sky, int block) {
+    private static ChunkLayout read(ByteBuf in, int sky, int block, boolean compact) {
         ChunkLayout layout = new ChunkLayout();
-        varInt(in);
-        layout.position = in.readLong(); // Chunk coordinates.
-        require(in.readUnsignedByte() == 10);
-        // Vanilla heightmaps are an unnamed compound of named long arrays.
-        for (int tag = in.readUnsignedByte(); tag != 0; tag = in.readUnsignedByte()) {
-            require(tag == 12);
-            in.skipBytes(in.readUnsignedShort());
-            longs(in, in.readInt());
-        }
-        int size = varInt(in);
+        layout.header = new ChunkHeader(in, compact);
         layout.append(in.readerIndex(), false);
-        ByteBuf sections = in.readSlice(size);
+        ByteBuf sections = in.readSlice(layout.header.sectionBytes);
         int tiny = 0;
         while (sections.isReadable()) {
+            if (compact) {
+                // Group the block count with preceding small ranges. The new fluid
+                // count then keeps the palette width at byte 2 of the codec input.
+                sections.skipBytes(2);
+                tiny += 2;
+            }
             int start = sections.readerIndex();
             sections.skipBytes(2);
-            int packedStart = palette(sections, 8);
-            palette(sections, 3);
+            int packedStart = palette(sections, 8, compact ? 4096 : 0);
+            palette(sections, 3, compact ? 64 : 0);
             int length = sections.readerIndex() - start;
             if (length < 64) {
                 tiny += length;
@@ -122,7 +123,7 @@ final class ChunkLayout {
     }
 
     /** Consume a palette and return its packed data offset when it fits the spatial codec. */
-    private static int palette(ByteBuf in, int indirectBits) {
+    private static int palette(ByteBuf in, int indirectBits, int fixedCells) {
         int bits = in.readUnsignedByte();
         require(bits <= 32);
         if (bits == 0) {
@@ -134,18 +135,18 @@ final class ChunkLayout {
                 varInt(in);
             }
         }
-        int words = varInt(in);
+        int words = fixedCells == 0 ? varInt(in) : bits == 0 ? 0 : 1 + (fixedCells - 1) / (64 / bits);
         int start = in.readerIndex();
         longs(in, words);
         return words > 0 && words * 8 == PaletteCodec.packedSize(bits) ? start : 0;
     }
 
-    private static void longs(ByteBuf in, int count) {
+    static void longs(ByteBuf in, int count) {
         require(count >= 0 && count <= in.readableBytes() / Long.BYTES);
         in.skipBytes(count * Long.BYTES);
     }
 
-    private static int varInt(ByteBuf in) {
+    static int varInt(ByteBuf in) {
         int value = 0;
         for (int shift = 0; shift <= 28; shift += 7) {
             int b = in.readUnsignedByte();
@@ -158,7 +159,7 @@ final class ChunkLayout {
         throw new IllegalArgumentException("Invalid VarInt");
     }
 
-    private static void require(boolean valid) {
+    static void require(boolean valid) {
         if (!valid) {
             throw new IllegalArgumentException("Unsupported chunk layout");
         }

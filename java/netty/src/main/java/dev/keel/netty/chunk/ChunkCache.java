@@ -24,12 +24,14 @@ public final class ChunkCache {
     private static final AttributeKey<ChunkCache> KEY = AttributeKey.valueOf("keel:chunk_cache");
 
     private final ChunkStats stats = new ChunkStats();
+    private final boolean heightmaps;
     private ChunkEncoder encoder;
     private TerrainManifest manifest;
     private TerrainSnapshot snapshot;
     private TerrainStore store;
 
-    private ChunkCache() {
+    private ChunkCache(QuicChannel channel) {
+        heightmaps = channel.supports(NativeSession.CAPABILITY_HEIGHTMAP);
     }
 
     /** Install once on the event loop when the platform's packet pipeline is ready. */
@@ -38,7 +40,7 @@ public final class ChunkCache {
                 || !((QuicChannel) channel).supports(NativeSession.CAPABILITY_CHUNK_CACHE)) {
             return;
         }
-        ChunkCache cache = new ChunkCache();
+        ChunkCache cache = new ChunkCache((QuicChannel) channel);
         if (channel.attr(KEY).setIfAbsent(cache) != null) {
             return;
         }
@@ -47,7 +49,8 @@ public final class ChunkCache {
             channel.pipeline().addAfter(splitter, "keel_manifest", cache.manifest);
         } else {
             cache.snapshot = new TerrainSnapshot();
-            channel.pipeline().addAfter(splitter, "keel_chunks", new ChunkDecoder(cache.stats, cache.snapshot));
+            channel.pipeline().addAfter(splitter, "keel_chunks",
+                    new ChunkDecoder(cache.stats, cache.snapshot, cache.heightmaps));
         }
         channel.closeFuture().addListener(done -> {
             channel.attr(KEY).set(null);
@@ -97,15 +100,15 @@ public final class ChunkCache {
     }
 
     /** Call only for a serialized clientbound chunk, before the length field is prepended. */
-    public static void encode(Channel channel, ByteBuf packet, int skyLayers, int blockLayers) {
+    public static void encode(Channel channel, ByteBuf packet, int skyLayers, int blockLayers, boolean compact) {
         ChunkCache cache = channel.attr(KEY).get();
         if (cache != null && cache.manifest != null && eligible(packet.readableBytes())) {
-            ChunkLayout layout = ChunkLayout.parse(packet, skyLayers, blockLayers);
+            ChunkLayout layout = ChunkLayout.parse(packet, skyLayers, blockLayers, compact);
             if (layout == null) {
                 return;
             }
             if (cache.encoder == null) {
-                cache.encoder = new ChunkEncoder(cache.manifest, TerrainHistory.of(channel));
+                cache.encoder = new ChunkEncoder(cache.manifest, TerrainHistory.of(channel), cache.heightmaps);
             }
             try {
                 cache.encoder.encode(packet, layout, cache.stats);

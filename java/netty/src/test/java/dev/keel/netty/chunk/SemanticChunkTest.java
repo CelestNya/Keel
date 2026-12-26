@@ -62,7 +62,7 @@ class SemanticChunkTest {
             for (int pass = 0; pass < 2; pass++) {
                 ByteBuf data = packet(false);
                 byte[] original = ByteBufUtil.getBytes(data);
-                encoder.encode(data, ChunkLayout.parse(data, 1, 0), new ChunkStats());
+                encoder.encode(data, ChunkLayout.parse(data, 1, 0, false), new ChunkStats());
                 int flags = data.getUnsignedShort(descriptor);
                 assertEquals(pass == 0, (flags & ChunkLayout.PALETTE) != 0);
                 assertEquals(pass == 0, data.getInt(descriptor + 2) == 0);
@@ -80,10 +80,38 @@ class SemanticChunkTest {
     }
 
     @Test
+    void compactSectionsRoundTripWithFluidCountsAndFixedSizePalettes() {
+        ByteBuf data = Unpooled.buffer();
+        data.writeByte(39).writeInt(12).writeInt(-7);
+        data.writeByte(1).writeByte(2).writeByte(1).writeLong(43); // One heightmap.
+        varInt(data, 8 + 8 + 2048 + 2);
+        data.writeZero(8); // Empty section with two single-value palettes.
+        data.writeShort(4096).writeShort(16).writeByte(4).writeByte(2).writeByte(0).writeByte(1);
+        data.writeZero(2048).writeZero(2).writeZero(7); // Block data, biome, metadata and empty light.
+        byte[] original = ByteBufUtil.getBytes(data);
+        ChunkLayout layout = ChunkLayout.parse(data, 0, 0, true);
+        assertNotNull(layout);
+        new ChunkEncoder(new TerrainManifest(new ChunkStats())).encode(data, layout, new ChunkStats());
+        assertTrue(data.readableBytes() < original.length / 2);
+        EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null));
+        try {
+            assertTrue(client.writeInbound(data));
+            ByteBuf restored = client.readInbound();
+            try {
+                assertArrayEquals(original, ByteBufUtil.getBytes(restored));
+            } finally {
+                restored.release();
+            }
+        } finally {
+            client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void rejectsPaletteFlagsOnReferences() {
         ByteBuf data = packet(false);
         new ChunkEncoder(new TerrainManifest(new ChunkStats())).encode(
-                data, ChunkLayout.parse(data, 1, 0), new ChunkStats());
+                data, ChunkLayout.parse(data, 1, 0, false), new ChunkStats());
         int descriptor = ChunkCache.HEADER + ChunkCache.TOKEN_BYTES;
         data.setInt(descriptor + 2, 1);
         EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null));
@@ -126,7 +154,7 @@ class SemanticChunkTest {
     private static ChunkStats exchange(boolean changed, TerrainManifest manifest, TerrainSnapshot snapshot) {
         ByteBuf data = packet(changed);
         byte[] original = ByteBufUtil.getBytes(data);
-        ChunkLayout layout = ChunkLayout.parse(data, 1, 0);
+        ChunkLayout layout = ChunkLayout.parse(data, 1, 0, false);
         assertNotNull(layout);
         ChunkStats sent = new ChunkStats();
         new ChunkEncoder(manifest).encode(data, layout, sent);
@@ -154,7 +182,7 @@ class SemanticChunkTest {
         snapshot.load(Collections.singletonList(new TerrainRange(TerrainCell.at(12, -7), new byte[256])));
         ByteBuf data = packet(false);
         ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest(new ChunkStats()));
-        encoder.encode(data, ChunkLayout.parse(data, 1, 0), new ChunkStats());
+        encoder.encode(data, ChunkLayout.parse(data, 1, 0, false), new ChunkStats());
         data.setInt(9, ~data.getInt(9));
         EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), snapshot));
         try {
@@ -170,10 +198,10 @@ class SemanticChunkTest {
         ByteBuf data = packet(false);
         try {
             byte[] original = ByteBufUtil.getBytes(data);
-            assertNull(ChunkLayout.parse(data, 0, 1));
+            assertNull(ChunkLayout.parse(data, 0, 1, false));
             assertArrayEquals(original, ByteBufUtil.getBytes(data));
             data.setByte(10, 1);
-            assertNull(ChunkLayout.parse(data, 1, 0));
+            assertNull(ChunkLayout.parse(data, 1, 0, false));
         } finally {
             data.release();
         }

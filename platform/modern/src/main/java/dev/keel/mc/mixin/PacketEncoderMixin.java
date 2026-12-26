@@ -35,8 +35,13 @@ abstract class PacketEncoderMixin {
             return;
         }
         if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
+            //? if >=26.3 {
+            /*var light = chunk.lightData();
+            ChunkCache.encode(ctx.channel(), out, light.skyUpdates().size(), light.blockUpdates().size(), true);
+            *///?} else {
             var light = chunk.getLightData();
-            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size());
+            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), false);
+            //?}
         }
         PlayCompression.encode(ctx.channel(), name, out);
     }
