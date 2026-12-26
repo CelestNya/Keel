@@ -4,8 +4,8 @@
 
 **QUIC transport for Minecraft multiplayer.**
 
-[![CI](https://github.com/nettest-mc/nettest/actions/workflows/ci.yml/badge.svg)](https://github.com/nettest-mc/nettest/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/TechCat-Team/Keel/actions/workflows/ci.yml/badge.svg)](https://github.com/TechCat-Team/Keel/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 English · [简体中文](README.zh-CN.md)
 
@@ -173,4 +173,4 @@ rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [MIT License](LICENSE).

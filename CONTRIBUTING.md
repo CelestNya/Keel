@@ -30,5 +30,4 @@ The active Stonecutter version is set in `platform/modern/stonecutter.gradle.kts
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages
   (`feat(quic): ...`, `fix(jni): ...`).
 
-By contributing you agree that your contributions are licensed under the Apache
-License 2.0.
+By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).

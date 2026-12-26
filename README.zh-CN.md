@@ -118,4 +118,4 @@ rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)
+[MIT 许可证](LICENSE)

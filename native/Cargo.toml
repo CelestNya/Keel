@@ -6,8 +6,8 @@ members = ["crates/keel-core", "crates/keel-jni", "crates/keel-tools"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-license = "Apache-2.0"
-repository = "https://github.com/nettest-mc/nettest"
+license = "MIT"
+repository = "https://github.com/TechCat-Team/Keel"
 publish = false
 
 [workspace.dependencies]

@@ -73,4 +73,5 @@ tasks.jar {
         exclude("META-INF/MANIFEST.MF")
     }
     from(rootProject.file("LICENSE")) { rename { "LICENSE_$modId" } }
+    from(rootProject.file("NOTICE")) { rename { "NOTICE_$modId" } }
 }

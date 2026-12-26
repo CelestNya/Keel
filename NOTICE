@@ -1,8 +1,8 @@
 Keel
-Copyright 2026 The Keel Authors
+Copyright (c) 2026 轻爪科技
 
 This product includes software developed by The Keel Authors.
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Licensed under the MIT License (see LICENSE).
 
 The native transport statically links third-party Rust crates (including
 quinn, rustls, ring and zstd) that are distributed under permissive licenses
