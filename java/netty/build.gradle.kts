@@ -32,6 +32,7 @@ tasks.register<JavaExec>("chunkLoadProbe") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("dev.keel.netty.benchmark.ChunkLoadProbe")
     systemProperty("keel.probe.vanilla", providers.gradleProperty("probeVanilla").getOrElse("false"))
+    systemProperty("keel.probe.tcp", providers.gradleProperty("probeTcp").getOrElse("false"))
     providers.gradleProperty("probeCacheDir").orNull?.let { systemProperty("keel.probe.cacheDir", rootProject.file(it)) }
     systemProperty("keel.probe.players", providers.gradleProperty("probePlayers").getOrElse("1"))
     providers.gradleProperty("probeSecondPort").orNull?.let { systemProperty("keel.probe.secondPort", it) }

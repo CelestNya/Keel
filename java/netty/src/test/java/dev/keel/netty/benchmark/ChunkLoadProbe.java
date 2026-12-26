@@ -4,6 +4,9 @@ import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.FallbackConnector;
+import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.KeelSession;
+import dev.keel.netty.TcpLogin;
 import dev.keel.netty.QuicChannel;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
@@ -16,6 +19,7 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
@@ -40,6 +44,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     private enum Phase { LOGIN, CONFIGURATION, PLAY }
 
     private static final boolean VANILLA = Boolean.getBoolean("keel.probe.vanilla");
+    private static final boolean TCP = Boolean.getBoolean("keel.probe.tcp");
     private static final String CACHE_DIR = System.getProperty("keel.probe.cacheDir");
     private static final boolean FLIGHT = Boolean.getBoolean("keel.probe.flight");
     private static final int PLAY_SECONDS = Integer.getInteger("keel.probe.playSeconds", 0);
@@ -79,6 +84,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     public static void main(String[] args) throws Exception {
+        if (TCP && (VANILLA || PLAY_SECONDS != 0)) throw new IllegalArgumentException("Invalid TCP probe mode");
         if (VANILLA && (CACHE_DIR != null || args.length > 2)) {
             throw new IllegalArgumentException("Vanilla mode takes no Keel cache or configuration");
         }
@@ -157,7 +163,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             for (int i = 0; i < probes.size(); i++) {
                 ChunkLoadProbe probe = probes.get(i);
                 KeelConfig settings = i % 2 == 0 ? config : second;
-                System.out.println("player=" + probe.name + " controller=" + (VANILLA ? "vanilla" : settings.congestion())
+                System.out.println("player=" + probe.name + " controller=" + (VANILLA ? "vanilla" : TCP ? "keel_tcp" : settings.congestion())
                         + " " + probe.result.join());
                 if (PLAY_SECONDS > 0) {
                     System.out.println("player=" + probe.name + " " + probe.window.result.join());
@@ -189,6 +195,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     private long received(Channel channel) {
+        if (TCP) return ConnectionMetrics.of(channel).streamBytesReceived();
         return VANILLA ? tcp.received() : ((QuicChannel) channel).wireBytesReceived();
     }
 
@@ -200,19 +207,25 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                             channel.pipeline().addLast(tcp);
                         }
                         channel.pipeline().addLast("splitter", new ProtobufVarint32FrameDecoder());
+                        if (TCP) {
+                            ConnectionMetrics.install(channel, false);
+                            // Probe writes already carry the Minecraft length prefix.
+                            channel.pipeline().addLast("prepender", new ChannelOutboundHandlerAdapter());
+                            TcpLogin.listen(channel, config);
+                        }
                         ChunkCache.install(channel, false, "splitter");
                         PlayCompression.install(channel, false, "splitter");
                         channel.pipeline().addLast(ChunkLoadProbe.this);
                     }
                 });
-        if (VANILLA) {
+        if (VANILLA || TCP) {
             return bootstrap.option(ChannelOption.TCP_NODELAY, true).connect("127.0.0.1", port);
         }
         return FallbackConnector.connect(bootstrap, InetAddress.getByName("127.0.0.1"), port, config);
     }
 
     @Override public void channelActive(ChannelHandlerContext ctx) {
-        if (!VANILLA && (!(ctx.channel() instanceof QuicChannel) || ChunkCache.stats(ctx.channel()) == null)) {
+        if (!VANILLA && !TCP && (!(ctx.channel() instanceof QuicChannel) || ChunkCache.stats(ctx.channel()) == null)) {
             result.completeExceptionally(new IllegalStateException("Expected QUIC with chunk cache"));
             return;
         }
@@ -227,6 +240,16 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf packet) {
         int id = packet.readUnsignedByte();
         if (phase == Phase.LOGIN) {
+            if (VANILLA && id == 4) {
+                ByteBuf answer = packet(ctx, 2);
+                byte next;
+                do {
+                    next = packet.readByte();
+                    answer.writeByte(next);
+                } while (next < 0);
+                send(ctx, answer.writeBoolean(false));
+                return;
+            }
             if (VANILLA && id == 3) {
                 tcp.enable(ctx, packet);
                 return;
@@ -234,6 +257,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             if (id != 2 || (VANILLA && !tcp.compressed())) {
                 throw new IllegalStateException("Expected offline login success");
             }
+            if (TCP && !KeelSession.active(ctx.channel())) throw new IllegalStateException("Expected Keel TCP");
             if (CACHE_DIR != null) {
                 ChunkCache.startPersistence(ctx.channel(), Paths.get(CACHE_DIR), scope());
             }
@@ -355,12 +379,13 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         Collections.sort(replies);
         List<Long> coords = new ArrayList<>(positions.keySet());
         String transport = "";
-        if (!VANILLA) {
+        if (!VANILLA && !TCP) {
             QuicStats quic = ((QuicChannel) ctx.channel()).quicStats();
-            transport = " udp_rx=" + quic.udpBytesReceived() + " udp_tx=" + quic.udpBytesSent()
-                    + " manifest=" + stats.manifestBytes() + " deltas=" + stats.deltas();
+            transport = " udp_rx=" + quic.udpBytesReceived() + " udp_tx=" + quic.udpBytesSent();
         }
-        long tx = VANILLA ? tcp.sent() : ((QuicChannel) ctx.channel()).wireBytesSent();
+        if (!VANILLA) transport += " manifest=" + stats.manifestBytes() + " deltas=" + stats.deltas();
+        long tx = VANILLA ? tcp.sent() : TCP ? ConnectionMetrics.of(ctx.channel()).streamBytesSent()
+                : ((QuicChannel) ctx.channel()).wireBytesSent();
         result.complete("target=" + target + " load_ms=" + TimeUnit.NANOSECONDS.toMillis(elapsed)
                 + " pings=" + sent + " p50_ms=" + percentile(0.50) + " p95_ms=" + percentile(0.95)
                 + " max_ms=" + percentile(1.0)
