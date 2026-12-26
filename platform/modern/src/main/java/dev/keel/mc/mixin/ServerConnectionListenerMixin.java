@@ -1,6 +1,7 @@
 package dev.keel.mc.mixin;
 
 import dev.keel.core.chunk.TerrainPool;
+import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.core.server.QuicListeners;
 import dev.keel.mc.KeelMod;
@@ -9,8 +10,11 @@ import dev.keel.netty.QuicChannel;
 import dev.keel.netty.chunk.TerrainHistory;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerConnectionListener;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Opens a QUIC endpoint on the same port as every TCP listener. This covers dedicated
@@ -27,6 +32,8 @@ import java.util.List;
  */
 @Mixin(ServerConnectionListener.class)
 abstract class ServerConnectionListenerMixin implements TerrainSource {
+    @Shadow public abstract MinecraftServer getServer();
+
     @Unique private final TerrainPool keel$terrainPool = new TerrainPool();
 
     @Override
@@ -59,11 +66,38 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
             synchronized (keel$quicServers) {
                 keel$quicServers.add(server);
             }
+            keel$notifyHost(server.port());
         }
         return bound;
     }
 
+    @Unique
+    private void keel$notifyHost(int port) {
+        var server = getServer();
+        if (server.isDedicatedServer()) {
+            KeelLog.info("zh".equals(Locale.getDefault().getLanguage())
+                    ? "已加载 Keel 模组。为获得最佳联机体验，建议在放行 TCP 的同时放行 UDP 端口 " + port
+                            + "（QUIC）。此项可选，不放行也能通过 TCP 联机。"
+                    : "Keel loaded. For best performance, allow UDP port " + port
+                            + " (QUIC) alongside TCP. This is optional; players can still connect over TCP.");
+            return;
+        }
+        // Open to LAN can run on the client thread. Only the local host needs this hint.
+        server.execute(() -> {
+            for (var player : server.getPlayerList().getPlayers()) {
+                if (((ServerListenerAccessor) player.connection).keel$connection().isMemoryConnection()) {
+                    player.sendSystemMessage(Component.translatable("keel.server.udp_hint", Integer.toString(port)));
+                    break;
+                }
+            }
+        });
+    }
+
+    //? if >=26.3 {
+    /*@Inject(method = {"stop", "stopTcpServerListener"}, at = @At("TAIL"))
+    *///?} else {
     @Inject(method = "stop", at = @At("TAIL"))
+    //?}
     private void keel$closeQuic(CallbackInfo ci) {
         synchronized (keel$quicServers) {
             keel$quicServers.forEach(QuicServer::close);

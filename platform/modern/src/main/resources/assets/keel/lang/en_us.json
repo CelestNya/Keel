@@ -1,6 +1,7 @@
 {
   "key.keel.traffic": "Keel traffic (with debug modifier)",
   "key.keel.direct": "Keel traffic (single key)",
+  "keel.server.udp_hint": "Keel loaded. For best performance, allow UDP port %s (QUIC) alongside TCP. This is optional; players can still connect over TCP.",
   "keel.debug.stream": "%s: rx %s tx %s | rx stream ratio %s",
   "keel.debug.path": "QUIC rtt %s ms (min %s) loss %s cwnd %s mtu %s",
   "keel.debug.recovering": " | recovering",
