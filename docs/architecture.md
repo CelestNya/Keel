@@ -1,8 +1,9 @@
 # Architecture
 
-Keel keeps everything that does not depend on Minecraft out of the
-Minecraft-specific code. Only the thin `platform` layer changes between game
-versions and mod loaders.
+[Configuration](configuration.md) · [Wire protocol](protocol.md) · [Measurements](measurement.md)
+
+The platform layer connects Minecraft's packet handlers and chunk scheduler to
+loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -14,12 +15,12 @@ versions and mod loaders.
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/core      config · logging facade · native loader · JNI wrappers│
 ├──────────────────────── JNI (RegisterNatives) ───────────────────────┤
-│ native/keel-jni   handles, panic guard, log bridge, callbacks     │
-│ native/keel-core  protocol · codec · sans-IO session · QUIC       │
+│ keel-jni       handles, panic guard, log bridge, callbacks           │
+│ keel-core      protocol · codec · sans-IO session · QUIC             │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-## Fabric 1.21.1 data path
+## QUIC data path
 
 ```
 Minecraft packet handlers ↔ chunk cache ↔ play compression ↔ vanilla framing
@@ -49,6 +50,21 @@ QuicChannel gathers flushed writes up to 256 KiB,
 passing larger buffers individually. It hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.
+
+### Adaptive terrain compression
+
+With `compression.adaptive` negotiated, a bandwidth-limited server can send
+eligible terrain batches through a [second Zstd history](protocol.md#adaptive-terrain-compression).
+The scheduler suppresses this hint during interactions and sustained tick or ACK
+pressure. `QuicChannel` sets the hint immediately before the native write. The
+next write consumes it, even if ineligible, and it expires after 250 ms.
+
+Only writes of 4–512 KiB qualify. If a level-6 encode takes longer than 2 ms,
+including context creation and flush, the encoder finishes the write and waits
+one second before trying again. Each negotiated connection can use one extra
+compressor and decoder with up to 4 MiB of additional history plus workspace.
+The histories persist between switches. The encoder shares its scratch buffer
+and never queues a batch to test a second encoding.
 
 ### Enhanced TCP
 
@@ -90,6 +106,12 @@ At least eight marked buckets allow indexing repeated prefixes until the next
 decision. Fixed-order traffic tends to compress better without this transform.
 The receiver needs only explicitly defined prefixes, not the predictor or a
 mod registry. The dictionary is never shared across connections.
+
+Large public payloads use a separate [opt-in cache](protocol.md#public-payloads).
+Each endpoint checks its own channel allowlist. The client can pin up to 128
+blocks and advertise their content IDs. Changing the allowlist changes the disk
+scope. A full cache keeps its entries until disconnect so that references in
+flight stay valid. See [storage and privacy](configuration.md#storage-and-privacy).
 
 ## Chunk deduplication
 
@@ -145,7 +167,7 @@ keeps a literal on encode but rejects the stream on decode. No native handle
 or packet buffer is retained across calls. The client restores the
 packed words before storing the range or checking the packet CRC. This
 keeps session references and on-disk identifiers independent of the
-encoder's choice. Both peers must use the same protocol 1 build.
+encoder's choice.
 
 ### Sparse terrain updates
 
@@ -183,7 +205,7 @@ CRC and reconstruction budget apply to all formats.
 
 After login acknowledgement, `ChunkLogin` scopes a client file by game
 protocol, requested host and port, resolved endpoint and player identity.
-The overworld uses the original path; other dimensions use separate scopes.
+Each dimension has its own snapshot scope.
 Changing dimension saves the old selection and discards stale read callbacks.
 Queued and active saves share a 16 MiB input payload budget. If the worker
 is saturated, the optional save is skipped. No game save files are involved.
@@ -242,8 +264,28 @@ work can add six ticks within the five-chunk cap. `ChunkPriority` ranks distance
 with a small cost for travel along it. The server only reorders pending
 chunks inside the existing view distance. It never forces terrain generation.
 Every eighth selection from an oversubscribed queue uses
-vanilla distance. Backpressure and recovery pause new batches. [Flight deferral](flight.md)
-temporarily filters newly ready, receding candidates before selection.
+vanilla distance. Backpressure and recovery pause new batches.
+
+#### Flight deferral
+
+After two consecutive airborne flight steps of at least two horizontal blocks
+per tick, the server may defer recently queued chunks behind the player. A turn
+over 30 degrees, slowdown, steep descent, tick gap, teleport-sized step, landing
+or dimension change clears the flight history. Looking sideways does not change
+the motion estimate.
+
+Only candidates outside the central 7×7 that would leave the tracking view
+after advancing one or two chunks qualify. The filter uses Minecraft's tracking
+view and skips batches with an unknown or mismatched center. It runs before
+selection on both full and constrained batches. Minecraft retains ownership
+of the pending set and removes chunks that leave the view.
+
+The sender tracks 256 positions in 3 KiB of primitive arrays. A collision makes
+the displaced chunk eligible. Duplicate marks never extend the delay. At ten
+ticks the chunk competes normally; actual delivery still depends on readiness,
+quota and backpressure. A player looking back may see distant gaps.
+
+#### Batch pacing
 
 `BatchFeedback` tracks the last 16 batch starts. Three consecutive pressure
 samples (mean tick time at least 45 ms or an outstanding batch with smoothed
@@ -432,20 +474,15 @@ QUIC keepalive reply. TCP keeps vanilla behavior. Minecraft's read and login
 deadlines remain independent, so the grace period is an upper bound. Players
 remain in the world while suspended and can still take damage.
 
-## Why Rust + JNI
+## Native library
 
-QUIC needs native code on Java 8 regardless (the only pure-Java implementation needs
-Java 11+). A single library of our own:
-
-- avoids dependency clashes with other mods that bundle Netty or zstd-jni,
-- gives full control over congestion control, datagrams and source-address handling
-  on multi-homed servers,
-- runs unchanged from Java 8 to the latest JDK.
+Keel bundles QUIC and Zstd in one library to avoid dependency clashes with
+other mods. The JVM selects the library by operating system and architecture.
 
 The JNI layer registers its natives explicitly and caches every class and method ID in
 `JNI_OnLoad`. Callbacks from I/O threads therefore never touch a class loader, which
-matters under mod loaders. Panics become `NativeException`s, and if the library fails
-to load, Keel disables itself.
+matters under mod loaders. Panics become `NativeException`s. If the library fails
+to load, Minecraft can still use vanilla TCP.
 
 ## Repository layout
 
@@ -457,5 +494,5 @@ to load, Keel disables itself.
 | `native/build.gradle.kts`    | Builds JNI libraries and packs [per-CPU archives](native-bundles.md) under `natives/keel/` |
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |
-| `platform/modern`            | Stonecutter project for Minecraft 1.14+ |
+| `platform/modern`            | Fabric and NeoForge entrypoints, mixins and resources |
 | `build-logic`                | Gradle convention plugins |

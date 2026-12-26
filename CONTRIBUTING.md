@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in Keel!
+[Architecture](docs/architecture.md) · [Wire protocol](docs/protocol.md) · [Measurement tools](docs/measurement.md)
 
 ## Development setup
 
@@ -8,10 +8,22 @@ Thanks for your interest in Keel!
 - Rust stable (`rustup` reads `native/rust-toolchain.toml`).
 
 ```sh
-./gradlew build                                      # everything, including tests
+./gradlew build                                      # host JNI library, Java tests and all mod JARs
+./gradlew :platform:modern:26.3-fabric:build         # one Minecraft and loader target
 ./gradlew :platform:modern:1.21.1-fabric:runClient   # start a dev client
 ./gradlew :platform:modern:1.21.1-fabric:runServer   # start a dev server
-cd native && cargo test && cargo clippy --all-targets && cargo fmt --check
+```
+
+On Windows use `gradlew.bat`. Local builds include the host library only. Find the
+JARs in `platform/modern/versions/<minecraft>-<loader>/build/libs/`. For distribution,
+follow the [cross-platform build guide](docs/native-bundles.md#cross-compiling-on-macos).
+
+Run the Rust checks from `native/`:
+
+```sh
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check
 ```
 
 The active Stonecutter version is set in `platform/modern/stonecutter.gradle.kts`.

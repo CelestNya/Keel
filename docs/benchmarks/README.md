@@ -1,0 +1,155 @@
+# Network benchmarks
+
+[Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#atm10-流量实测) · [How to measure your server](../measurement.md)
+
+The largest savings came from machines sending similar updates repeatedly.
+On a new flight path, more of the data described terrain the client had never seen.
+The tests below separate those workloads and distinguish live traffic from offline replay.
+
+## All the Mods 10
+
+| Test environment | Details |
+|---|---|
+| Host | AMD Ryzen 9 9950X, 96 GB RAM, Windows 11 x64 |
+| Game | Minecraft Java Edition 1.21.1, All the Mods 10 5.3, NeoForge 21.1.215, Microsoft OpenJDK 21.0.6 |
+| Network | One client and a dedicated server on the same PC, loopback, no simulated delay or loss |
+| Server | View distance 10, simulation distance 10, vanilla compression threshold 256 bytes |
+| Keel | Streaming Zstd level 3, 4 MiB window, terrain and play compression enabled, adaptive compression and public payload caching off |
+
+Both tests count **server-to-client application stream bytes**, including framing.
+They exclude transport headers, transport handshakes, acknowledgements and retransmissions.
+One MiB is 1,048,576 bytes. Percentages use unrounded values.
+These measurements describe traffic volume; they do not measure FPS, end-to-end latency or memory requirements.
+
+### Industrial base: two live connections
+
+Both runs started from copies of the same world and player state. The TCP run kept
+the entire modpack and disabled `quic.enabled` and `tcp.enabled` on both sides.
+The QUIC run used Keel with the player's existing terrain cache. Each mode ran once.
+The clock started when the client network pipeline became active, before the world rendered.
+
+| Interval | Vanilla TCP | Keel QUIC | Downlink reduction |
+|---|---:|---:|---:|
+| Login and initial loading, 0–60 s | 462.24 KiB/s | 121.70 KiB/s | 73.67% |
+| Machines running, 60–150 s | 293.77 KiB/s | 8.90 KiB/s | **96.97%** |
+| Full interval, 0–150 s | 52.90 MiB | 7.91 MiB | **85.04%** |
+
+Both clients received 453 full chunks in the first minute. In the next 90 seconds,
+each received **84,600 block entity updates and zero full chunks**. Those updates
+accounted for 85.81% of vanilla downlink bytes. Minecraft compresses each eligible
+packet separately. Keel can reuse patterns across successive updates.
+
+#### Five-second intervals
+
+We divided the steady 90 seconds into 18 non-overlapping intervals, matching
+each QUIC interval with the same elapsed time in the TCP run. Every interval
+contained 4,700 block entity updates on each connection. The measured downlink
+reduction ranged from **96.51% to 97.26%**, with a median of **97.03%**.
+The full interval used 25.82 MiB on TCP and 0.78 MiB on QUIC, a ratio of about 33:1.
+
+The [in-game screenshot](atm10-hud.jpg) comes from a separate session. Its 97.2%
+compares a measured 8.26 KiB/s with an estimated 298 KiB/s. For comparison,
+at 95–100 seconds in the instrumented QUIC run, the client also received
+8.26 KiB/s. Recompressing those packets individually yielded 294.21 KiB/s
+and a 97.19% reduction. The screenshot's cumulative values cover a different duration.
+
+The two runs differed slightly in timing and movement. The TCP player moved up to
+6.07 blocks from the starting position at the sampled times. Restricting the analysis
+to intervals with matching start and end positions within each run gave 96.96% savings.
+The QUIC UDP payload rate was 9.93 KiB/s during steady operation, including QUIC overhead.
+We did not collect an equivalent TCP transport counter.
+
+#### Checking the vanilla baseline
+
+A temporary client counter recompressed every received game packet with a fresh
+Zlib history, accounting for the login compression transition, threshold and VarInt
+headers. In the TCP run, all 91 one-second boundaries from 60 through 150 seconds
+matched the measured stream byte count. Applying the same calculation to the QUIC
+packets gave **96.99%** steady-state savings and **85.04%** over the full run.
+
+| QUIC interval | Full Zlib calculation | HUD estimate | Baseline error |
+|---|---:|---:|---:|
+| 0–60 s | 458.69 KiB/s | 622.13 KiB/s | +35.63% |
+| 60–150 s | 295.96 KiB/s | 296.61 KiB/s | +0.22% |
+| 0–150 s | 361.05 KiB/s | 426.82 KiB/s | +18.22% |
+
+The HUD samples large packets. A burst of dissimilar mod data during login skewed
+the cumulative baseline. The headline results use measured TCP and QUIC counters.
+
+**Recalculate from the [cumulative counters](atm10-5.3.csv):** subtract the start row
+from the end row for each transport, using zero for the connection start. Divide
+`stream_rx` by elapsed seconds for each run, then calculate `100 × (1 − QUIC rate / TCP rate)`.
+For example, the steady interval contains 27,073,702 TCP bytes in 90.000 s and
+820,481 QUIC bytes in 89.999 s. The `*_rx` columns are bytes; `zlib_rx` and `hud_rx`
+are the full and sampled vanilla baselines. `block_zlib_rx` covers block entity updates
+alone. Blank cells are inapplicable. The live test saved counters only.
+
+### New world: creative flight replay
+
+A separate 98.103-second session covered about 501 horizontal blocks and 1,224 full
+chunk deliveries at 1,154 distinct positions. We replayed the same 202,388 downlink
+packets through both encoders and checked every Keel decode byte for byte.
+
+| Interval | Vanilla Zlib model (bytes) | Keel replay (bytes) | Reduction |
+|---|---:|---:|---:|
+| Initial sync, 0–30 s | 13,030,532 | 7,646,260 | 41.32% |
+| Stationary, 30–55 s | 962,001 | 301,540 | 68.65% |
+| Flight, 55–80 s | 5,133,884 | 1,948,599 | **62.04%** |
+| Flight through disconnect, 55–98.103 s | 8,984,833 | 3,713,309 | 58.67% |
+| Entire session | 22,977,366 | 11,661,109 | **49.25%** |
+
+The longer flight window includes the shorter one and 309 later chunk deliveries.
+The vanilla model used per-packet Zlib level 6. Keel started with an empty cache,
+replayed the recorded flushes and split batches at approximately 256 KiB.
+The replay excludes the Keel hello and live event-loop timing. A flush can span a
+window boundary. These figures compare encodings of a single recording.
+
+## Fabric 1.21.1: simulated links
+
+On a separate test world, a headless client loaded 249 chunks at view distance 7
+and simulation distance 4. Each link used a 256 KiB queue per direction with no
+added jitter or random loss. Each cell is the median of nine runs per mode.
+The client requested nine chunks per tick. Load time runs from the first player
+position packet to decoding chunk 249. Play ping measures in-game round trips during loading.
+
+| Link / base RTT | Vanilla load | QUIC, empty cache | QUIC, returning player | Play ping P95 (vanilla / empty / returning) |
+|---|---:|---:|---:|---:|
+| 2 Mbit/s / 80 ms | 4,660 ms | 3,613 ms | 2,719 ms | 1,629 / 180 / 164 ms |
+| 5 Mbit/s / 120 ms | 2,126 ms | 1,775 ms | 1,780 ms | 616 / 195 / 194 ms |
+| 20 Mbit/s / 50 ms | 1,476 ms | 1,565 ms | 1,607 ms | 100 / 100 / 95 ms |
+| 100 Mbit/s / 10 ms | 1,463 ms | 1,545 ms | 1,533 ms | 68 / 64 / 43 ms |
+
+Across [36 loads per mode](vanilla-1.21.1.csv), **both directions combined** used
+41,343,499 stream bytes on vanilla TCP, 28,891,809 on cold QUIC (−30.12%) and
+22,163,001 on warm QUIC (−46.39%). On the two faster links, cold QUIC took
+82–89 ms longer despite moving fewer bytes. The simulator paces TCP reads and
+cannot reproduce TCP loss recovery. The probe excludes rendering.
+
+### TCP-only hosting
+
+A separate test used the same Keel server for every login. The vanilla client
+declined the TCP upgrade. All runs delivered the same 249 chunks (8,376,369
+decoded bytes with matching coordinates and checksums). Each row shows the
+median of three logins. Stream totals include both directions and any cache manifest.
+
+| Link / base RTT | Transport | Stream bytes | Load time | Play ping P95 |
+|---|---|---:|---:|---:|
+| 2 Mbit/s / 80 ms | Vanilla TCP | 1,150,160 | 4,585 ms | 1,624 ms |
+| 2 Mbit/s / 80 ms | Keel TCP, empty cache | 676,567 | 2,698 ms | 477 ms |
+| 2 Mbit/s / 80 ms | Keel TCP, returning player | 264,359 | 1,667 ms | 200 ms |
+| 100 Mbit/s / 10 ms | Vanilla TCP | 1,149,392 | 1,350 ms | 14 ms |
+| 100 Mbit/s / 10 ms | Keel TCP, empty cache | 676,322 | 1,351 ms | 24 ms |
+| 100 Mbit/s / 10 ms | Keel TCP, returning player | 264,196 | 1,440 ms | 14 ms |
+
+Compare rows within each test. The TCP-only and QUIC trials used different chunk
+samples and server setups.
+
+### Entity and light updates
+
+Two clients watched moving animals and changing light on loopback, one with
+`compression.play` enabled and one with it disabled. Four of [six paired trials](play-1.21.1.csv)
+matched in packet counts and checksums. Trials 1 and 4 had different entity counts.
+The matched trials covered 1,600 ticks, 30,323 entity updates and 1,334 light updates
+per setting, with no new chunks. Enabling play compression reduced the QUIC downlink
+stream from 306,876 to 237,718 bytes (22.54%) and downlink UDP payload from 379,248
+to 309,526 bytes (18.38%). Both clients used Keel throughout this test.

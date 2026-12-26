@@ -71,11 +71,11 @@ preface, recovery, adaptive level or UDP metrics apply to TCP.
 
 ## Handshake
 
-The client sends its hello first. The protocol permits optimistic data. The Fabric
-1.21.1 client waits for an accepted reply before handing the channel to Minecraft
+The client sends its hello first. The protocol permits optimistic data. On QUIC,
+the mod waits for an accepted reply before handing the channel to Minecraft
 so that a failed negotiation can still fall back to TCP.
 
-Fabric uses streaming zstd in both directions. Each side advertises its own
+The mod uses streaming zstd in both directions. Each side advertises its own
 encoder parameters. Identity remains available to library users.
 
 ```
@@ -97,11 +97,11 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   support. Only agreed features apply after acceptance. Bit 0 (`0x00000001`)
   enables chunk records and an optional serverbound terrain manifest.
   Bit 1 (`0x00000002`) enables clientbound play records. Bit 2 (`0x04`) enables
-  [predicted heightmaps](terrain-codecs.md) in chunk records. Bit 4 (`0x10`)
-  negotiates [adaptive terrain compression](adaptive-compression.md) for level-3
+  [predicted heightmaps](#heightmap-prediction) in chunk records. Bit 4 (`0x10`)
+  negotiates [adaptive terrain compression](#adaptive-terrain-compression) for level-3
   zstd servers. Bit 5 (`0x20`) extends the session dictionary and enables
   compact revisits with bit 0. Bit 6 (`0x40`) enables indexed payloads with
-  bit 1. Bit 7 (`0x80`) is retired and must remain unset. Bit 8 (`0x100`)
+  bit 1. Bit 7 (`0x80`) is reserved and must remain unset. Bit 8 (`0x100`)
   adds public payload offers with bit 1. Bit 9 (`0x200`) permits
   append-only terrain offers with bit 0. Ignore unknown bits and `ext`.
 
@@ -128,12 +128,26 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
   the compression history for subsequent DATA frames unchanged.
 - The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.
 - With zstd, each direction normally uses one never-ending zstd stream. With
-  adaptive compression negotiated, clientbound DATA beginning with `0x06`
-  carries a second zstd history after that selector. Every batch ends with
+  adaptive compression negotiated, clientbound DATA can select a second history.
+  Every batch ends with
   a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
   batches can still reference earlier data. Frames therefore have to be decoded
   strictly in order. The decoder rejects more than 16 MiB of buffered output
   across batches, including multiple frames delivered by one transport read.
+
+### Adaptive terrain compression
+
+With bit 4 negotiated on QUIC and the server using zstd level 3, a clientbound
+DATA body of `0x06 | flushed bytes` selects a separate level-6 stream with
+`window_log = min(server_window_log, 22)`. Include the selector in the frame
+length. Ordinary zstd DATA starts with magic byte `0x28` or, after a flush,
+a block header. `0x06` encodes reserved block type 3, so the selector is
+unambiguous. Never interpret it on identity data or outside this direction
+and negotiation.
+
+Decode in arrival order, updating only the selected history. RAW advances
+neither history. Limit level-6 output to 512 KiB per batch and count it
+towards the shared 16 MiB output budget. See the [server selection policy](architecture.md#adaptive-terrain-compression).
 
 ## Play records
 
@@ -238,7 +252,7 @@ server → client    FF FF FF FF 0F | size:u32 | crc32:u32 | count:u16 | part[co
 part            := descriptor:u16 | token:i32
 ```
 
-The high two bits of `count` are reserved for [negotiated heightmaps](terrain-codecs.md).
+The high two bits of `count` are reserved for [negotiated heightmaps](#heightmap-prediction).
 Without negotiation they must both be zero.
 
 With bit 5 negotiated, `count & 0x2000` selects a compact revisit, mutually
@@ -264,15 +278,15 @@ It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
 1–512 parts in order. Each descriptor stores the original length in its
 low 13 bits (1–4096 bytes). Bit 15 marks terrain or lighting eligible for
 client storage and requires at least 256 bytes. Bit 14 selects a spatial
-  grid literal and requires bit 15 and token zero. Bit 13 selects a
+grid literal and requires bit 15 and token zero. Bit 13 selects a
 delta and requires bit 15, a nonzero token and bit 14 clear. Part lengths
 must sum to size.
 
 - Zero consumes a literal, plain or spatial. Insert the original bytes into
   session slot `next % 8192` with ID `next`. Start at 1 and increment after
   insertion, wrapping from 2147483647 to 1. Before insertion evict the oldest
-   entries until the slot is free and total payload will fit in 8 MiB (10 MiB
-   with bit 5 negotiated).
+  entries until the slot is free and total payload will fit in 8 MiB (10 MiB
+  with bit 5 negotiated).
 - Positive tokens reference an exact session ID after the sender compares
   candidate bytes for equality. Negative tokens reference the advertised
   list, starting at -1, and require the terrain bit. The sender looks up
@@ -283,6 +297,37 @@ Close on invalid references, wrong lengths, truncation, trailing data,
 checksum mismatch or more than 16 MiB of reconstructed chunks per Netty
 read cycle. Only complete, checked packets reach Minecraft. The checksum
 detects inconsistent reconstruction. It provides no authentication.
+
+### Heightmap prediction
+
+With bits 0 and 2 negotiated, `count & 0xc000` selects ordinary literals
+(`0x0000`), predicted 1.21.1 (`0x8000`) or predicted 26.3 (`0xc000`). Reject
+`0x4000`, combinations with the compact revisit flag, and prediction without
+negotiation. The low 13 bits hold the part count (1–512).
+
+Prediction requires a plain, non-persistent first literal with token zero,
+at most 4096 bytes. It contains exactly the packet ID VarInt, chunk x and z
+(two i32), heightmaps and section byte length VarInt. Require the section
+length to fit the rest of the reconstructed packet. Use nonnegative VarInts
+of at most five bytes and validate every count against the available bytes.
+
+- **1.21.1:** An unnamed NBT compound (10) of long arrays (12), each with
+  a u16 name length, name bytes, i32 word count and big-endian words. End
+  with tag zero.
+- **26.3:** A VarInt map count followed by numeric ID VarInts, each followed
+  by a VarInt word count and big-endian words.
+
+Require at least one 37-word array. Transform every such array and preserve
+all other bytes. Split headers, exact references and headers without a matching
+array use no prediction flags. Each transformed array holds a fresh 16×16 grid:
+scan 256 nine-bit values from the least significant end, seven per word and
+four in the last word. Preserve unused bits.
+
+Predict the original left neighbor or, in column zero, the previous row's first
+sample (initially zero). Reduce actual minus predicted modulo 512 to [−256, 255],
+then zigzag to [0, 511]. To invert, add `(field >>> 1) ^ -(field & 1)` to the
+prediction modulo 512. Undo prediction before FIFO insertion, CRC32 and delivery.
+Only the transmitted copy changes; part lengths stay fixed.
 
 ### Terrain deltas
 
