@@ -75,7 +75,8 @@
   在连接恢复期间或发送队列拥堵时暂停新批次。增强 TCP 根据原版区块确认和 Netty 可写状态限制积压批次。
   多人同时通过 BBR 加载地形时，服务端按活跃发送人数分配字节额度，并根据排队延迟调整总量。
   参见[多人弱网测试](docs/measurement.md#multiplayer-chunk-loads)。
-- QUIC 的 `chunks.interactionAware=true` 在攻击、挖掘、使用物品、放置方块和点击容器后，按发送速度和积压量限制新区块批次。
+- QUIC 和增强 TCP 默认启用 `chunks.interactionAware=true`，在攻击、挖掘、使用物品、放置方块和点击容器后为交互留出带宽。
+  [增强 TCP](docs/measurement.md#tcp-interaction-replay) 根据登录查询的往返耗时和未确认批次数量缩小区块批次。
   默认持续 `chunks.interactionHoldMillis=500` 毫秒，`chunks.targetQueueMillis=40` 是目标排队时间，不是延迟保证。
   `chunks.flightDeferral=true` 在持续高速飞行时[短暂延后即将离开视距的后方区块](docs/flight.md)，最多 10 个 tick。
   两项均由服务端控制，需要 `chunks.prioritize=true`。

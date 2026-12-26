@@ -116,6 +116,11 @@ metadata, or 10 MiB with `chunkCache.retention` negotiated. This retains
 serialized ranges, not live chunks or tickets. Unloads, tracking and simulation
 are unchanged. Fully reused session ranges can omit lengths and consecutive
 IDs. The server indexes candidates by CRC32 and compares exact bytes.
+The FIFO stores payloads and full IDs in parallel arrays. Only senders
+allocate the three 8192-element integer arrays for bucket heads, previous
+IDs and keys. Chains run newest first. A stale ID ends the search because
+FIFO eviction invalidates all older entries. A 16-probe limit bounds work
+on collisions. A miss sends a literal; receivers need no hash index.
 Transport recovery replays missing stream bytes in order, preserving this FIFO.
 A new login starts with an empty session dictionary. Reported FIFO bytes
 are logical payload per channel, not a count of distinct heap allocations.
@@ -220,7 +225,7 @@ to skip both disk operations and manifest transmission.
 ### Scheduling
 
 `PlayerChunkSenderMixin` changes the comparators used to select pending
-QUIC chunks. The center and its eight neighbors have strict priority.
+Keel chunks. The center and its eight neighbors have strict priority.
 At walking speed the view direction discounts squared distance by at most
 45%. `ChunkMotion` smooths horizontal position deltas measured on server
 ticks. It drops stale samples after a gap, teleport or reversal. Above 0.55
@@ -243,7 +248,7 @@ gaps and ticks without new stream bytes do not update the estimate.
 
 Serverbound attacks, interactions, player actions, item use and container clicks
 start a per-player hold (`chunks.interactionAware=true`, `chunks.interactionHoldMillis=500`,
-range 50-3000 ms). During the hold or when the native send queue is nonempty,
+range 50-3000 ms). On QUIC, during the hold or when the native send queue is nonempty,
 limit new terrain to a soft serialization target (`chunks.targetQueueMillis=40`,
 range 10-200 ms). Use smoothed outgoing UDP bytes per tick capped by the
 window estimate, allowing a probe on clear paths to avoid self-throttling.
@@ -282,6 +287,16 @@ statistics it measures the first batch ACK after the queue drains and caps
 outstanding batches at `clamp(1 + floor(elapsed_ms / 50), 3, 10)`. This
 includes client and tick processing, not just network RTT. Vanilla's own
 batch limits always apply.
+
+During the interaction hold, `TcpChunkPacer` leaves the first
+`clamp(1 + floor(login_query_ms / 50), 1, 10)` outstanding batches alone.
+The query is an unloaded round-trip estimate, not a live bandwidth sample.
+At that depth the next two grants are capped at six and five chunks by
+default, then the sender waits for an ACK. The smaller grant is
+`ceil(chunks.targetQueueMillis / 8)` using a nominal 2 KiB per chunk at
+2 Mbit/s. The first gets one extra chunk for tick alignment. Neither grant
+can bypass the existing ACK window, backpressure or vanilla quota. Expiry
+restores the ordinary window without catch-up credit or packet reordering.
 
 #### Shared BBR scheduling
 

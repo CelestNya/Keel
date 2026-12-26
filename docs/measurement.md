@@ -118,6 +118,75 @@ the listener held 16.20 / 17.33 MiB of payload. Do not expect a speedup on
 disjoint terrain. Both workloads produced byte-identical records before and
 after the change. This replay excludes zstd, transport and chunk generation.
 
+### Cold join allocation
+
+Restart the 1.21.1 test server before **each** measurement above, then
+release 50 Keel TCP players at the same saved position without a warmup,
+disk offers, actions or network shaping. Each received the same 249 chunks
+as the shared-spawn test. Compared `1bda4f2` against the compact FIFO index
+with TCP interaction detection idle. Values below are three fresh processes
+in run order; CPU is cumulative across threads, not a utilization peak.
+
+| Version | CPU ms | Heap delta bytes | Server elapsed ms | P95 MSPT |
+|---|---|---|---|---|
+| Before | 9168, 8968, 8552 | 87876496, 86198224, 87535024 | 3022, 4491, 2871 | 48.732, 100.625, 54.494 |
+| After | 8630, 7979, 7540 | 80376912, 80671592, 78401096 | 3657, 2471, 3012 | 108.425, 61.965, 71.528 |
+
+Median CPU fell 11.0% and additional heap fell 8.2%. The index reserves
+more metadata up front for small dictionaries. Median P95 tick time **rose**
+from 54.49 to 71.53 ms in these noisy runs; this is not a fix for tick spikes.
+Staggering the first batches and imposing a global slow-tick cap were both
+discarded because they increased completion time.
+
+### TCP interaction replay
+
+Add `-PprobeActions=true -PprobeTcp=true` to a single-player protocol 767
+load probe. Every second ping (about 200 ms) sends a STOP action without
+a START at the origin on the isolated test world, up to 127 sequences.
+`ack95_ms` includes all cumulative block-change ACKs, including replies
+after the last chunk. It measures the acknowledgement path, not a successful
+world edit. Compare `chunks.interactionAware=false` and `true` on the server.
+
+Local 1.21.1, 249 identical chunks, nine per batch, fresh TCP-only
+`keel-netsim` proxy per login, 256 KiB queues, no added loss or jitter.
+Medians of three runs per setting with the previous ACK-only scheduler
+and then the interaction scheduler, before the FIFO index change.
+
+| Mbit/s / RTT | Action P95 ms | Ping P95 ms | Load ms | Bidirectional stream B |
+|---|---:|---:|---:|---:|
+| 2 / 80 ms | 517 / 237 | 506 / 225 | 2646 / 2722 | 676710 / 678004 |
+| 100 / 10 ms | 38 / 35 | 14 / 17 | 1347 / 1391 | 676296 / 676268 |
+
+At 2 Mbit/s this traded 76 ms of loading and 0.2% extra stream bytes for
+lower interaction latency. Each run had only 13-14 weak-link actions or
+seven fast-link actions, so P95 is the maximum. One fast-link run with
+the scheduler reached 238 ms. Results do not imply a latency guarantee.
+
+### Reconnect and memory checks
+
+Use `-PprobeRounds=12 -PprobePlayers=4 -PprobeActions=true` with the
+concurrent probe above. Each round creates fresh connections in the same
+client JVM. After disconnect the probe waits one second, requests GC and
+samples heap and direct buffer pool bytes after 200 ms. Server sampling
+requires `probeServerPid`. Run both transports against one test server.
+In 12 rounds each of Keel TCP and QUIC all 96 logins matched the reference
+249 chunks. Server direct memory reached 67,347,326 B by TCP round four,
+stayed there through round twelve and ended QUIC at 67,343,230 B. Client
+direct memory stayed at 16,793,601 B for TCP and 25,182,209 B for QUIC.
+
+A separate 605 s macOS arm64 JDK 21 loopback soak used one persistent
+connection per transport plus 604 short pairs per transport, alternating
+which side closed. It replayed 96 captured chunks from each layout plus
+random bidirectional payloads with 192 MiB heap, 64 MiB direct memory and
+one Netty direct arena. All 46,604 chunk deliveries and 74,452 total frames
+passed byte/order checks. All 4,235 Java-owned native handles were zero
+after closure. At 20 post-GC samples 30 seconds apart, direct memory was
+4,227,073 B and open descriptors stayed at 28. After event loop shutdown
+the pool held one 4 MiB arena chunk with zero active allocations. After
+12 s idle RSS was 91,248 KiB versus 94,224 KiB at startup. This checks
+normal close and churn, not every Rust allocation, abrupt network loss or
+multi-day operation. Direct buffer pool bytes are not total native memory.
+
 ## Terrain revisits
 
 The [individual runs](benchmarks/terrain-1.21.1.csv) use a local Fabric

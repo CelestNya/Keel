@@ -106,9 +106,11 @@ server's accepted address and port to the player's login log.
   budget across active senders and responds to [queueing delay](docs/measurement.md#multiplayer-chunk-loads).
   Recovery and backpressure pause new QUIC batches. Keel TCP limits outstanding
   batches using vanilla acknowledgements and Netty writability.
-- On QUIC, `chunks.interactionAware=true` reserves room for play traffic after attacks,
-  block actions, item use and inventory clicks. The server uses a soft queue
-  target (`chunks.targetQueueMillis=40`) for `chunks.interactionHoldMillis=500`.
+- On QUIC and Keel TCP, `chunks.interactionAware=true` reserves room for play
+  traffic after attacks, block actions, item use and inventory clicks. For
+  `chunks.interactionHoldMillis=500`, the server uses a soft queue target
+  (`chunks.targetQueueMillis=40`). [Keel TCP](docs/measurement.md#tcp-interaction-replay)
+  trims terrain batches when acknowledgements fall behind the login round trip.
   `chunks.flightDeferral=true` briefly [defers receding terrain](docs/flight.md)
   during steady flight. Both policies require `chunks.prioritize=true`.
 - `chunkCache.heightmaps=true` negotiates [lossless heightmap prediction](docs/terrain-codecs.md).
