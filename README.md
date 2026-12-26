@@ -138,9 +138,23 @@ server's accepted address and port to the player's login log.
 | 1.16.5 / 1.18.2 | planned | planned | |
 | 1.7.10 / 1.12.2 |  | planned |       |
 
-Local builds include only the host native library by default. Use a matching build on each
-machine. Windows x86_64 clients and servers each need a jar containing
-`natives/windows-x86_64/keel_jni.dll`. If loading fails, Minecraft uses TCP.
+Install the jar matching your Minecraft version on both client and server.
+Each release jar includes the same [12 native targets](docs/native-bundles.md)
+for 64-bit JVMs:
+
+| Platform | Architectures |
+|---|---|
+| Windows, macOS, Linux (musl) | x86_64, ARM64 |
+| Linux (glibc) | x86_64, ARM64, RISC-V 64, LoongArch64 |
+| Android (Java Edition launcher) | ARM64 |
+| FreeBSD | x86_64 |
+
+These are compiled JNI targets, not a guarantee that a particular launcher,
+JVM or Minecraft version runs on every platform. Android support is
+experimental. The jar packs libraries by CPU. On a cache miss Keel
+streams the matching archive and writes only the JVM's library to disk.
+Subsequent starts verify the cached file without decompressing it. No
+download is required. If loading fails, Minecraft uses vanilla TCP.
 On Windows, allow inbound UDP on the game port in the server firewall and check
 the server log for `QUIC listening on udp/` after restarting.
 
@@ -155,14 +169,13 @@ Requirements: a JDK (Gradle downloads JDK 25 for itself) and a stable
 cd native && cargo test    # Rust unit and loopback tests
 ```
 
-Mod jars are written to `platform/modern/versions/<version>/build/libs/`.
-
-To include Linux x86_64 (glibc 2.17+) and Windows x86_64 alongside the host library
-on macOS, install Zig, `cargo-zigbuild` and MinGW-w64 (`brew install mingw-w64`), then run:
+Development builds include only the host library and write to
+`platform/modern/versions/<version>/build/libs/`. For distribution, run the
+**Cross-platform jars** workflow or [set up the cross compilers](docs/native-bundles.md)
+on macOS and build one jar per Minecraft version in `build/bundles/`:
 
 ```sh
-rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
-./gradlew build -Pkeel.linuxX64=true -Pkeel.windowsX64=true
+./gradlew build collectModJars -Pkeel.natives=release
 ```
 
 ## Documentation

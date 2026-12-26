@@ -431,7 +431,7 @@ to load, Keel disables itself.
 | `native/crates/keel-core` | Wire protocol, codec, sans-IO session, QUIC transport |
 | `native/crates/keel-jni`  | JNI bindings (`cdylib`) |
 | `native/crates/keel-tools` | Weak-network simulator, trace reader and benchmark (not shipped in the mod) |
-| `native/build.gradle.kts`    | Builds the library and stages it as `natives/<os>-<arch>/` resources |
+| `native/build.gradle.kts`    | Builds JNI libraries and packs [per-CPU archives](native-bundles.md) under `natives/keel/` |
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |
 | `platform/modern`            | Stonecutter project for Minecraft 1.14+ |

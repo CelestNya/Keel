@@ -1,0 +1,78 @@
+# Cross-platform release jars
+
+The mod loads one native library from `natives/keel/` using the
+architecture of the running JVM. No native is downloaded at game startup.
+`/keel status` reports the classifier and whether the library loaded.
+Vanilla TCP remains available if a library is absent or cannot load.
+
+## Packaging and startup
+
+`:native:packNatives` groups the staged binaries by CPU in `natives/keel/<cpu>.xz`.
+Sharing an 8 MiB LZMA2 dictionary across related binaries saves space compared
+with independent ZIP entries. The x86_64 and ARM64 groups also use BCJ filters.
+The jar includes a private copy of XZ for Java; no system XZ executable is needed.
+This affects distribution only, not network compression or the wire protocol.
+
+`index.properties` maps each classifier to its uncompressed byte offset, size
+and SHA-256. On a cold start the loader streams past any earlier entries in
+the CPU group, writes only the requested library to a temporary file and
+checks its digest before atomic installation. Entries later in the group
+cost more CPU on first use. A matching cached file skips XZ entirely, even
+across releases that contain the same native binary.
+
+## Runtime requirements
+
+Each Minecraft version has one release jar with all 12 targets:
+
+| Classifiers | Build target |
+|---|---|
+| `macos-aarch64`, `macos-x86_64` | macOS ARM64 and Intel JVMs (including Rosetta) |
+| `windows-x86_64`, `windows-aarch64` | MinGW-w64 x64 and LLVM-MinGW ARM64 UCRT |
+| `linux-x86_64`, `linux-aarch64` | glibc 2.17+ |
+| `linux-x86_64-musl`, `linux-aarch64-musl` | dynamically linked musl |
+| `linux-riscv64`, `linux-loongarch64` | RV64GC glibc 2.27+, LoongArch64 glibc 2.36+ |
+| `android-aarch64` | Android API 24, 16 KiB ELF load alignment |
+| `freebsd-x86_64` | FreeBSD 14.4 amd64 sysroot |
+
+On Linux, the loader checks the JVM's mapped libraries, falling back to
+Alpine detection when procfs is unavailable. For nonstandard launchers use
+`-Dkeel.libc=gnu`, `-Dkeel.libc=musl` or `-Dkeel.libc=bionic` to select the
+actual JVM ABI. Android uses `java.io.tmpdir` rather than the game directory
+because shared storage often disallows executable mappings. A Java Edition
+launcher must supply a writable, executable private directory and allow JNI.
+This does not add Bedrock support or bypass Android platform restrictions.
+
+The JNI binaries do not supply Java, Fabric, LWJGL or graphics drivers.
+Minecraft 1.21.1 needs Java 21 and 26.3 needs Java 25. All targets require
+a 64-bit JVM. Native tests on macOS ARM64 and Rosetta x86_64 are not device
+tests on other systems.
+
+## Cross-compiling on macOS
+
+The manual [Cross-platform jars workflow](../.github/workflows/bundles.yml)
+contains the complete Rust target list, download URLs and SHA-256 checks.
+For local builds use the same layout, with absolute paths without spaces:
+
+1. Install Rust stable with the listed targets, Xcode command line tools,
+   Zig, `cargo-zigbuild` 0.24.0 and MinGW-w64. Set `LLVM_MINGW_HOME` to
+   the extracted LLVM-MinGW UCRT distribution for ARM64 Windows.
+2. Set `ANDROID_NDK_HOME` to Android NDK r27d.
+3. Set `FREEBSD_SYSROOTS` to the parent of `freebsd-amd64/`. Extract `lib`,
+   `usr/lib` and `usr/include` from the amd64 `base.txz` into that directory.
+   Set `LLVM_BIN` to the directory with `llvm-ar` and
+   `ld.lld` (the NDK's `toolchains/llvm/prebuilt/darwin-x86_64/bin` works).
+
+```sh
+./gradlew build collectModJars -Pkeel.natives=release
+```
+
+The finished jars are copied to `build/bundles/`. Plain `./gradlew build`
+uses only the host library for development and does not replace those jars.
+`-Pkeel.natives=none` skips Cargo and requires all 12 prebuilt libraries under
+`native/prebuilt/<classifier>/`.
+
+`NativeLibraryTest` checks platform aliases, libc detection, cache repair
+and extraction of every selected binary including its machine type.
+To test an actual packaged jar on a matching JDK, run
+`java -cp <path-to-jar> .github/BundleSmoke.java`. It loads JNI, binds a
+loopback QUIC endpoint and round-trips data through a pair of zstd sessions.

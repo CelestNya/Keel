@@ -46,8 +46,7 @@
   和 `/keel trace`，详见[网络测量](docs/measurement.md)。
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
-- 本地构建默认只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
-  Windows x86_64 客户端和服务端都需要包含 `natives/windows-x86_64/keel_jni.dll` 的 Jar。
+- 同一 Minecraft 版本的客户端和服务端使用同一个发行 Jar，原生库加载失败时会使用原版 TCP。
   在 Windows 上开服时，请在防火墙中允许游戏端口的 UDP 入站流量，重启后检查服务端日志是否出现 `QUIC listening on udp/`。
 - `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
@@ -91,6 +90,23 @@
 - 两端分别通过 `compression.level`（默认 3）和 `compression.windowLog`（默认 22，即 4 MiB）设置发送压缩参数。
   窗口超过对端的 `compression.maxPeerWindowLog`（默认 24，即 16 MiB）时会回退到 TCP。
 
+## 多平台版本
+
+只需按 Minecraft 版本选包。每个发行 Jar 均包含以下 12 个 64 位 JVM 目标：
+
+| 系统 | 架构 |
+|---|---|
+| Windows、macOS、Linux（musl） | x86_64、ARM64 |
+| Linux（glibc） | x86_64、ARM64、RISC-V 64、龙芯 LoongArch64 |
+| Android（Java 版启动器） | ARM64 |
+| FreeBSD | x86_64 |
+
+多平台 Jar 按 CPU 架构分组压缩。首次启动会顺序解码到目标库，只将与 JVM 匹配的库写入磁盘并加载。
+以后启动先校验缓存，内容一致就跳过解压，损坏时从 Jar 重新提取。整个过程不需要联网。
+打包 JNI 库不代表对应平台一定有可用的 Java 21/25、游戏启动器和图形依赖。
+Android 支持仍属实验性，需要允许加载原生库的 Java 版启动器，不适用于基岩版。
+在 Linux 上通常自动识别 libc；若启动器限制了检测，可按实际运行环境指定 `-Dkeel.libc=gnu`、`musl` 或 `bionic`。
+
 ## 构建
 
 需要一个 JDK（Gradle 会自动为自己下载 JDK 25）和 Rust stable 工具链。
@@ -101,14 +117,12 @@
 cd native && cargo test    # Rust 单元测试与本地回环测试
 ```
 
-mod jar 输出在 `platform/modern/versions/<版本>/build/libs/`。
-
-在 macOS 上同时打包本机、Linux x86_64（glibc 2.17+）和 Windows x86_64 原生库时，
-先安装 Zig、`cargo-zigbuild` 和 MinGW-w64（`brew install mingw-w64`），然后运行：
+开发构建默认只含本机原生库，输出在 `platform/modern/versions/<版本>/build/libs/`。
+发行构建可手动运行 GitHub Actions 的 **Cross-platform jars**，或在配置好[交叉编译工具链](docs/native-bundles.md)
+的 macOS 上运行以下命令。成品保存在 `build/bundles/`，每个 Minecraft 版本一个 Jar。
 
 ```sh
-rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
-./gradlew build -Pkeel.linuxX64=true -Pkeel.windowsX64=true
+./gradlew build collectModJars -Pkeel.natives=release
 ```
 
 ## 文档
