@@ -180,6 +180,9 @@ class QuicChannelTest {
                     try {
                         assertInstanceOf(QuicChannel.class, client);
                         boolean expected = serverSettings == on && clientSettings == on;
+                        QuicChannel quic = (QuicChannel) client;
+                        assertTrue(quic.supports(NativeSession.CAPABILITY_PLAY | NativeSession.CAPABILITY_PAYLOAD_INDEX));
+                        assertEquals(expected, quic.supports(NativeSession.CAPABILITY_CHUNK_RETENTION));
                         assertEquals(expected, ChunkCache.stats(client) != null);
                         assertEquals(expected, ChunkCache.stats(accepted.get(3, TimeUnit.SECONDS)) != null);
                     } finally {
@@ -193,10 +196,9 @@ class QuicChannelTest {
     @Test
     void playCompressionNegotiatesIndependentlyOfTerrain(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("keel.properties");
-        Files.write(file, java.util.Collections.singletonList("compression.play=false"));
+        Files.write(file, java.util.Arrays.asList("compression.play=false", "chunkCache.retention=false"));
         KeelConfig disabled = KeelConfig.load(file);
-        Files.write(file, java.util.Collections.singletonList("chunkCache.enabled=false"));
-        KeelConfig enabled = KeelConfig.load(file);
+        KeelConfig enabled = KeelConfig.DEFAULTS;
         for (KeelConfig settings : new KeelConfig[]{enabled, disabled}) {
             ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
                 @Override protected void initChannel(Channel channel) {
@@ -209,9 +211,11 @@ class QuicChannelTest {
                     Channel channel = connect(server.port(), ignored -> {}, local).sync().channel();
                     try {
                         QuicChannel quic = assertInstanceOf(QuicChannel.class, channel);
-                        assertEquals(settings == enabled && local == enabled, quic.supports(NativeSession.CAPABILITY_PLAY));
-                        assertEquals(settings == disabled && local == disabled,
-                                quic.supports(NativeSession.CAPABILITY_CHUNK_CACHE));
+                        boolean both = settings == enabled && local == enabled;
+                        assertEquals(both, quic.supports(NativeSession.CAPABILITY_PLAY));
+                        assertEquals(both, quic.supports(NativeSession.CAPABILITY_PAYLOAD_INDEX));
+                        assertEquals(both, quic.supports(NativeSession.CAPABILITY_CHUNK_RETENTION));
+                        assertTrue(quic.supports(NativeSession.CAPABILITY_CHUNK_CACHE));
                     } finally {
                         channel.close().sync();
                     }

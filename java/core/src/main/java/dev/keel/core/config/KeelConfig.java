@@ -19,6 +19,7 @@ public final class KeelConfig {
     public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
 
     private final boolean quicEnabled;
+    private final boolean tcpEnabled;
     private final int quicPort;
     private final String congestion;
     private final int resumeGraceSeconds;
@@ -33,6 +34,7 @@ public final class KeelConfig {
     private final int interactionHoldMillis;
     private final int targetQueueMillis;
     private final boolean heightmaps;
+    private final boolean chunkRetention;
     private final boolean adaptiveCompression;
     private final boolean playCompression;
     private final int compressionLevel;
@@ -43,6 +45,7 @@ public final class KeelConfig {
 
     private KeelConfig(Properties properties) {
         this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
+        this.tcpEnabled = Boolean.parseBoolean(properties.getProperty("tcp.enabled", "true"));
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
         this.congestion = properties.getProperty("quic.congestion",
                 CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT));
@@ -58,6 +61,7 @@ public final class KeelConfig {
         interactionHoldMillis = intValue(properties, "chunks.interactionHoldMillis", 500, 50, 3000);
         targetQueueMillis = intValue(properties, "chunks.targetQueueMillis", 40, 10, 200);
         heightmaps = Boolean.parseBoolean(properties.getProperty("chunkCache.heightmaps", "true"));
+        chunkRetention = Boolean.parseBoolean(properties.getProperty("chunkCache.retention", "true"));
         adaptiveCompression = Boolean.parseBoolean(properties.getProperty("compression.adaptive", "false"));
         this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
@@ -88,6 +92,11 @@ public final class KeelConfig {
         return quicEnabled;
     }
 
+    /** Offer Keel compression on TCP; never disables the vanilla listener. */
+    public boolean tcpEnabled() {
+        return tcpEnabled;
+    }
+
     /** UDP port for QUIC; {@code 0} means the same port as the TCP listener. */
     public int quicPort() {
         return quicPort;
@@ -113,7 +122,7 @@ public final class KeelConfig {
         return quicTimeoutMillis;
     }
 
-    /** Offer session-local chunk deduplication on QUIC. */
+    /** Offer session-local chunk deduplication on Keel connections. */
     public boolean chunkCacheEnabled() {
         return chunkCacheEnabled;
     }
@@ -138,9 +147,10 @@ public final class KeelConfig {
     public int interactionHoldMillis() { return interactionHoldMillis; }
     public int targetQueueMillis() { return targetQueueMillis; }
     public boolean heightmaps() { return chunkCacheEnabled && heightmaps; }
+    public boolean chunkRetention() { return chunkCacheEnabled && chunkRetention; }
     public boolean adaptiveCompression() { return chunkCacheEnabled && adaptiveCompression; }
 
-    /** Offer lossless clientbound entity and light updates on QUIC. */
+    /** Offer lossless clientbound entity and light updates on Keel connections. */
     public boolean playCompression() {
         return playCompression;
     }
@@ -173,6 +183,7 @@ public final class KeelConfig {
     Properties toProperties() {
         Properties properties = new Properties();
         properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
+        properties.setProperty("tcp.enabled", Boolean.toString(tcpEnabled));
         properties.setProperty("quic.port", Integer.toString(quicPort));
         properties.setProperty("quic.congestion", congestion);
         properties.setProperty("quic.resumeGraceSeconds", Integer.toString(resumeGraceSeconds));
@@ -187,6 +198,7 @@ public final class KeelConfig {
         properties.setProperty("chunks.interactionHoldMillis", Integer.toString(interactionHoldMillis));
         properties.setProperty("chunks.targetQueueMillis", Integer.toString(targetQueueMillis));
         properties.setProperty("chunkCache.heightmaps", Boolean.toString(heightmaps));
+        properties.setProperty("chunkCache.retention", Boolean.toString(chunkRetention));
         properties.setProperty("compression.adaptive", Boolean.toString(adaptiveCompression));
         properties.setProperty("compression.play", Boolean.toString(playCompression));
         properties.setProperty("compression.level", Integer.toString(compressionLevel));

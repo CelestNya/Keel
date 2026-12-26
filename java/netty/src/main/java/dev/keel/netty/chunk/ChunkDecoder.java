@@ -19,6 +19,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private final ChunkStats stats;
     private final TerrainSnapshot snapshot;
     private final boolean heightmaps;
+    private final boolean extended;
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
@@ -30,6 +31,11 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     }
 
     ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot, boolean heightmaps) {
+        this(stats, snapshot, heightmaps, false);
+    }
+
+    ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot, boolean heightmaps, boolean extended) {
+        this.extended = extended;
         this.snapshot = snapshot;
         this.stats = stats;
         this.heightmaps = heightmaps;
@@ -71,14 +77,19 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         if (flags != 0 && (!heightmaps || (flags & ChunkHeader.HEIGHTMAP) == 0)) {
             throw new CorruptedFrameException("Unexpected chunk header flags");
         }
-        int count = table & ~flags;
-        if (count == 0 || count > ChunkLayout.MAX_PARTS || in.readableBytes() < count * ChunkCache.TOKEN_BYTES) {
+        boolean revisit = (table & ChunkCache.REVISIT) != 0;
+        if (revisit && (!extended || flags != 0)) {
+            throw new CorruptedFrameException("Unexpected chunk revisit");
+        }
+        int count = table & ~(flags | ChunkCache.REVISIT);
+        int minimum = revisit ? count + Integer.BYTES : count * ChunkCache.TOKEN_BYTES;
+        if (count == 0 || count > ChunkLayout.MAX_PARTS || in.readableBytes() < minimum) {
             throw new CorruptedFrameException("Truncated chunk table");
         }
-        ByteBuf tokens = in.readSlice(count * ChunkCache.TOKEN_BYTES);
+        ByteBuf tokens = revisit ? in : in.readSlice(count * ChunkCache.TOKEN_BYTES);
         remaining -= size;
         if (dictionary == null) {
-            dictionary = new ChunkDictionary();
+            dictionary = new ChunkDictionary(extended);
         }
         ByteBuf packet = ctx.alloc().buffer(size, size);
         boolean complete = false;
@@ -87,17 +98,32 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             int hits = 0;
             int persistentHits = 0;
             int patches = 0;
+            int previous = 0;
             checksum.reset();
             for (int i = 0; i < count; i++) {
-                int descriptor = tokens.readUnsignedShort();
+                int descriptor;
+                int id;
+                byte[] bytes;
+                if (revisit) {
+                    int tag = tokens.isReadable() ? tokens.readUnsignedByte() : -1;
+                    if (tag < 0 || tag > 3 || (tag < 2 ? i == 0 : tokens.readableBytes() < 4)) {
+                        throw new CorruptedFrameException("Invalid chunk revisit token");
+                    }
+                    id = tag < 2 ? previous + 1 : tokens.readInt();
+                    previous = id;
+                    bytes = dictionary.resolve(id);
+                    descriptor = bytes.length | ((tag & 1) == 0 ? 0 : ChunkLayout.PERSIST);
+                } else {
+                    descriptor = tokens.readUnsignedShort();
+                    id = tokens.readInt();
+                    bytes = null;
+                }
                 int length = descriptor & ~(ChunkLayout.PERSIST | ChunkLayout.PALETTE | ChunkLayout.DELTA);
                 boolean terrain = (descriptor & ChunkLayout.PERSIST) != 0;
                 if (length < 1 || length > BLOCK_SIZE || length > packet.writableBytes()
                         || (terrain && length < TerrainStore.MIN_BYTES)) {
                     throw new CorruptedFrameException("Invalid chunk range");
                 }
-                int id = tokens.readInt();
-                byte[] bytes;
                 if (i == 0 && flags != 0) {
                     if (descriptor != length || id != 0 || in.readableBytes() < length) {
                         throw new CorruptedFrameException("Expected predicted header literal");
@@ -106,7 +132,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                     in.readBytes(bytes);
                     ChunkHeader.restore(bytes, (flags & ChunkHeader.COMPACT) != 0, size);
                     dictionary.acceptLiteral(bytes);
-                } else {
+                } else if (bytes == null) {
                     bytes = readBlock(in, length, descriptor, id);
                 }
                 if ((descriptor & ChunkLayout.DELTA) != 0) {

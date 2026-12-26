@@ -114,19 +114,10 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             int deadline = server ? 10000 : settings.quicTimeoutMillis();
             timeout = loop.schedule(() -> fail(new IOException("Keel handshake timeout")), deadline,
                     TimeUnit.MILLISECONDS);
-            int level = settings.compressionLevel();
-            int window = settings.compressionWindowLog();
-            int limit = settings.maxPeerWindowLog();
-            int offer = settings.chunkCacheEnabled() ? NativeSession.CAPABILITY_CHUNK_CACHE : 0;
-            if (settings.heightmaps()) offer |= NativeSession.CAPABILITY_HEIGHTMAP;
-            if (settings.adaptiveCompression()) offer |= NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION;
             if (server && settings.interactionAware()) {
                 interactionHoldNanos = TimeUnit.MILLISECONDS.toNanos(settings.interactionHoldMillis());
             }
-            if (settings.playCompression()) {
-                offer |= NativeSession.CAPABILITY_PLAY;
-            }
-            session = NativeSession.create(server, NativeSession.ALGORITHM_ZSTD, level, window, limit, offer);
+            session = KeelSession.create(settings, server, true);
             if (!server) {
                 connection = QuicConnection.connect(remote, settings.congestion(), deadline,
                         settings.resumeGraceSeconds(), this);
@@ -252,6 +243,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             }
             claim = null;
             capabilities = session.capabilities();
+            KeelSession.activate(this, capabilities);
             // Merge adjacent flushes until read-complete or the next event-loop task.
             // Netty also flushes on close, loss of writability or the 32nd request.
             pipeline().addFirst("keel_flush", new FlushConsolidationHandler(32, true));

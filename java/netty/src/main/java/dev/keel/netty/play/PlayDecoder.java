@@ -15,7 +15,17 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     private int remaining = READ_LIMIT;
     private EntityCodec entities;
     private LightCodec lights;
+    private final int lastTag;
+    private byte[][] prefixes;
     private boolean failed;
+
+    PlayDecoder() {
+        this(false);
+    }
+
+    PlayDecoder(boolean indexed) {
+        lastTag = indexed ? PAYLOAD : ESCAPE;
+    }
 
     @Override
     protected void decode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) {
@@ -23,7 +33,7 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
             return;
         }
         int tag = in.isReadable() ? in.getUnsignedByte(in.readerIndex()) : -1;
-        if (tag < ENTITY || tag > ESCAPE) {
+        if (tag < ENTITY || tag > lastTag) {
             out.add(in.retain());
             return;
         }
@@ -32,13 +42,33 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
         try {
             if (tag == ESCAPE) {
                 if (in.readableBytes() < 2 || in.getUnsignedByte(in.readerIndex()) < ENTITY
-                        || in.getUnsignedByte(in.readerIndex()) > ESCAPE) {
+                        || in.getUnsignedByte(in.readerIndex()) > lastTag) {
                     throw new CorruptedFrameException("Invalid escaped packet");
                 }
                 out.add(in.retain());
                 return;
             }
-            if (tag == LIGHT) {
+            if (tag == DEFINE) {
+                int slot = in.readUnsignedByte();
+                int length = PayloadIndex.prefixLength(in);
+                if (length == 0 || (prefixes != null && prefixes[slot] != null)) {
+                    throw new CorruptedFrameException("Invalid payload prefix");
+                }
+                if (prefixes == null) prefixes = new byte[PayloadIndex.SLOTS][];
+                prefixes[slot] = new byte[length];
+                in.getBytes(in.readerIndex(), prefixes[slot]);
+                out.add(in.retain());
+                return;
+            }
+            if (tag == PAYLOAD) {
+                int slot = in.readUnsignedByte();
+                if (prefixes == null || prefixes[slot] == null || in.readableBytes() > PayloadIndex.MAX_BODY) {
+                    throw new CorruptedFrameException("Invalid payload reference");
+                }
+                int size = prefixes[slot].length + in.readableBytes();
+                packet = ctx.alloc().buffer(size, size);
+                packet.writeBytes(prefixes[slot]).writeBytes(in);
+            } else if (tag == LIGHT) {
                 if (lights == null) {
                     lights = new LightCodec();
                 }

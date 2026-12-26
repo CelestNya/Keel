@@ -105,6 +105,66 @@ class ChunkCodecTest {
     }
 
     @Test
+    void extendedHistorySurvivesTheOldLimitAndEvictsAtTheNewLimit() {
+        ChunkDictionary legacy = new ChunkDictionary(false);
+        ChunkDictionary extended = new ChunkDictionary(true);
+        byte[] first = new byte[BLOCK_SIZE];
+        legacy.intern(first);
+        extended.intern(first);
+        Random random = new Random(92);
+        for (int size = BLOCK_SIZE; size < ChunkDictionary.EXTENDED_LIMIT; size += BLOCK_SIZE) {
+            byte[] next = new byte[BLOCK_SIZE];
+            random.nextBytes(next);
+            legacy.intern(next);
+            extended.intern(next);
+        }
+        assertEquals(ChunkDictionary.BYTE_LIMIT, legacy.retainedBytes());
+        assertEquals(ChunkDictionary.EXTENDED_LIMIT, extended.retainedBytes());
+        assertEquals(0, legacy.lookup(first));
+        assertEquals(1, extended.lookup(first));
+        extended.intern(new byte[]{1});
+        assertThrows(CorruptedFrameException.class, () -> extended.resolve(1));
+    }
+
+    @Test
+    void compactRevisitsKeepMixedReferencesAndRejectMalformedTokens() {
+        byte[] data = new byte[3 * BLOCK_SIZE];
+        new Random(53).nextBytes(data);
+        System.arraycopy(data, 0, data, 2 * BLOCK_SIZE, BLOCK_SIZE);
+        for (int damage = 0; damage < 5; damage++) {
+            ChunkEncoder sender = new ChunkEncoder(new TerrainManifest(sent), null, false, true);
+            EmbeddedChannel peer = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null, false, true));
+            try {
+                for (int pass = 0; pass < 2; pass++) {
+                    ByteBuf packet = Unpooled.buffer().writeShort(123).skipBytes(2).writeBytes(data);
+                    sender.encode(packet, ChunkTestData.layout(packet), sent);
+                    if (pass > 0) {
+                        assertEquals(ChunkCache.HEADER + 11, packet.readableBytes());
+                        int token = packet.readerIndex() + ChunkCache.HEADER;
+                        assertEquals(0, packet.getByte(token + 5));
+                        if (damage == 1) packet.setByte(token, 0);
+                        if (damage == 2) packet.setInt(token + 1, -1);
+                        if (damage == 3) packet.writerIndex(packet.writerIndex() - 1);
+                        if (damage == 4) packet.writeByte(0);
+                        if (damage != 0) {
+                            assertThrows(CorruptedFrameException.class, () -> peer.writeInbound(packet));
+                            assertFalse(peer.isOpen());
+                            continue;
+                        }
+                        reject(packet.retainedDuplicate());
+                    }
+                    assertTrue(peer.writeInbound(packet));
+                    ByteBuf decoded = peer.readInbound();
+                    assertArrayEquals(data, ByteBufUtil.getBytes(decoded));
+                    decoded.release();
+                }
+            } finally {
+                peer.finishAndReleaseAll();
+            }
+        }
+    }
+
+    @Test
     void referencesCannotCrossConnections() {
         encode(new byte[BLOCK_SIZE]).release();
         reject(encode(new byte[BLOCK_SIZE]));

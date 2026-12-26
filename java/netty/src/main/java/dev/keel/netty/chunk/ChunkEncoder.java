@@ -8,13 +8,14 @@ import java.util.zip.CRC32;
 
 /** Encode one record in packet order, preferring advertised terrain over session literals. */
 final class ChunkEncoder {
-    private final ChunkDictionary dictionary = new ChunkDictionary();
+    private final ChunkDictionary dictionary;
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private final TerrainManifest manifest;
     private final TerrainHistory history;
     private final DeltaCodec delta = new DeltaCodec();
     private final boolean heightmaps;
+    private final boolean extended;
 
     ChunkEncoder(TerrainManifest manifest) {
         this(manifest, null);
@@ -25,6 +26,12 @@ final class ChunkEncoder {
     }
 
     ChunkEncoder(TerrainManifest manifest, TerrainHistory history, boolean heightmaps) {
+        this(manifest, history, heightmaps, false);
+    }
+
+    ChunkEncoder(TerrainManifest manifest, TerrainHistory history, boolean heightmaps, boolean extended) {
+        dictionary = new ChunkDictionary(extended);
+        this.extended = extended;
         this.manifest = manifest;
         this.history = history;
         this.heightmaps = heightmaps;
@@ -91,6 +98,23 @@ final class ChunkEncoder {
         }
         packet.writerIndex(start).ensureWritable(encoded);
         packet.writeInt(-1).writeByte(0x0f).writeInt(size).writeInt((int) checksum.getValue());
+        // Exact session hits need no lengths or literals. Preserve the persistence
+        // bit so the client still refreshes its next-login selection.
+        if (extended && hits == count && persistentHits == 0) {
+            packet.writeShort(count | ChunkCache.REVISIT);
+            int previous = 0;
+            for (int i = 0; i < count; i++) {
+                boolean terrain = (descriptors[i] & ChunkLayout.PERSIST) != 0;
+                if (i > 0 && tokens[i] == previous + 1) {
+                    packet.writeByte(terrain ? 1 : 0);
+                } else {
+                    packet.writeByte(terrain ? 3 : 2).writeInt(tokens[i]);
+                }
+                previous = tokens[i];
+            }
+            stats.record(count, count, 0, 0, size - packet.readableBytes(), dictionary.retainedBytes());
+            return;
+        }
         packet.writeShort(count | flags);
         for (int i = 0; i < count; i++) {
             packet.writeShort(descriptors[i]).writeInt(tokens[i]);

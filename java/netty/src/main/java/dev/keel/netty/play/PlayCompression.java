@@ -1,7 +1,7 @@
 package dev.keel.netty.play;
 
 import dev.keel.core.nativeio.NativeSession;
-import dev.keel.netty.QuicChannel;
+import dev.keel.netty.KeelSession;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
@@ -11,19 +11,32 @@ public final class PlayCompression {
     static final int ENTITY = 0x80;
     static final int LIGHT = 0xe0;
     static final int ESCAPE = 0xe1;
+    static final int DEFINE = 0xe2;
+    static final int PAYLOAD = 0xe3;
     private static final AttributeKey<PlayCompression> KEY = AttributeKey.valueOf("keel:play");
 
     private EntityCodec entities;
     private LightCodec lights;
+    private final boolean indexed;
+    private PayloadIndex payloads;
+
+    PlayCompression() {
+        this(false);
+    }
+
+    PlayCompression(boolean indexed) {
+        this.indexed = indexed;
+    }
 
     public static void install(Channel channel, boolean server, String splitter) {
-        if (!(channel instanceof QuicChannel) || !((QuicChannel) channel).supports(NativeSession.CAPABILITY_PLAY)) {
+        if (!KeelSession.supports(channel, NativeSession.CAPABILITY_PLAY)) {
             return;
         }
+        boolean indexed = KeelSession.supports(channel, NativeSession.CAPABILITY_PAYLOAD_INDEX);
         if (server) {
-            channel.attr(KEY).setIfAbsent(new PlayCompression());
+            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed));
         } else if (channel.pipeline().get(PlayDecoder.class) == null) {
-            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder());
+            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(indexed));
         }
     }
 
@@ -48,13 +61,20 @@ public final class PlayCompression {
         int id = packet.getUnsignedByte(start);
         if (id >= ENTITY) {
             // Preserve multi-byte packet IDs, including ones from modded registries.
-            if (id <= ESCAPE) {
+            if (id <= (indexed ? PAYLOAD : ESCAPE)) {
                 packet.ensureWritable(1);
                 for (int i = packet.writerIndex(); i > start; i--) {
                     packet.setByte(i, packet.getByte(i - 1));
                 }
                 packet.setByte(start, ESCAPE).writerIndex(packet.writerIndex() + 1);
             }
+            return;
+        }
+        if (indexed && "custom_payload".equals(name)) {
+            if (payloads == null) {
+                payloads = new PayloadIndex();
+            }
+            payloads.encode(packet);
             return;
         }
         if ("light_update".equals(name)) {

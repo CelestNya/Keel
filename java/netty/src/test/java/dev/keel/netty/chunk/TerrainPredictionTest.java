@@ -62,9 +62,13 @@ class TerrainPredictionTest {
         final EmbeddedChannel client;
 
         Session(boolean heightmaps) {
-            encoder = new ChunkEncoder(new TerrainManifest(sent), null, heightmaps);
+            this(heightmaps, false);
+        }
+
+        Session(boolean heightmaps, boolean extended) {
+            encoder = new ChunkEncoder(new TerrainManifest(sent), null, heightmaps, extended);
             snapshot.activate(ignored -> fail("No snapshot loaded"));
-            client = new EmbeddedChannel(new ChunkDecoder(received, snapshot, heightmaps));
+            client = new EmbeddedChannel(new ChunkDecoder(received, snapshot, heightmaps, extended));
         }
 
         ByteBuf encode(byte[] original, boolean compact) {
@@ -104,6 +108,25 @@ class TerrainPredictionTest {
         @Override
         public void close() {
             client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void revisitsRespectChangedBytesAndKeepTheNextLoginSnapshot() {
+        for (boolean compact : new boolean[]{false, true}) {
+            try (Session session = new Session(true, true)) {
+                byte[] data = packet(compact, 3, 7, 37);
+                session.exchange(data, compact);
+                int entries = session.snapshot.entries().size();
+                assertTrue(entries > 0);
+                byte[] repeat = session.exchange(data, compact);
+                assertNotEquals(0, repeat[COUNT] & (ChunkCache.REVISIT >>> 8));
+                assertEquals(entries, session.snapshot.entries().size());
+                data[data.length - 4] ^= 1;
+                byte[] changed = session.exchange(data, compact);
+                assertEquals(0, changed[COUNT] & (ChunkCache.REVISIT >>> 8));
+                assertTrue(session.exchange(data, compact).length < changed.length);
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 package dev.keel.netty.chunk;
 
 import dev.keel.core.nativeio.NativeSession;
-import dev.keel.netty.QuicChannel;
+import dev.keel.netty.KeelSession;
 import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
@@ -21,26 +21,28 @@ import java.util.concurrent.RejectedExecutionException;
 public final class ChunkCache {
     static final int HEADER = 5 + 2 * Integer.BYTES + Short.BYTES;
     static final int TOKEN_BYTES = Short.BYTES + Integer.BYTES;
+    static final int REVISIT = 0x2000;
     private static final AttributeKey<ChunkCache> KEY = AttributeKey.valueOf("keel:chunk_cache");
 
     private final ChunkStats stats = new ChunkStats();
     private final boolean heightmaps;
+    private final boolean extended;
     private ChunkEncoder encoder;
     private TerrainManifest manifest;
     private TerrainSnapshot snapshot;
     private TerrainStore store;
 
-    private ChunkCache(QuicChannel channel) {
-        heightmaps = channel.supports(NativeSession.CAPABILITY_HEIGHTMAP);
+    private ChunkCache(Channel channel) {
+        heightmaps = KeelSession.supports(channel, NativeSession.CAPABILITY_HEIGHTMAP);
+        extended = KeelSession.supports(channel, NativeSession.CAPABILITY_CHUNK_RETENTION);
     }
 
     /** Install once on the event loop when the platform's packet pipeline is ready. */
     public static void install(Channel channel, boolean server, String splitter) {
-        if (!(channel instanceof QuicChannel)
-                || !((QuicChannel) channel).supports(NativeSession.CAPABILITY_CHUNK_CACHE)) {
+        if (!KeelSession.supports(channel, NativeSession.CAPABILITY_CHUNK_CACHE)) {
             return;
         }
-        ChunkCache cache = new ChunkCache((QuicChannel) channel);
+        ChunkCache cache = new ChunkCache(channel);
         if (channel.attr(KEY).setIfAbsent(cache) != null) {
             return;
         }
@@ -50,7 +52,7 @@ public final class ChunkCache {
         } else {
             cache.snapshot = new TerrainSnapshot();
             channel.pipeline().addAfter(splitter, "keel_chunks",
-                    new ChunkDecoder(cache.stats, cache.snapshot, cache.heightmaps));
+                    new ChunkDecoder(cache.stats, cache.snapshot, cache.heightmaps, cache.extended));
         }
         channel.closeFuture().addListener(done -> {
             channel.attr(KEY).set(null);
@@ -80,11 +82,12 @@ public final class ChunkCache {
     }
 
     private void announce(Channel channel, List<TerrainRange> entries) {
-        ChannelHandlerContext ctx = channel.pipeline().context(ChunkDecoder.class);
+        // Already length-prefixed: bypass the prepender, but not TCP compression/encryption.
+        ChannelHandlerContext ctx = channel.pipeline().context("prepender");
+        if (ctx == null) ctx = channel.pipeline().context(ChunkDecoder.class);
         if (ctx == null || !channel.isActive()) {
             return;
         }
-        // Write from the splitter side of the pipeline, below the packet encoder.
         byte[] ids = TerrainManifest.identifiers(entries);
         int length = 5 + ids.length;
         ByteBuf frame = ctx.alloc().buffer(length + 3);
@@ -108,7 +111,7 @@ public final class ChunkCache {
                 return;
             }
             if (cache.encoder == null) {
-                cache.encoder = new ChunkEncoder(cache.manifest, TerrainHistory.of(channel), cache.heightmaps);
+                cache.encoder = new ChunkEncoder(cache.manifest, TerrainHistory.of(channel), cache.heightmaps, cache.extended);
             }
             try {
                 cache.encoder.encode(packet, layout, cache.stats);

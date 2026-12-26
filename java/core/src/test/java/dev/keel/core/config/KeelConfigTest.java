@@ -17,6 +17,7 @@ class KeelConfigTest {
         Path file = directory.resolve("keel.properties");
         KeelConfig defaults = KeelConfig.load(file);
         assertTrue(defaults.heightmaps() && defaults.flightDeferral() && defaults.interactionAware());
+        assertTrue(defaults.chunkRetention());
         assertFalse(defaults.adaptiveCompression());
         Files.write(file, java.util.Arrays.asList("chunks.prioritize=false", "chunkCache.enabled=false",
                 "compression.adaptive=true",
@@ -24,6 +25,7 @@ class KeelConfigTest {
         KeelConfig disabled = KeelConfig.load(file);
         assertFalse(disabled.flightDeferral() || disabled.interactionAware() || disabled.heightmaps());
         assertFalse(disabled.adaptiveCompression());
+        assertFalse(disabled.chunkRetention());
         assertEquals(500, disabled.interactionHoldMillis());
         assertEquals(40, disabled.targetQueueMillis());
     }

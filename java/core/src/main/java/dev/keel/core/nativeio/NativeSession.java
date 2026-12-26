@@ -20,6 +20,8 @@ public final class NativeSession implements AutoCloseable {
     public static final int CAPABILITY_PLAY = 2;
     public static final int CAPABILITY_HEIGHTMAP = 4;
     public static final int CAPABILITY_ADAPTIVE_COMPRESSION = 16;
+    public static final int CAPABILITY_CHUNK_RETENTION = 32;
+    public static final int CAPABILITY_PAYLOAD_INDEX = 64;
 
     private long handle;
 

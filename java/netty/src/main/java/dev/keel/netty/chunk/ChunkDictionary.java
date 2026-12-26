@@ -13,6 +13,12 @@ final class ChunkDictionary {
     static final int BLOCK_SIZE = TerrainStore.MAX_BYTES;
     static final int SLOTS = 8192;
     static final int BYTE_LIMIT = 8 << 20;
+    static final int EXTENDED_LIMIT = 10 << 20;
+    private final int limit;
+
+    ChunkDictionary(boolean extended) {
+        limit = extended ? EXTENDED_LIMIT : BYTE_LIMIT;
+    }
 
     private static final class Block {
         final int id;
@@ -66,7 +72,7 @@ final class ChunkDictionary {
     }
 
     private Block insert(byte[] bytes, int key) {
-        while (slots[next % SLOTS] != null || retained + bytes.length > BYTE_LIMIT) {
+        while (slots[next % SLOTS] != null || retained + bytes.length > limit) {
             Block old = slots[oldest % SLOTS];
             slots[oldest % SLOTS] = null;
             oldest = advance(oldest);
