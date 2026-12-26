@@ -34,6 +34,37 @@ class PaletteCodecTest {
     }
 
     @Test
+    void lightRowsRoundTripAcrossFlatRegionsGradientsAndChangingHistory() {
+        byte[] layer = new byte[2050];
+        layer[0] = (byte) 0x80;
+        layer[1] = 16;
+        for (int pass = 0; pass < 4; pass++) {
+            for (int i = 0; i < 4096; i += 2) {
+                int x = i & 15;
+                int z = (i >>> 4) & 15;
+                int y = i >>> 8;
+                int level = pass == 0 ? 0 : pass == 1 ? 15 : Math.max(0, 15 - x - z - Math.abs(y - 8));
+                int next = pass < 2 ? level : Math.max(0, level - 1);
+                layer[2 + i / 2] = (byte) (level | (next << 4));
+            }
+            if (pass == 3) layer[2049] = 0x57;
+            byte[] encoded = encoder.encode(layer, 2);
+            assertTrue(encoded.length < layer.length / 2);
+            ByteBuf input = Unpooled.directBuffer().writeByte(7).skipBytes(1).writeBytes(encoded).writeInt(123);
+            try {
+                assertArrayEquals(layer, decoder.decode(input, layer.length));
+                assertEquals(123, input.readInt());
+            } finally {
+                input.release();
+            }
+            encoded[4] ^= 1;
+            reject(encoded, layer.length);
+        }
+        layer[1] = 15;
+        assertSame(layer, encoder.encode(layer, 2));
+    }
+
+    @Test
     void denseGridsPaddingAndUnknownWidthsRemainLiteral() {
         byte[] noisy = section(4, true);
         assertSame(noisy, encoder.encode(noisy, OFFSET));

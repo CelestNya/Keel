@@ -119,6 +119,8 @@ final class ChunkLayout {
             require(varInt(in) == 2048);
             in.skipBytes(2048);
             layout.append(2050, true);
+            // A two-byte length prefix distinguishes a nibble layer from a palette.
+            layout.descriptors[layout.count - 1] |= 2 << 16;
         }
     }
 

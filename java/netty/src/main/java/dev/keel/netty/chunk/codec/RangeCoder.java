@@ -9,6 +9,7 @@ import java.util.Arrays;
 /** Adaptive binary intervals shared by the grid writer and reader. Reset for each section. */
 final class RangeCoder {
     private static final long MASK = 0xffff_ffffL;
+    private static final int LIMIT = 128;
     private final int[] zeros;
     private final int[] totals;
     private long low;
@@ -45,12 +46,19 @@ final class RangeCoder {
     boolean bit(int context, boolean value) {
         long split = low + (high - low) * zeros[context] / totals[context];
         boolean one = output != null ? value : code > split;
-        totals[context]++;
+        // Start with half an observation per outcome. Age both counts together
+        // as the scan crosses material boundaries, keeping each outcome possible.
+        totals[context] += 2;
         if (one) {
             low = split + 1;
         } else {
             high = split;
-            zeros[context]++;
+            zeros[context] += 2;
+        }
+        if (totals[context] >= LIMIT) {
+            int zero = (zeros[context] + 1) >>> 1;
+            totals[context] = zero + ((totals[context] - zeros[context] + 1) >>> 1);
+            zeros[context] = zero;
         }
         // Write the common high byte as soon as no later symbol can change it.
         while ((low ^ high) < (1 << 24)) {
