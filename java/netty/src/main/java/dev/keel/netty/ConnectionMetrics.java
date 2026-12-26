@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -57,6 +58,8 @@ public final class ConnectionMetrics {
     private final VanillaTraffic vanillaTx;
     private volatile long streamBytesSent;
     private volatile long streamBytesReceived;
+    private volatile long lastInteraction;
+    private volatile long tcpQueryNanos;
     private TraceWriter trace;
     private TraceSettings traceSettings;
     private volatile boolean tracing;
@@ -125,10 +128,35 @@ public final class ConnectionMetrics {
 
     /** Called by the packet decoder hook for every decoded packet. Event loop only. */
     public void packetReceived(String type, ByteBuf buf, int index, int length) {
-        if (server && channel instanceof QuicChannel) {
-            ((QuicChannel) channel).observeInteraction(type);
+        if (server && optimized()) {
+            switch (type) {
+                case "attack":
+                case "interact":
+                case "player_action":
+                case "use_item":
+                case "use_item_on":
+                case "container_click":
+                    lastInteraction = System.nanoTime();
+                    break;
+                default:
+                    break;
+            }
         }
         packet(false, type, buf, index, length);
+    }
+
+    public boolean interacting(int holdMillis) {
+        long last = lastInteraction;
+        return last != 0 && System.nanoTime() - last < TimeUnit.MILLISECONDS.toNanos(holdMillis);
+    }
+
+    void tcpQueryNanos(long elapsed) {
+        tcpQueryNanos = elapsed;
+    }
+
+    /** Time to answer the uncompressed login query, before any terrain was sent. */
+    public long tcpQueryNanos() {
+        return tcpQueryNanos;
     }
 
     private void packet(boolean sent, String type, ByteBuf buf, int index, int length) {

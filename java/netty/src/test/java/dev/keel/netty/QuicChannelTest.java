@@ -138,9 +138,9 @@ class QuicChannelTest {
                     sender.eventLoop().submit(() -> {
                         ConnectionMetrics metrics = ConnectionMetrics.of(sender);
                         metrics.packetReceived("move_player_pos", Unpooled.EMPTY_BUFFER, 0, 0);
-                        assertFalse(sender.interacting());
+                        assertFalse(metrics.interacting(all.interactionHoldMillis()));
                         metrics.packetReceived("attack", Unpooled.EMPTY_BUFFER, 0, 0);
-                        assertTrue(sender.interacting());
+                        assertTrue(metrics.interacting(all.interactionHoldMillis()));
                         sender.setBandwidthLimited(true);
                         sender.write(Unpooled.buffer().writeByte(7));
                         sender.write(Unpooled.wrappedBuffer(terrain));

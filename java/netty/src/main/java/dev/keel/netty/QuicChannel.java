@@ -57,8 +57,6 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private volatile QuicConnection connection;
     private volatile long wireBytesSent;
     private volatile long wireBytesReceived;
-    private long interactionHoldNanos;
-    private volatile long interactionUntil;
     private volatile boolean bandwidthLimited;
     private NativeSession session;
     private int capabilities;
@@ -114,9 +112,6 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             int deadline = server ? 10000 : settings.quicTimeoutMillis();
             timeout = loop.schedule(() -> fail(new IOException("Keel handshake timeout")), deadline,
                     TimeUnit.MILLISECONDS);
-            if (server && settings.interactionAware()) {
-                interactionHoldNanos = TimeUnit.MILLISECONDS.toNanos(settings.interactionHoldMillis());
-            }
             session = KeelSession.create(settings, server, true);
             if (!server) {
                 connection = QuicConnection.connect(remote, settings.congestion(), deadline,
@@ -386,27 +381,6 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     /** Negotiated application features, available when the pipeline becomes active. */
     public boolean supports(int feature) {
         return (capabilities & feature) == feature;
-    }
-
-    void observeInteraction(String type) {
-        if (interactionHoldNanos == 0) return;
-        switch (type) {
-            case "attack":
-            case "interact":
-            case "player_action":
-            case "use_item":
-            case "use_item_on":
-            case "container_click":
-                interactionUntil = System.nanoTime() + interactionHoldNanos;
-                break;
-            default:
-                break;
-        }
-    }
-
-    public boolean interacting() {
-        long deadline = interactionUntil;
-        return deadline != 0 && deadline - System.nanoTime() > 0;
     }
 
     public void setBandwidthLimited(boolean limited) {

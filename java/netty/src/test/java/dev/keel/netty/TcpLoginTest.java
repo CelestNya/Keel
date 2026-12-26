@@ -132,6 +132,35 @@ class TcpLoginTest {
         }
     }
 
+    @Test void onlyNegotiatedServerboundActionsTriggerTheHold() {
+        ConnectionMetrics metrics = ConnectionMetrics.of(server);
+        metrics.packetReceived("player_action", Unpooled.EMPTY_BUFFER, 0, 0);
+        assertFalse(metrics.interacting(3000));
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        assertFalse(client.writeInbound(wireAfterQuery()));
+        assertFalse(server.writeInbound(wire(client)));
+        assertTrue(metrics.tcpQueryNanos() > 0);
+        metrics.packetReceived("move_player_pos", Unpooled.EMPTY_BUFFER, 0, 0);
+        assertFalse(metrics.interacting(3000));
+        metrics.packetReceived("player_action", Unpooled.EMPTY_BUFFER, 0, 0);
+        assertTrue(metrics.interacting(3000));
+        assertFalse(metrics.interacting(0));
+    }
+
+    @Test void removingEncoderFailsQueuedWritesAndReleasesDirectBuffers() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        assertFalse(client.writeInbound(wireAfterQuery()));
+        assertFalse(server.writeInbound(wire(client)));
+        ByteBuf pending = Unpooled.directBuffer().writeZero(1024);
+        io.netty.channel.ChannelFuture write = server.pipeline().context("prepender").write(pending);
+        assertFalse(write.isDone());
+        server.pipeline().remove("keel_encode");
+        assertInstanceOf(java.nio.channels.ClosedChannelException.class, write.cause());
+        assertEquals(0, pending.refCnt());
+        server.close().syncUninterruptibly();
+        assertNull(ChunkCache.stats(server));
+    }
+
     @Test void vanillaDeclineKeepsOriginalFramingAndUnrelatedAnswersPassThrough() {
         CompletableFuture<Void> waiting = query();
         ByteBuf query = wire(server);

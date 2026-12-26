@@ -22,6 +22,7 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
     private static final int TRANSACTION = 0xcba502;
     private final KeelConfig config;
     private final CompletableFuture<Void> waiting;
+    private final long started = System.nanoTime();
 
     private TcpLogin(KeelConfig config, CompletableFuture<Void> waiting) {
         this.config = config;
@@ -89,6 +90,8 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
         channel.closeFuture().addListener(ignored -> session.close());
         try {
             if (server) {
+                ConnectionMetrics metrics = ConnectionMetrics.of(channel);
+                if (metrics != null) metrics.tcpQueryNanos(System.nanoTime() - started);
                 if (packet.getByte(start + 4) != 1 || packet.readableBytes() != 20) {
                     throw new CorruptedFrameException("Invalid Keel TCP answer");
                 }

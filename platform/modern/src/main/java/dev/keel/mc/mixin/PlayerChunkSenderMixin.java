@@ -5,8 +5,10 @@ import dev.keel.core.chunk.ChunkMotion;
 import dev.keel.core.chunk.ChunkPacer;
 import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.core.chunk.FlightDeferral;
+import dev.keel.core.chunk.TcpChunkPacer;
 import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
+import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.QuicChannel;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -44,8 +46,7 @@ abstract class PlayerChunkSenderMixin {
     @Unique private FlightDeferral keel$flight;
     @Unique private FlightDeferral.View keel$view;
     @Unique private int keel$batches;
-    @Unique private long keel$tcpProbe;
-    @Unique private int keel$tcpWindow;
+    @Unique private TcpChunkPacer keel$tcp;
 
     @ModifyExpressionValue(method = "markChunkPendingToSend", at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z", remap = false))
@@ -92,22 +93,32 @@ abstract class PlayerChunkSenderMixin {
         }
         QuicChannel quic = channel instanceof QuicChannel q ? q : null;
         var stats = quic == null ? null : quic.quicStats();
-        if (!channel.isWritable() || (stats != null && stats.recovering())
-                || (quic == null && keel$tcpWindow > 0 && unacknowledgedBatches >= keel$tcpWindow)) {
+        if (!channel.isWritable() || (stats != null && stats.recovering())) {
             ci.cancel();
             return;
         }
         var server = player.level().getServer();
-        if (quic != null && keel$pacer == null) {
-            var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
-            keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, KeelMod.config().targetQueueMillis());
-        }
         keel$tick = server.getTickCount();
         keel$cursor = quic == null ? 0 : quic.wireBytesSent();
-        keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
-                stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
-                quic.interacting(), stats.queuedBytes(), stats.udpBytesSent());
-        if (quic != null) quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited());
+        var metrics = ConnectionMetrics.of(channel);
+        boolean interacting = KeelMod.config().interactionAware() && metrics != null
+                && metrics.interacting(KeelMod.config().interactionHoldMillis());
+        if (quic == null) {
+            if (keel$tcp == null) {
+                keel$tcp = new TcpChunkPacer(metrics == null ? 0 : metrics.tcpQueryNanos(),
+                        KeelMod.config().targetQueueMillis());
+            }
+            keel$limit = keel$tcp.limit(unacknowledgedBatches, interacting);
+        } else {
+            if (keel$pacer == null) {
+                var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
+                keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, KeelMod.config().targetQueueMillis());
+            }
+            keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
+                    stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
+                    interacting, stats.queuedBytes(), stats.udpBytesSent());
+            quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited());
+        }
         if (keel$limit == 0) {
             ci.cancel();
             return;
@@ -155,19 +166,14 @@ abstract class PlayerChunkSenderMixin {
     private void keel$sample(CallbackInfoReturnable<List<LevelChunk>> result) {
         if (keel$priority != null && keel$pacer != null) {
             keel$pacer.sent(keel$tick, keel$cursor, result.getReturnValue().size());
-        } else if (keel$priority != null && unacknowledgedBatches == 0 && !result.getReturnValue().isEmpty()) {
-            keel$tcpProbe = System.nanoTime();
+        } else if (keel$priority != null && keel$tcp != null && !result.getReturnValue().isEmpty()) {
+            keel$tcp.sent(System.nanoTime(), unacknowledgedBatches);
         }
     }
 
-    // Sample only the first batch after the queue drains. Queued batches would
-    // inflate the estimate and allow an ever larger backlog on slow links.
     @Inject(method = "onChunkBatchReceivedByClient", at = @At("HEAD"))
     private void keel$tcpAck(float requested, CallbackInfo ci) {
-        if (keel$tcpProbe == 0) return;
-        long elapsed = System.nanoTime() - keel$tcpProbe;
-        keel$tcpProbe = 0;
-        keel$tcpWindow = (int) Math.max(3, Math.min(10, 1 + elapsed / 50_000_000L));
+        if (keel$tcp != null) keel$tcp.acknowledged(System.nanoTime());
     }
 
     @ModifyArg(method = "collectChunksToSend", index = 1,
