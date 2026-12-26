@@ -1,27 +1,41 @@
 //! The sending half of a session.
 
-use super::{MAX_BATCH_LEN, SessionError, SessionStats};
-use crate::codec::Compressor;
+use super::{MAX_BATCH_LEN, SessionError, SessionStats, adaptive::Adaptive};
+use crate::codec::{CodecParams, Compressor};
 use crate::protocol::frame::{self, FrameKind};
 
 /// Encodes Minecraft bytes into Keel data frames.
 #[derive(Debug)]
 pub struct Encoder {
     compressor: Compressor,
+    adaptive: Option<Box<Adaptive>>,
     scratch: Vec<u8>,
     stats: SessionStats,
 }
 
 impl Encoder {
-    pub(super) fn new(compressor: Compressor, handshake_bytes: usize) -> Self {
+    pub(super) fn new(
+        compressor: Compressor,
+        handshake_bytes: usize,
+        high: Option<CodecParams>,
+    ) -> Self {
         let stats = SessionStats {
             wire_bytes_out: handshake_bytes as u64,
             ..SessionStats::default()
         };
         Self {
             compressor,
+            adaptive: high.map(|codec| Box::new(Adaptive::new(codec))),
             scratch: Vec::new(),
             stats,
+        }
+    }
+
+    /// Requests high compression for the next terrain write if negotiated by
+    /// the server. Passing false cancels the request without resetting history.
+    pub fn set_bandwidth_limited(&mut self, limited: bool) {
+        if let Some(adaptive) = &mut self.adaptive {
+            adaptive.set_bandwidth_limited(limited);
         }
     }
 
@@ -36,6 +50,7 @@ impl Encoder {
     /// Propagates compressor failures, after which the encoder must be discarded.
     pub fn encode(&mut self, payload: &[u8], out: &mut Vec<u8>) -> Result<(), SessionError> {
         let start = out.len();
+        let mut high = self.adaptive.as_mut().and_then(|a| a.select(payload.len()));
         for batch in payload.chunks(MAX_BATCH_LEN) {
             if batch.len() <= frame::RAW_LIMIT {
                 frame::put_header(out, FrameKind::Raw, batch.len());
@@ -43,7 +58,10 @@ impl Encoder {
                 continue;
             }
             self.scratch.clear();
-            self.compressor.compress(batch, &mut self.scratch)?;
+            match high.take() {
+                Some(adaptive) => adaptive.compress(batch, &mut self.scratch)?,
+                None => self.compressor.compress(batch, &mut self.scratch)?,
+            }
             frame::put_header(out, FrameKind::Data, self.scratch.len());
             out.extend_from_slice(&self.scratch);
         }

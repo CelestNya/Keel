@@ -1,6 +1,6 @@
 //! Batch compression with long-lived contexts.
 //!
-//! Every Keel direction owns exactly one [`Compressor`] / [`Decompressor`] pair for
+//! Each ordered history owns one [`Compressor`] / [`Decompressor`] pair for
 //! its whole lifetime. Batches are flushed but never end the underlying zstd frame, so
 //! later batches can reference data from earlier ones. That cross-packet context is
 //! where most of the bandwidth savings over vanilla's per-packet zlib come from.

@@ -35,6 +35,7 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
             native!("initialize", "(II)V", system::initialize),
             native!("sessionCreate", "(ZIIIII)J", session::create),
             native!("sessionWrite", "(JLjava/nio/ByteBuffer;II)I", session::write),
+            native!("sessionSetBandwidthLimited", "(JZ)V", session::set_bandwidth_limited),
             native!("sessionRead", "(JLjava/nio/ByteBuffer;II)I", session::read),
             native!("sessionCapabilities", "(J)I", session::capabilities),
             native!("sessionPeerAccepted", "(J)Z", session::peer_accepted),

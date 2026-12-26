@@ -1,14 +1,15 @@
 //! The receiving half of a session.
 
-use super::{MAX_BATCH_LEN, SessionError, SessionStats};
+use super::{CAPABILITY_ADAPTIVE_COMPRESSION, MAX_BATCH_LEN, SessionError, SessionStats, adaptive};
 use crate::codec::Decompressor;
 use crate::protocol::frame::{self, DEFAULT_MAX_FRAME_LEN, FrameKind};
-use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ServerHello};
+use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ProtocolError, ServerHello};
 
 /// Decodes Keel frames back into Minecraft bytes.
 #[derive(Debug)]
 pub struct Decoder {
     state: State,
+    high: Option<Decompressor>,
     max_peer_window_log: u8,
     capabilities: u32,
     pending: Vec<u8>,
@@ -54,6 +55,7 @@ impl Decoder {
         };
         Self {
             state,
+            high: None,
             max_peer_window_log,
             capabilities,
             pending: Vec::new(),
@@ -121,6 +123,13 @@ impl Decoder {
                     };
                     self.state = State::Established(self.accept_server_hello(&hello)?);
                     self.capabilities &= hello.capabilities;
+                    if self.capabilities & CAPABILITY_ADAPTIVE_COMPRESSION != 0 {
+                        let codec =
+                            adaptive::high_codec(hello.codec).ok_or(ProtocolError::Malformed(
+                                "adaptive compression requires server zstd level 3",
+                            ))?;
+                        self.high = Some(Decompressor::new(codec, self.max_peer_window_log)?);
+                    }
                     consumed += len;
                 }
                 State::Established(decompressor) => {
@@ -140,11 +149,20 @@ impl Decoder {
                             out.extend_from_slice(&rest[frame.body]);
                         }
                         FrameKind::Data => {
-                            decompressor.decompress(
-                                &rest[frame.body],
-                                out,
-                                MAX_BATCH_LEN.min(remaining),
-                            )?;
+                            let body = &rest[frame.body];
+                            let limit = MAX_BATCH_LEN.min(remaining);
+                            match (&mut self.high, body) {
+                                (Some(high), [adaptive::HIGH_STREAM, data @ ..]) => {
+                                    if data.is_empty() {
+                                        return Err(ProtocolError::Malformed(
+                                            "empty high stream batch",
+                                        )
+                                        .into());
+                                    }
+                                    high.decompress(data, out, limit.min(adaptive::MAX_HIGH_LEN))?;
+                                }
+                                _ => decompressor.decompress(body, out, limit)?,
+                            }
                         }
                     }
                     consumed += frame.consumed;

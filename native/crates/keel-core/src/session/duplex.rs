@@ -85,6 +85,15 @@ impl Session {
         }
     }
 
+    /// Hints that the next [`write`](Self::write) is bandwidth-limited terrain.
+    /// Only effective on an established server with adaptive compression agreed.
+    /// A false hint cancels a pending hint; neither call emits bytes.
+    pub fn set_bandwidth_limited(&mut self, limited: bool) {
+        if let State::Established { encoder, .. } = &mut self.state {
+            encoder.set_bandwidth_limited(limited);
+        }
+    }
+
     /// Encodes `payload` into frames queued in [`wire`](Self::wire).
     ///
     /// # Errors

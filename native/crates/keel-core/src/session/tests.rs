@@ -1,5 +1,6 @@
 use super::*;
 use crate::codec::CodecParams;
+use crate::protocol::frame::{self, FrameKind};
 use crate::protocol::{HelloStatus, ProtocolError};
 
 const ZSTD: CodecParams = CodecParams::Zstd {
@@ -175,7 +176,7 @@ fn bounds_aggregate_expansion_before_returning_to_java() {
 
 #[test]
 fn tiny_batches_preserve_stream_history_and_size_limits() {
-    use crate::protocol::frame::{self, FrameKind, RAW_LIMIT};
+    use crate::protocol::frame::RAW_LIMIT;
     let mut client = Session::new(Role::Client, config(ZSTD)).unwrap();
     let mut server = Session::new(Role::Server, config(ZSTD)).unwrap();
     pump(&mut client, &mut server, 1).unwrap();
@@ -224,4 +225,193 @@ fn features_require_both_peers_and_a_complete_reply() {
         pump(&mut server, &mut client, 1).unwrap();
         assert_eq!(client.capabilities(), agreed);
     }
+}
+
+fn connected(codec: CodecParams, offer: u32, support: u32) -> (Session, Session) {
+    let mut client = Session::new(
+        Role::Client,
+        SessionConfig {
+            capabilities: offer,
+            ..config(ZSTD)
+        },
+    )
+    .unwrap();
+    let mut server = Session::new(
+        Role::Server,
+        SessionConfig {
+            capabilities: support,
+            ..config(codec)
+        },
+    )
+    .unwrap();
+    pump(&mut client, &mut server, 7).unwrap();
+    pump(&mut server, &mut client, 7).unwrap();
+    (client, server)
+}
+
+fn data_body(session: &mut Session) -> &[u8] {
+    let wire = session.wire().as_slice();
+    let frame = frame::decode(wire, frame::DEFAULT_MAX_FRAME_LEN)
+        .unwrap()
+        .unwrap();
+    assert_eq!(frame.kind, FrameKind::Data);
+    assert_eq!(frame.consumed, wire.len());
+    &wire[frame.body]
+}
+
+#[test]
+fn adaptive_changes_real_bytes_and_preserves_order_and_history() {
+    use crate::codec::Compressor;
+    let cap = CAPABILITY_ADAPTIVE_COMPRESSION;
+    let (mut client, mut server) = connected(ZSTD, cap, cap);
+    assert_eq!(client.capabilities(), cap);
+    assert_eq!(server.capabilities(), cap);
+    // Synthetic eight-entry palette indices, not a terrain benchmark.
+    let mut state = 12345_u32;
+    let terrain: Vec<_> = (0..65536)
+        .map(|_| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 29) as u8
+        })
+        .collect();
+    let mut fixed3 = Compressor::new(ZSTD).unwrap();
+    let mut fixed6 = Compressor::new(CodecParams::Zstd {
+        level: 6,
+        window_log: 20,
+    })
+    .unwrap();
+    let warmup: Vec<_> = terrain.iter().map(|&index| index + 32).collect();
+    let mut normal = Vec::new();
+    let mut high = vec![adaptive::HIGH_STREAM];
+    fixed3.compress(&warmup, &mut normal).unwrap();
+    fixed6.compress(&terrain, &mut high).unwrap();
+    server.write(&warmup).unwrap();
+    assert_eq!(data_body(&mut server), normal);
+    pump(&mut server, &mut client, 337).unwrap();
+
+    let mut baseline = Compressor::new(ZSTD).unwrap();
+    baseline.compress(&warmup, &mut Vec::new()).unwrap();
+    let mut low = Vec::new();
+    baseline.compress(&terrain, &mut low).unwrap();
+    server.set_bandwidth_limited(true);
+    server.write(&terrain).unwrap();
+    assert_eq!(data_body(&mut server), high);
+    println!(
+        "{} input bytes: level 3 {}, level 6 including selector {}",
+        terrain.len(),
+        low.len(),
+        high.len()
+    );
+    assert!(high.len() < low.len());
+    pump(&mut server, &mut client, 337).unwrap();
+    // No new hint: immediately resume the original history, not a cold level 3.
+    let first_len = normal.len();
+    normal.clear();
+    fixed3.compress(&warmup, &mut normal).unwrap();
+    server.write(&warmup).unwrap();
+    assert_eq!(data_body(&mut server), normal);
+    assert!(normal.len() < first_len / 4);
+    pump(&mut server, &mut client, 3).unwrap();
+    assert_eq!(
+        client.app().take(),
+        [&warmup[..], &terrain, &warmup].concat()
+    );
+    assert_eq!(client.stats().wire_bytes_in, server.stats().wire_bytes_out);
+
+    // Replay the next level-6 block independently of the sender's wall-clock
+    // cooldown. The receiver must retain that history across the level-3 write.
+    high.truncate(1);
+    fixed6.compress(&terrain, &mut high).unwrap();
+    assert!(high.len() < low.len() / 4);
+    let mut wire = Vec::new();
+    frame::put_header(&mut wire, FrameKind::Data, high.len());
+    wire.extend_from_slice(&high);
+    client.read(&wire).unwrap();
+    assert_eq!(client.app().take(), terrain);
+}
+
+#[test]
+fn hints_require_both_peers_and_server_level_three() {
+    let cap = CAPABILITY_ADAPTIVE_COMPRESSION;
+    for (codec, offer, support) in [
+        (ZSTD, cap, 0),
+        (ZSTD, 0, cap),
+        (ZSTD, 0, 0),
+        (CodecParams::Identity, cap, cap),
+        (
+            CodecParams::Zstd {
+                level: 0,
+                window_log: 20,
+            },
+            cap,
+            cap,
+        ),
+        (
+            CodecParams::Zstd {
+                level: 6,
+                window_log: 20,
+            },
+            cap,
+            cap,
+        ),
+    ] {
+        let (mut client, mut server) = connected(codec, offer | 1, support | 1);
+        assert_eq!(client.capabilities(), 1);
+        assert_eq!(server.capabilities(), 1);
+        let mut expected = Vec::new();
+        let input = [adaptive::HIGH_STREAM; 8192];
+        crate::codec::Compressor::new(codec)
+            .unwrap()
+            .compress(&input, &mut expected)
+            .unwrap();
+        server.set_bandwidth_limited(true);
+        server.write(&input).unwrap();
+        assert_eq!(data_body(&mut server), expected);
+        pump(&mut server, &mut client, 100).unwrap();
+        assert_eq!(client.app().take(), input);
+    }
+}
+
+#[test]
+fn raw_cancelled_and_client_writes_do_not_switch() {
+    let cap = CAPABILITY_ADAPTIVE_COMPRESSION;
+    let (mut client, mut server) = connected(ZSTD, cap, cap);
+    for sender in [&mut client, &mut server] {
+        sender.set_bandwidth_limited(true);
+        sender.write(b"raw").unwrap();
+        assert_eq!(sender.wire().take(), b"\x04\x02raw");
+        for hint in [None, Some(false), Some(true)] {
+            if let Some(limited) = hint {
+                sender.set_bandwidth_limited(true);
+                sender.set_bandwidth_limited(limited);
+            }
+            sender.write(&[42; 4096]).unwrap();
+            let expected = hint == Some(true) && sender.role() == Role::Server;
+            assert_eq!(data_body(sender)[0] == adaptive::HIGH_STREAM, expected);
+            sender.wire().take();
+        }
+    }
+}
+
+#[test]
+fn high_stream_rejects_empty_and_oversized_batches() {
+    let cap = CAPABILITY_ADAPTIVE_COMPRESSION;
+    let (mut client, _) = connected(ZSTD, cap, cap);
+    assert!(matches!(
+        client.read(&[2, 1, adaptive::HIGH_STREAM]),
+        Err(SessionError::Protocol(_))
+    ));
+    let (mut client, _) = connected(ZSTD, cap, cap);
+    let mut body = vec![adaptive::HIGH_STREAM];
+    crate::codec::Compressor::new(ZSTD)
+        .unwrap()
+        .compress(&vec![0; adaptive::MAX_HIGH_LEN + 1], &mut body)
+        .unwrap();
+    let mut wire = Vec::new();
+    frame::put_header(&mut wire, FrameKind::Data, body.len());
+    wire.extend_from_slice(&body);
+    assert!(matches!(
+        client.read(&wire),
+        Err(SessionError::Codec(CodecError::OutputLimit { .. }))
+    ));
 }

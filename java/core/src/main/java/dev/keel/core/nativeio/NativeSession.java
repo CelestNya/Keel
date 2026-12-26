@@ -18,6 +18,8 @@ public final class NativeSession implements AutoCloseable {
 
     /** Hello capability for compact entity and light updates on the ordered stream. */
     public static final int CAPABILITY_PLAY = 2;
+    public static final int CAPABILITY_HEIGHTMAP = 4;
+    public static final int CAPABILITY_ADAPTIVE_COMPRESSION = 16;
 
     private long handle;
 
@@ -47,6 +49,11 @@ public final class NativeSession implements AutoCloseable {
     /** Features selected by both peers, or zero before acceptance. */
     public int capabilities() throws NativeException {
         return NativeBridge.sessionCapabilities(handle());
+    }
+
+    /** Hint for one negotiated, server-side terrain write. */
+    public void setBandwidthLimited(boolean limited) throws NativeException {
+        NativeBridge.sessionSetBandwidthLimited(handle(), limited);
     }
 
     /** Encodes Minecraft bytes; returns the number of wire bytes now pending. */

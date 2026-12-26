@@ -12,6 +12,7 @@
 //! * [`client_handshake`] / [`ServerHandshake`] — produce independent [`Encoder`] and
 //!   [`Decoder`] halves for transports that read and write concurrently.
 
+mod adaptive;
 mod buffer;
 mod decoder;
 mod duplex;
@@ -31,6 +32,9 @@ use crate::protocol::{HelloStatus, ProtocolError};
 ///
 /// Encoders split larger writes, decoders refuse batches that inflate beyond it.
 pub const MAX_BATCH_LEN: usize = 4 << 20;
+
+/// Both peers support a second, ordered zstd stream for server terrain writes.
+pub const CAPABILITY_ADAPTIVE_COMPRESSION: u32 = 0x10;
 
 /// Which side of the connection a session represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

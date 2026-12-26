@@ -58,6 +58,19 @@ pub(super) extern "system" fn create(
     })
 }
 
+pub(super) extern "system" fn set_bandwidth_limited(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    limited: jboolean,
+) {
+    guard(&mut env, |_| {
+        // SAFETY: Java confines sessions to their channel's event loop.
+        unsafe { session(handle)? }.set_bandwidth_limited(limited != 0);
+        Ok(())
+    });
+}
+
 pub(super) extern "system" fn write(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

@@ -26,6 +26,8 @@ final class NativeBridge {
 
     static native int sessionWrite(long session, ByteBuffer src, int offset, int length) throws NativeException;
 
+    static native void sessionSetBandwidthLimited(long session, boolean limited) throws NativeException;
+
     static native int sessionRead(long session, ByteBuffer src, int offset, int length) throws NativeException;
 
     static native int sessionCapabilities(long session) throws NativeException;

@@ -1,6 +1,8 @@
 //! Session establishment for both roles.
 
-use super::{Decoder, Encoder, SessionConfig, SessionError};
+use super::{
+    CAPABILITY_ADAPTIVE_COMPRESSION, Decoder, Encoder, SessionConfig, SessionError, adaptive,
+};
 use crate::codec::{CodecError, Compressor, Decompressor};
 use crate::protocol::{ClientHello, HelloStatus, PROTOCOL_VERSION, ServerHello};
 
@@ -22,7 +24,7 @@ pub fn client_handshake(
     let mut offer = ClientHello::new(config.codec);
     offer.capabilities = config.capabilities;
     offer.encode(&mut hello);
-    let encoder = Encoder::new(compressor, hello.len());
+    let encoder = Encoder::new(compressor, hello.len(), None);
     Ok((
         hello,
         encoder,
@@ -95,11 +97,19 @@ impl ServerHandshake {
         let mut reply = Vec::new();
         let mut answer = ServerHello::accepted(self.config.codec);
         answer.capabilities = hello.capabilities & self.config.capabilities;
+        let high = if answer.capabilities & CAPABILITY_ADAPTIVE_COMPRESSION != 0 {
+            adaptive::high_codec(self.config.codec)
+        } else {
+            None
+        };
+        if high.is_none() {
+            answer.capabilities &= !CAPABILITY_ADAPTIVE_COMPRESSION;
+        }
         answer.encode(&mut reply);
         let mut leftover = std::mem::take(&mut self.buffer);
         leftover.drain(..len);
         Ok(Some(Accepted {
-            encoder: Encoder::new(compressor, reply.len()),
+            encoder: Encoder::new(compressor, reply.len(), high),
             decoder: Decoder::established(
                 decompressor,
                 self.config.max_peer_window_log,
