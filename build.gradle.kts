@@ -10,3 +10,19 @@ tasks.register<Exec>("generateModIcon") {
         renderer.asFile, svg.asFile, icon.get().asFile,
     )
 }
+
+tasks.register<Sync>("collectModJars") {
+    group = "distribution"
+    description = "Collects one cross-platform jar per Minecraft version and loader."
+    val mode = providers.gradleProperty("keel.natives")
+    doFirst {
+        check(mode.get() != "host") { "Use -Pkeel.natives=release to build the distribution jars." }
+    }
+    for (node in project(":platform:modern").subprojects) {
+        dependsOn("${node.path}:build")
+        from(node.layout.buildDirectory.dir("libs")) {
+            include("keel-${project.property("mod.version")}+${node.name}.jar")
+        }
+    }
+    into(layout.buildDirectory.dir("bundles"))
+}

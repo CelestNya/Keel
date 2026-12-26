@@ -20,7 +20,7 @@ $build = "$PSScriptRoot\build\local"
 $classes = "$build\classes"
 $jar = "$build\keel-$version+1.21.1-neoforge.jar"
 if (Test-Path $classes) { Remove-Item -Recurse -Force $classes }
-New-Item -Type Directory -Force "$classes\natives\windows-x86_64", "$classes\META-INF" | Out-Null
+New-Item -Type Directory -Force "$classes\META-INF" | Out-Null
 
 $neo = "$Libraries\net\neoforged\neoforge\$neoVersion\neoforge-$neoVersion"
 $client = '1.21.1-20240808.144430'
@@ -46,11 +46,12 @@ function Invoke-KeelJavac($release, $sources) {
     & "$Jdk\bin\javac.exe" -proc:none -encoding UTF-8 --release $release -d $classes "@$argsFile"
     if ($LASTEXITCODE) { throw "Java $release compilation failed" }
 }
-Invoke-KeelJavac 8 (Get-ChildItem "$root\java\core\src\main\java", "$root\java\netty\src\main\java" -Recurse -Filter *.java)
+# Reuse the packed host library and private XZ decoder without building Minecraft through ModDev.
+& "$root\gradlew.bat" -p $root --configure-on-demand '-Pkeel.natives=host' ':java:core:shadowJar'
+if ($LASTEXITCODE) { throw 'Native core packaging failed' }
+[IO.Compression.ZipFile]::ExtractToDirectory("$root\java\core\build\libs\core-$version-all.jar", $classes)
+Invoke-KeelJavac 8 (Get-ChildItem "$root\java\netty\src\main\java" -Recurse -Filter *.java)
 Invoke-KeelJavac $deps['deps.java'] (Get-ChildItem "$shared\java", "$loader\java" -Recurse -Filter *.java)
-& cargo build --release --locked -p keel-jni --manifest-path "$root\native\Cargo.toml"
-if ($LASTEXITCODE) { throw 'Native build failed' }
-Copy-Item "$root\native\target\release\keel_jni.dll" "$classes\natives\windows-x86_64"
 Copy-Item "$shared\resources\assets" $classes -Recurse
 & "$Jdk\bin\java.exe" '-Djava.awt.headless=true' "$root\build-logic\tools\RenderIcon.java" "$root\docs\keel.svg" "$classes\assets\keel\icon.png"
 if ($LASTEXITCODE) { throw 'Mod icon generation failed' }

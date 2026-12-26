@@ -58,7 +58,7 @@ val bundled = configurations.register("bundled") { isTransitive = false }
 
 dependencies {
     implementation(project(":java:netty"))
-    bundled(project(":java:core"))
+    bundled(project(path = ":java:core", configuration = "shadowRuntimeElements"))
     bundled(project(":java:netty"))
 }
 

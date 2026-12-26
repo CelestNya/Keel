@@ -8,3 +8,6 @@ The native transport statically links third-party Rust crates (including
 quinn, rustls, ring and zstd) that are distributed under permissive licenses
 (MIT, Apache-2.0, ISC and BSD-3-Clause). The exact dependency set is pinned in
 native/Cargo.lock.
+
+The mod bundles XZ for Java (https://tukaani.org/xz/java.html), by the XZ
+for Java authors and contributors, under the BSD Zero Clause License (0BSD).

@@ -11,7 +11,9 @@ junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 netty-transport = { module = "io.netty:netty-transport", version.ref = "netty" }
 netty-handler = { module = "io.netty:netty-handler", version.ref = "netty" }
 netty-codec = { module = "io.netty:netty-codec", version.ref = "netty" }
+xz = { module = "org.tukaani:xz", version = "1.13" }
 
 [plugins]
 fabric-loom = { id = "net.fabricmc.fabric-loom-remap", version.ref = "fabric-loom" }
 moddev = { id = "net.neoforged.moddev", version.ref = "moddev" }
+shadow = { id = "com.gradleup.shadow", version = "9.6.1" }
