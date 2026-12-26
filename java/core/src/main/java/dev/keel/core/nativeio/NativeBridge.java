@@ -61,6 +61,9 @@ final class NativeBridge {
 
     static native boolean quicSend(long connection, ByteBuffer src, int offset, int length) throws NativeException;
 
+    static native int quicWriteSession(long connection, long session, ByteBuffer src, int offset, int length,
+                                       boolean terrain) throws NativeException;
+
     static native void quicClose(long connection, int code, String reason) throws NativeException;
 
     static native boolean quicStats(long connection, long[] out) throws NativeException;

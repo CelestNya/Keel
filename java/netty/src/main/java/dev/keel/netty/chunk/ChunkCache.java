@@ -31,6 +31,9 @@ public final class ChunkCache {
     private TerrainManifest manifest;
     private TerrainSnapshot snapshot;
     private TerrainStore store;
+    private Path directory;
+    private String scope;
+    private String dimension;
 
     private ChunkCache(Channel channel) {
         heightmaps = KeelSession.supports(channel, NativeSession.CAPABILITY_HEIGHTMAP);
@@ -46,11 +49,12 @@ public final class ChunkCache {
         if (channel.attr(KEY).setIfAbsent(cache) != null) {
             return;
         }
+        boolean regional = KeelSession.supports(channel, NativeSession.CAPABILITY_REGIONAL_OFFERS);
         if (server) {
-            cache.manifest = new TerrainManifest(cache.stats);
+            cache.manifest = new TerrainManifest(cache.stats, regional);
             channel.pipeline().addAfter(splitter, "keel_manifest", cache.manifest);
         } else {
-            cache.snapshot = new TerrainSnapshot();
+            cache.snapshot = new TerrainSnapshot(regional);
             channel.pipeline().addAfter(splitter, "keel_chunks",
                     new ChunkDecoder(cache.stats, cache.snapshot, cache.heightmaps, cache.extended));
         }
@@ -68,12 +72,35 @@ public final class ChunkCache {
         if (cache == null || cache.snapshot == null || cache.store != null) {
             return;
         }
+        cache.directory = directory;
+        cache.scope = scope;
         cache.snapshot.activate(entries -> cache.announce(channel, entries));
-        cache.store = new TerrainStore(directory, scope);
-        cache.store.load(entries -> {
+        cache.open(channel, scope);
+    }
+
+    /** Minecraft calls this in packet order on login and respawn. */
+    public static void dimension(Channel channel, String key) {
+        ChunkCache cache = channel.attr(KEY).get();
+        if (cache == null || cache.store == null || key.equals(cache.dimension)) return;
+        // Prefetch the ordinary overworld during configuration, preserving legacy files.
+        boolean initial = cache.dimension == null;
+        cache.dimension = key;
+        if (initial && key.equals("minecraft:overworld")) return;
+        if (!initial) cache.store.save(cache.snapshot.entries());
+        cache.snapshot.changeDimension();
+        cache.open(channel, key.equals("minecraft:overworld") ? cache.scope : cache.scope + "/dimension/" + key);
+    }
+
+    private void open(Channel channel, String name) {
+        TerrainStore current = new TerrainStore(directory, name);
+        store = current;
+        if (!snapshot.canOffer()) return;
+        current.load(entries -> {
             if (!entries.isEmpty() && channel.isActive()) {
                 try {
-                    channel.eventLoop().execute(() -> cache.snapshot.load(entries));
+                    channel.eventLoop().execute(() -> {
+                        if (store == current && channel.isActive()) snapshot.load(entries);
+                    });
                 } catch (RejectedExecutionException ignored) {
                     // The loop stopped while the snapshot was loading.
                 }
@@ -106,6 +133,7 @@ public final class ChunkCache {
     public static void encode(Channel channel, ByteBuf packet, int skyLayers, int blockLayers, boolean compact) {
         ChunkCache cache = channel.attr(KEY).get();
         if (cache != null && cache.manifest != null && eligible(packet.readableBytes())) {
+            long started = System.nanoTime();
             ChunkLayout layout = ChunkLayout.parse(packet, skyLayers, blockLayers, compact);
             if (layout == null) {
                 return;
@@ -115,6 +143,7 @@ public final class ChunkCache {
             }
             try {
                 cache.encoder.encode(packet, layout, cache.stats);
+                cache.stats.transformed(System.nanoTime() - started);
             } catch (RuntimeException error) {
                 // A partially advanced dictionary cannot safely serve another packet.
                 channel.close();

@@ -12,6 +12,7 @@
   "keel.debug.udp": "UDP rx %s tx %s",
   "keel.debug.chunks": "Keel cache: %s hits, %s disk, %s deltas, %s held",
   "keel.debug.savings": "Keel manifest %s | net saved before zstd: %s",
+  "keel.debug.decode": "Keel: %s chunks | decode %s ms avg, %s ms peak",
   "keel.traffic.local": "Singleplayer, no remote traffic",
   "keel.traffic.waiting": "Waiting for connection statistics",
   "keel.traffic.session": "Connected for %s",

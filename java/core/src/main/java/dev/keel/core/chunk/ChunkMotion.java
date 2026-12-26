@@ -62,12 +62,21 @@ public final class ChunkMotion {
     }
 
     public ChunkPriority priority(int centerX, int centerZ, double lookX, double lookZ, long rttMicros) {
+        return priority(centerX, centerZ, lookX, lookZ, rttMicros, 0, 0);
+    }
+
+    public ChunkPriority priority(int centerX, int centerZ, double lookX, double lookZ,
+                                  long rttMicros, long ackMicros, int pending) {
         double speed = Math.sqrt(vx * vx + vz * vz);
         if (speed <= MIN_SPEED) {
             return new ChunkPriority(centerX, centerZ, lookX, lookZ);
         }
         // Look ahead by a short render/loading allowance plus up to eight ticks of RTT.
         double ticks = 12 + Math.min(8, Math.max(0, rttMicros) / 50_000.0);
+        if (flying && pending > 0) {
+            // Extend the corridor for client processing and queued work. Avoid counting RTT twice.
+            ticks += Math.min(6, Math.max(0, ackMicros - rttMicros) / 50_000.0 + pending / 32.0);
+        }
         double lead = Math.min(MAX_LEAD, (speed - MIN_SPEED) * ticks / 16);
         return new ChunkPriority(centerX, centerZ, lookX, lookZ, vx / speed, vz / speed, lead);
     }

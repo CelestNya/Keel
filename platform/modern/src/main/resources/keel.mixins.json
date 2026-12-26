@@ -4,6 +4,7 @@
   "package": "dev.keel.mc.mixin",
   "compatibilityLevel": "JAVA_${java}",
   "mixins": [
+    "ChunkMapMixin",
     "CommandsMixin",
     "ConnectionAccessor",
     "ConnectionEncryptionMixin",

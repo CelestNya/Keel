@@ -59,6 +59,7 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
                 quic::connect
             ),
             native!("quicSend", "(JLjava/nio/ByteBuffer;II)Z", quic::send),
+            native!("quicWriteSession", "(JJLjava/nio/ByteBuffer;IIZ)I", quic::write_session),
             native!("quicClose", "(JILjava/lang/String;)V", quic::close),
             native!("quicStats", "(J[J)Z", quic::stats),
             native!("quicFree", "(J)V", quic::free),

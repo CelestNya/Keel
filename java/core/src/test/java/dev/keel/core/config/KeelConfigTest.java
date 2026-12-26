@@ -12,6 +12,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KeelConfigTest {
+    @Test void publicChannelsAreExplicitAndNewTransformsRespectMasterSwitches(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        KeelConfig defaults = KeelConfig.load(file);
+        assertTrue(defaults.publicChannels().isEmpty());
+        assertTrue(defaults.regionalOffers());
+        Files.write(file, java.util.Arrays.asList("payloadCache.channels=example:tags, *, invalid, example:tags, a:b/c",
+                "compression.play=false", "chunkCache.enabled=false"));
+        KeelConfig settings = KeelConfig.load(file);
+        assertEquals(2, settings.publicChannels().size());
+        assertTrue(settings.publicChannels().contains("a:b/c"));
+        assertFalse(settings.regionalOffers());
+        assertFalse(settings.playCompression());
+    }
+
     @Test
     void terrainPoliciesAreBoundedAndRespectTheirParentSwitches(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");

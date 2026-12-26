@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Event-loop owner of the one immutable offer and the independent next-login selection. */
+/** Append-only tokens stay pinned across dimension changes, including in-flight replies. */
 final class TerrainSnapshot {
     private static final int TRIGGER_RADIUS = 1;
     private static final int OFFER_RADIUS = 2;
@@ -17,8 +17,24 @@ final class TerrainSnapshot {
     private TerrainSelection selection;
     private Consumer<List<TerrainRange>> announce;
     private List<TerrainRange> candidates = Collections.emptyList();
-    private List<TerrainRange> advertised = Collections.emptyList();
+    private final List<TerrainRange> advertised = new ArrayList<>();
+    private final boolean regional;
+    private int offers;
     private TerrainCell position;
+
+    TerrainSnapshot() { this(false); }
+
+    TerrainSnapshot(boolean regional) { this.regional = regional; }
+
+    boolean canOffer() {
+        return offers < (regional ? 4 : 1) && advertised.size() < TerrainManifest.MAX_ENTRIES;
+    }
+
+    void changeDimension() {
+        position = null;
+        candidates = Collections.emptyList();
+        selection = new TerrainSelection();
+    }
 
     void activate(Consumer<List<TerrainRange>> announce) {
         this.announce = announce;
@@ -30,7 +46,7 @@ final class TerrainSnapshot {
     }
 
     void load(List<TerrainRange> entries) {
-        if (!advertised.isEmpty()) {
+        if (!canOffer()) {
             return;
         }
         candidates = entries;
@@ -54,7 +70,7 @@ final class TerrainSnapshot {
     }
 
     private void offerNearby() {
-        if (candidates.isEmpty() || candidates.stream()
+        if (!canOffer() || candidates.isEmpty() || candidates.stream()
                 .noneMatch(entry -> entry.cell().distance(position) <= TRIGGER_RADIUS)) {
             return;
         }
@@ -65,16 +81,29 @@ final class TerrainSnapshot {
                 nearby.add(entry);
             }
         }
-        candidates = Collections.emptyList();
-        if (nearby.size() > TerrainManifest.MAX_ENTRIES) {
+        int limit = TerrainManifest.MAX_ENTRIES - advertised.size();
+        if (regional && offers == 0 && nearby.size() < candidates.size()) limit -= 512;
+        if (nearby.size() > limit) {
             // Prioritize the whole trigger ring equally. The first chunk can lie
             // on a cell boundary. A stable sort preserves the cost rank in each ring.
             nearby.sort((a, b) -> Boolean.compare(b.cell().distance(position) > TRIGGER_RADIUS,
                     a.cell().distance(position) > TRIGGER_RADIUS));
-            nearby.subList(0, nearby.size() - TerrainManifest.MAX_ENTRIES).clear();
+            nearby.subList(0, nearby.size() - limit).clear();
         }
-        advertised = Collections.unmodifiableList(nearby);
-        announce.accept(advertised);
+        offers++;
+        advertised.addAll(nearby);
+        // Only keep distant candidates. Crossing a cell boundary must not
+        // immediately consume the reserve on the same group of nearby chunks.
+        List<TerrainRange> distant = new ArrayList<>();
+        if (canOffer()) {
+            for (int i = candidates.size() - 1; i >= 0 && distant.size() < TerrainManifest.MAX_ENTRIES - advertised.size(); i--) {
+                TerrainRange entry = candidates.get(i);
+                if (entry.cell().distance(position) > OFFER_RADIUS) distant.add(entry);
+            }
+            Collections.reverse(distant);
+        }
+        candidates = distant;
+        announce.accept(Collections.unmodifiableList(nearby));
     }
 
     byte[] resolve(int token) {

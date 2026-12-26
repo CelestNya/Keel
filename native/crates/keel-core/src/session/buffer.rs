@@ -39,6 +39,10 @@ impl OutputBuffer {
         self.read += n;
         if self.read == self.data.len() {
             self.data.clear();
+            // Release one-off login bursts without reallocating on ordinary batches.
+            if self.data.capacity() > 1 << 20 {
+                self.data = Vec::new();
+            }
             self.read = 0;
         }
     }
@@ -71,6 +75,16 @@ impl OutputBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_storage_is_released_only_after_the_last_read() {
+        let mut buf = OutputBuffer::default();
+        buf.writer().resize((1 << 20) + 1, 7);
+        buf.consume(1 << 20);
+        assert_eq!(buf.as_slice(), &[7]);
+        buf.consume(1);
+        assert_eq!(buf.data.capacity(), 0);
+    }
 
     #[test]
     fn drains_in_order_and_reclaims_storage() {

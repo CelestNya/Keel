@@ -211,6 +211,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     private void receive(ByteBuf bytes) throws IOException {
+        long started = System.nanoTime();
         wireBytesReceived += bytes.readableBytes();
         int count;
         try {
@@ -230,6 +231,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 sendWire(session.pendingWire());
             }
         }
+        ConnectionMetrics metrics = ConnectionMetrics.of(this);
+        if (metrics != null) metrics.decoded(System.nanoTime() - started);
         if (!active && session.peerAccepted()) {
             timeout.cancel(false);
             if (!claim.getAsBoolean()) {
@@ -349,10 +352,17 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     private void encode(ByteBuffer data, int length, boolean terrain) throws IOException {
-        if (terrain) {
-            session.setBandwidthLimited(true);
+        long started = System.nanoTime();
+        if (encrypt == null) {
+            int written = connection.writeSession(session, data, terrain);
+            wireBytesSent += Math.abs(written);
+            writePaused = written < 0;
+        } else {
+            if (terrain) session.setBandwidthLimited(true);
+            sendWire(session.write(data, 0, length));
         }
-        sendWire(session.write(data, 0, length));
+        ConnectionMetrics metrics = ConnectionMetrics.of(this);
+        if (metrics != null) metrics.encoded(System.nanoTime() - started);
     }
 
     private void sendWire(int count) throws IOException {

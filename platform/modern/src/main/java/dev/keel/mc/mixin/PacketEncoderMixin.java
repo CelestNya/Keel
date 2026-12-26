@@ -7,6 +7,7 @@ import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.TcpLogin;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.play.PlayCompression;
+import dev.keel.netty.play.PayloadCache;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.PacketEncoder;
@@ -36,6 +37,10 @@ abstract class PacketEncoderMixin {
             return;
         }
         if (!metrics.optimized()) return;
+        if ("custom_payload".equals(name)) {
+            PayloadCache cache = PayloadCache.of(ctx.channel());
+            if (cache != null && cache.encode(out, KeelMod.config().publicChannels())) return;
+        }
         if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
             //? if >=26.3 {
             /*var light = chunk.lightData();

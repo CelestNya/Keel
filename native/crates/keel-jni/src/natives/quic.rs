@@ -141,6 +141,42 @@ pub(super) extern "system" fn send(
     })
 }
 
+/// Keep encoded bytes in Rust when no Java stream cipher needs to inspect them.
+pub(super) extern "system" fn write_session(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    session: jlong,
+    src: JByteBuffer<'_>,
+    offset: jint,
+    length: jint,
+    terrain: jboolean,
+) -> jint {
+    guard(&mut env, |env| {
+        // SAFETY: Java holds the connection monitor and confines the separate
+        // session handle to the owning channel's event loop until this returns.
+        let connection = unsafe { connection(handle)? };
+        // SAFETY: the session is live and exclusively owned by this event loop.
+        let session = unsafe { handle::as_mut::<keel_core::session::Session>(session)? };
+        if terrain != 0 {
+            session.set_bandwidth_limited(true);
+        }
+        session.write(direct_slice(env, &src, offset, length)?)?;
+        let wire = session.wire();
+        let n = wire.len();
+        if n == 0 {
+            return Ok(0);
+        }
+        // Copy only the live prefix. Moving the backing Vec could pin a large
+        // login allocation in the recovery queue for each small play write.
+        let bytes = Bytes::copy_from_slice(wire.as_slice());
+        wire.consume(n);
+        let paused = connection.send_with_pressure(bytes)?;
+        let size = super::to_jint(n);
+        Ok(if paused { -size } else { size })
+    })
+}
+
 pub(super) extern "system" fn close(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

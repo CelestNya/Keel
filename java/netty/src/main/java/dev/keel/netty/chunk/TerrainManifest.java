@@ -19,9 +19,17 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
     static final int MAX_ENTRIES = 2048;
     private final Map<ByteBuffer, Integer> tokens = new HashMap<>();
     private final ChunkStats stats;
+    private final boolean regional;
+    private int entries;
+    private int offers;
 
     TerrainManifest(ChunkStats stats) {
+        this(stats, false);
+    }
+
+    TerrainManifest(ChunkStats stats, boolean regional) {
         this.stats = stats;
+        this.regional = regional;
     }
 
     /** Copy the precomputed lookup IDs in pinned token order. */
@@ -39,7 +47,13 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
     }
 
     int lookup(byte[] data) {
-        return tokens.isEmpty() ? 0 : tokens.getOrDefault(ByteBuffer.wrap(TerrainStore.digest(data), 0, ID_BYTES), 0);
+        return lookup(data, null);
+    }
+
+    int lookup(byte[] data, TerrainHistory.Version shared) {
+        if (tokens.isEmpty()) return 0;
+        byte[] digest = shared == null ? TerrainStore.digest(data) : shared.digest();
+        return tokens.getOrDefault(ByteBuffer.wrap(digest, 0, ID_BYTES), 0);
     }
 
     @Override
@@ -51,16 +65,17 @@ final class TerrainManifest extends MessageToMessageDecoder<ByteBuf> {
         }
         in.skipBytes(5);
         int length = in.readableBytes();
-        if (!tokens.isEmpty() || length == 0 || length % ID_BYTES != 0
-                || length > MAX_ENTRIES * ID_BYTES) {
+        if (offers >= (regional ? 4 : 1) || length == 0 || length % ID_BYTES != 0
+                || length > (MAX_ENTRIES - entries) * ID_BYTES) {
             ctx.close();
             throw new CorruptedFrameException("Invalid or repeated terrain manifest");
         }
         stats.manifest(length + 5);
-        for (int id = -1; in.isReadable(); id--) {
+        offers++;
+        while (in.isReadable()) {
             byte[] hash = new byte[ID_BYTES];
             in.readBytes(hash);
-            tokens.put(ByteBuffer.wrap(hash), id);
+            tokens.put(ByteBuffer.wrap(hash), -(++entries));
         }
     }
 }

@@ -34,12 +34,15 @@
 - 宽限期内玩家仍在世界中，游戏超时和队列上限仍然生效。主动退出、被踢或服务器重启会终止会话。
   详见[恢复限制](docs/architecture.md#session-recovery)。
 - 未安装 Mod 的玩家仍可通过原版 TCP 进服。
+- NeoForge 专用服开启 `advertiseDedicatedServerToLan=true` 时，若只监听回环地址（例如 `server-ip=127.0.0.1`），
+  局域网房间公告仅发给本机。其他绑定地址沿用 NeoForge 的局域网组播。
 - 在游戏中按住 `F3` 再按 `K`，或单按反斜杠 `\`，开关左上角的流量面板。Mac 若将 F3 用作系统快捷键，可试 `Fn+F3+K`。
   在「控制 → 按键绑定」中修改组合键的第二个键（26.3 在「调试」下，1.21.1 在「杂项」下），或在「杂项」下修改单键。
   26.3 会跟随游戏的调试修饰键。面板、F3 网络统计和按键名跟随游戏语言（简体中文或英文）。
   `F1` 会隐藏 HUD。单人世界使用本地连接，只显示状态，不计算网络流量。
   面板每秒更新，速率取近 5 秒平均值，累计流量从连接建立开始计算。客户端对同一批游戏包抽样模拟原版
   zlib 压缩（默认阈值 256 字节），与 Keel 实测数据流比较；负节省率表示多用流量。
+  登录时的大型模组同步可能使预估值和累计节省率产生明显偏差。可用原版 TCP 连接[核对基准](docs/measurement.md#checking-the-hud-estimate)。
   UDP 收发量单独列出，包含 QUIC 开销和重传，不含 IP/UDP 包头。增强 TCP 显示节省率但不显示 UDP，原版 TCP 仅显示实测值。
 - 按 F3 可查看传输方式和流量速率。管理员可用 `/keel status` 查看原生库状态、实际监听的 UDP 端口和三种连接的数量，
   也可使用 `/keel stats`、`/keel packets`
@@ -50,10 +53,16 @@
   在 Windows 上开服时，请在防火墙中允许游戏端口的 UDP 入站流量，重启后检查服务端日志是否出现 `QUIC listening on udp/`。
 - `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
+- `/keel diagnose`、`/keel chunks` 和 `/keel performance` 显示当前连接的排队、区块确认和编解码耗时。
+  `/keel payloads` 按压缩前流量列出模组通道，不录制包内容。
 - `compression.play=true` 默认开启[实体同步与光照增量压缩](docs/measurement.md#play-traffic)。
   双方协商成功后，服务端无损压缩实体移动、朝向、速度、传送及独立光照更新。
   如果多个模组通道交错发送小包，双方支持时还会用短编号代替重复的下行通道名，无需模组注册表或额外等待。
   不改变视距、同步频率或游戏逻辑。任一端设为 `false` 即可关闭，区块缓存仍可独立使用。
+- `payloadCache.channels` 默认留空。若要缓存大型**公开**同步数据，在两端明确列出可信的通道名，
+  例如 `payloadCache.channels=example:public_recipes,example:public_tags`。需要开启 `compression.play`。
+  客户端会在 `.keel/terrain/public/` 下每份快照最多保存 512 KiB 正文，并向服务端发送内容标识。
+  请勿添加含有凭据、私人信息或玩家专属数据的通道。清空该项可停用此功能。
 - `chunkCache.enabled=true` 默认开启[区块去重](docs/architecture.md#chunk-deduplication)，需要两端都支持。
   `chunkCache.retention=true` 将每端每连接的会话缓存数据上限提高到 10 MiB，
   全部分段命中时使用[紧凑的重访记录](docs/measurement.md#revisit-and-payload-replay)，不延迟原版卸载。
@@ -69,7 +78,8 @@
   按服务器和玩家隔离，最多保留 8 份快照，每份最多 16 MiB 数据。剩余空间会保留更早登录的分段。
   客户端在本地记录分段的大致位置。再次登录后，收到附近区块时才向该服发送相关区域的分段标识，
   最多 32 KiB，清单中不包含坐标。
-  设为 `false` 可关闭磁盘读写和摘要发送。退出游戏后删除该目录即可清空缓存。
+  `chunkCache.regionalOffers=true` 允许双方在玩家移动时分最多四批发送清单，总额度保持不变。各维度分别保存快照。
+  将 `chunkCache.persistent` 设为 `false` 可关闭地形缓存读写和摘要发送。退出游戏后删除该目录即可清空缓存。
 - 服务端默认开启 `chunks.prioritize=true`，优先发送玩家附近的区块。
   高速移动时根据实际位移和往返延迟预测路线，侧头观察时仍优先发送沿途区块。
   服务端根据 QUIC 拥塞窗口、往返延迟和近期压缩大小[调整每批区块数量](docs/measurement.md#play-latency-during-chunk-loading)，

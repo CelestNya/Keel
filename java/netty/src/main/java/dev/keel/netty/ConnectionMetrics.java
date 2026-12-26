@@ -1,9 +1,11 @@
 package dev.keel.netty;
 
+import dev.keel.core.chunk.BatchFeedback;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
+import dev.keel.netty.play.PayloadCache;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
@@ -54,6 +56,14 @@ public final class ConnectionMetrics {
     private final boolean server;
     private final long openedMillis = System.currentTimeMillis();
     private final Map<String, PacketCounter> packets = new ConcurrentHashMap<>();
+    private final Map<String, PacketCounter> payloads;
+    private volatile BatchFeedback feedback;
+    private volatile long firstChunkMillis = -1;
+    private volatile long encodeNanos;
+    private volatile long encodeBatches;
+    private volatile long decodeNanos;
+    private volatile long decodeBatches;
+    private volatile long peakEncodeNanos;
     private final VanillaTraffic vanillaRx;
     private final VanillaTraffic vanillaTx;
     private volatile long streamBytesSent;
@@ -67,6 +77,7 @@ public final class ConnectionMetrics {
     private ConnectionMetrics(Channel channel, boolean server) {
         this.channel = channel;
         this.server = server;
+        payloads = server ? new ConcurrentHashMap<>() : java.util.Collections.emptyMap();
         boolean compare = !server;
         vanillaRx = compare ? new VanillaTraffic() : null;
         vanillaTx = compare ? new VanillaTraffic() : null;
@@ -150,6 +161,32 @@ public final class ConnectionMetrics {
         return last != 0 && System.nanoTime() - last < TimeUnit.MILLISECONDS.toNanos(holdMillis);
     }
 
+    /** Server thread only, shared between tracking and the corresponding sender. */
+    public BatchFeedback trackBatches() {
+        if (feedback == null) feedback = new BatchFeedback();
+        return feedback;
+    }
+    public BatchFeedback feedback() { return feedback; }
+    public PayloadCache payloadCache() { return PayloadCache.of(channel); }
+    public List<PacketCounter> payloads() { return new ArrayList<>(payloads.values()); }
+    public long firstChunkMillis() { return firstChunkMillis; }
+    public long encodeBatches() { return encodeBatches; }
+    public long decodeBatches() { return decodeBatches; }
+    public long encodeNanos() { return encodeNanos; }
+    public long decodeNanos() { return decodeNanos; }
+    public long peakEncodeNanos() { return peakEncodeNanos; }
+
+    void encoded(long nanos) {
+        encodeNanos += nanos;
+        encodeBatches++;
+        peakEncodeNanos = Math.max(peakEncodeNanos, nanos);
+    }
+
+    void decoded(long nanos) {
+        decodeNanos += nanos;
+        decodeBatches++;
+    }
+
     void tcpQueryNanos(long elapsed) {
         tcpQueryNanos = elapsed;
     }
@@ -165,6 +202,13 @@ public final class ConnectionMetrics {
             counter = packets.computeIfAbsent(type, PacketCounter::new);
         }
         counter.record(sent, length);
+        if (server && "custom_payload".equals(type)) {
+            String name = PayloadChannel.name(buf, index, length);
+            if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
+            payloads.computeIfAbsent(name, PacketCounter::new).record(sent, length);
+        } else if (firstChunkMillis < 0 && "level_chunk_with_light".equals(type)) {
+            firstChunkMillis = System.currentTimeMillis() - openedMillis;
+        }
         if (vanillaRx != null && (optimized() || !vanillaRx.compressed())) {
             if (!sent && ("game_profile".equals(type) || "login_finished".equals(type))) {
                 vanillaRx.enableCompression(true);

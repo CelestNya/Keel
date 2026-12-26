@@ -1,9 +1,9 @@
 # Flight chunk scheduling
 
-On Fabric 1.21.1 and 26.3, `chunks.flightDeferral=true` lets the server
-briefly delay newly ready terrain behind a fast, steadily flying QUIC player.
+On Fabric and NeoForge, `chunks.flightDeferral=true` lets the server
+briefly delay newly ready terrain behind a fast, steadily flying Keel player.
 Set it to `false` to keep pacing and ranking without the delay. Turning off
-`chunks.prioritize` disables all three. TCP uses vanilla selection.
+`chunks.prioritize` disables all three. Vanilla TCP uses vanilla selection.
 
 ## When chunks wait
 
@@ -25,7 +25,7 @@ During steady flight a candidate must satisfy all of these conditions to wait:
   Looking backward does not reverse the prediction. The central 3x3 also
   retains first priority in ranking.
 - It is inside the player's current tracking view but would leave it after
-  advancing two chunks along the heading, rounded per axis. Keel translates
+  advancing one to two chunks along the heading, rounded per axis. Keel translates
   the candidate in the opposite direction and calls the actual tracking
   view's `contains` method. This preserves each version's radius and edge
   shape. An unknown view or a center mismatch disables filtering for the batch.

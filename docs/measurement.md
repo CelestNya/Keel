@@ -28,10 +28,48 @@ The stream ratio compares received stream bytes with uncompressed packet bytes.
 
 - `/keel status`: native library availability, bound UDP ports, TCP upgrade setting and counts by transport. A bound port does not establish remote reachability.
 - `/keel stats`: per player, the transport, the connection age, stream totals and average rates, plus QUIC path statistics.
+- `/keel payloads`: largest live custom payload channels by combined uncompressed bytes, plus negotiated block reuse and offer costs. The server keeps up to 128 distinct names per connection and merges the rest into `<other>`. No packet contents are recorded by this command.
+- `/keel chunks`: first outgoing chunk time since connection open, pending count, batch ACK times, client demand, conditional budget cuts, range reuse and transform wall time. The server samples tracking-request to readiness and readiness to selection with 256 position slots. Collisions can discard samples. The first interval includes loading or generation as needed. Batch times start at selection and include serialization, client processing and server tick alignment. They do not isolate generation or client rendering. Client F3 shows local chunk reconstruction time.
+- `/keel performance`: stream read/write counts and wall times, and QUIC send backlog. Writes include preparing transport output. Reads end after the session decoder, before Minecraft dispatch. Both use local wall time, not thread CPU.
+- `/keel diagnose`: both chunk and performance reports alongside the server's mean tick time. Compare rising ACK times with transport RTT, backlog and tick time before attributing a stall.
 - `/keel packets [sent|received]`: the packet types with the most uncompressed bytes since startup, across all connections.
 
 QUIC counts a packet as lost when it is declared lost, including spurious
 declarations, so its loss rate can exceed the rate a simulator was set to.
+
+## Checking the HUD estimate
+
+The HUD measures Keel stream bytes. For the vanilla comparison it counts
+small packets with their frame headers and samples packets of at least
+256 bytes after login compression starts. For each packet type and direction
+it tries the first two and one random packet per subsequent group of eight.
+A background worker compresses samples separately with zlib. Other packets
+use a moving average of framed bytes divided by original bytes. A burst of
+large, dissimilar `custom_payload` packets can skew the estimate during
+login. This error carries into the session total even after the five-second
+rate settles. Different server compression settings also affect the comparison.
+
+To check the baseline, disable both `quic.enabled` and `tcp.enabled` for
+the test, restart and confirm `Vanilla TCP` in `/keel status`. With the same
+world, player position and view distance, measure the change in cumulative
+received bytes over a fixed interval. Repeat with Keel enabled, separating
+login from play. For each run divide bytes by elapsed seconds, then calculate
+`100 * (1 - Keel rate / vanilla rate)`. Record chunk counts and activity so
+that changes in workload are visible. Compare stream bytes on both sides;
+the separate UDP figure includes QUIC transport overhead.
+
+## NeoForge LAN discovery check
+
+1. On a dual-stack host, run a NeoForge dedicated server with Keel,
+   `server-ip=127.0.0.1` and `advertiseDedicatedServerToLan=true`. Use a
+   non-default game port to detect accidental hard-coding.
+2. Open Multiplayer on the same machine with the client's usual network
+   preferences (including `-Djava.net.preferIPv6Addresses=system` on Windows).
+   Check that the discovered room resolves to `127.0.0.1` and the selected
+   port. Join via the discovered entry and verify the destination in the
+   client log. A server-list status ping alone does not verify login.
+3. Repeat with advertising off. Reopen Multiplayer to discard old entries.
+   The room should disappear and direct connections should still work.
 
 ## Measuring chunk deduplication
 

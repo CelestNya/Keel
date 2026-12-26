@@ -12,6 +12,7 @@
   "keel.debug.udp": "UDP 下载 %s 上传 %s",
   "keel.debug.chunks": "Keel 缓存：命中 %s，磁盘引用 %s，差量 %s，占用 %s",
   "keel.debug.savings": "Keel 清单 %s | Zstd 压缩前净节省 %s",
+  "keel.debug.decode": "Keel：%s 个区块 | 解码平均 %s ms，峰值 %s ms",
   "keel.traffic.local": "单人世界，无远程网络流量",
   "keel.traffic.waiting": "正在等待连接统计",
   "keel.traffic.session": "已连接 %s",

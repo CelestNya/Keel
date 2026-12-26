@@ -92,6 +92,9 @@ public final class KeelDebugInfo {
                     chunks.persistentHits(), chunks.deltas(), TrafficFormat.bytes(chunks.retainedBytes())));
             cached.add(I18n.get("keel.debug.savings", TrafficFormat.bytes(chunks.manifestBytes()),
                     (saved < 0 ? "-" : "") + TrafficFormat.bytes(Math.abs(saved))));
+            cached.add(I18n.get("keel.debug.decode", chunks.packets(),
+                    String.format(Locale.ROOT, "%.2f", chunks.transformNanos() / 1e6 / chunks.packets()),
+                    String.format(Locale.ROOT, "%.2f", chunks.peakTransformNanos() / 1e6)));
         }
     }
 }

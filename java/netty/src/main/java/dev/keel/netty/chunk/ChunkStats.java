@@ -10,6 +10,19 @@ public final class ChunkStats {
     private volatile long saved;
     private volatile int retained;
     private volatile int manifestBytes;
+    private volatile long transformNanos;
+    private volatile long peakTransformNanos;
+    private volatile long sharedRanges;
+
+    void transformed(long nanos) {
+        transformNanos += nanos;
+        peakTransformNanos = Math.max(peakTransformNanos, nanos);
+    }
+
+    void shared(int count) { sharedRanges += count; }
+    public long sharedRanges() { return sharedRanges; }
+    public long transformNanos() { return transformNanos; }
+    public long peakTransformNanos() { return peakTransformNanos; }
 
     void record(int count, int references, int persistent, int patches, int delta, int bytes) {
         blocks += count;
@@ -22,7 +35,7 @@ public final class ChunkStats {
     }
 
     void manifest(int length) {
-        manifestBytes = length;
+        manifestBytes += length;
     }
 
     /** Uplink control bytes before length framing and zstd. */

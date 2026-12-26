@@ -72,6 +72,27 @@ class TerrainSelectionTest {
     }
 
     @Test
+    void negotiatedOffersAppendTokensWithinOneSharedBudget() {
+        ChunkStats stats = new ChunkStats();
+        TerrainManifest manifest = new TerrainManifest(stats, true);
+        EmbeddedChannel server = new EmbeddedChannel(manifest);
+        try {
+            byte[] bytes = range(1024);
+            for (int i = 0; i < 4; i++) {
+                assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15)
+                        .writeBytes(TerrainStore.digest(bytes), 0, 16).writeZero(511 * 16)));
+                assertEquals(-1 - 512 * i, manifest.lookup(bytes));
+            }
+            assertEquals(32768 + 20, stats.manifestBytes());
+            assertThrows(CorruptedFrameException.class, () -> server.writeInbound(
+                    Unpooled.buffer().writeInt(-1).writeByte(15).writeZero(16)));
+            assertFalse(server.isOpen());
+        } finally {
+            server.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void malformedIdentifierLengthsCloseTheChannel() {
         for (int length : new int[]{0, 15, 17, 32768 + 16}) {
             EmbeddedChannel server = new EmbeddedChannel(new TerrainManifest(new ChunkStats()));

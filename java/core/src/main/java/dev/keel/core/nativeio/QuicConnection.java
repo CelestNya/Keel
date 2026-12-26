@@ -28,6 +28,12 @@ public final class QuicConnection implements AutoCloseable {
         return NativeBridge.quicSend(handle, bytes, bytes.position(), bytes.remaining());
     }
 
+    /** Event loop only. Negative results signal backpressure; magnitude is the stream byte count. */
+    public synchronized int writeSession(NativeSession session, ByteBuffer bytes, boolean terrain) throws NativeException {
+        if (handle == 0) throw new IllegalStateException("connection is closed");
+        return NativeBridge.quicWriteSession(handle, session.handle(), bytes, bytes.position(), bytes.remaining(), terrain);
+    }
+
     /** Current transport statistics, or {@code null} before the handshake or after close. */
     public synchronized QuicStats stats() throws NativeException {
         if (handle == 0) {

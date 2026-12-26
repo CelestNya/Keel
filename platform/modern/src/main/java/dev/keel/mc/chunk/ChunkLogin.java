@@ -2,6 +2,7 @@ package dev.keel.mc.chunk;
 
 import dev.keel.mc.KeelMod;
 import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.play.PayloadCache;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
 import net.minecraft.network.protocol.Packet;
@@ -17,7 +18,7 @@ public final class ChunkLogin {
     }
 
     public static void observe(Channel channel, Packet<?> packet) {
-        if (!KeelMod.config().persistentChunks()) {
+        if (!KeelMod.config().persistentChunks() && KeelMod.config().publicChannels().isEmpty()) {
             return;
         }
         if (packet instanceof ClientIntentionPacket intent) {
@@ -31,7 +32,9 @@ public final class ChunkLogin {
         } else if (packet instanceof ServerboundLoginAcknowledgedPacket) {
             String scope = channel.attr(SCOPE).getAndSet(null);
             if (scope != null) {
-                ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
+                PayloadCache cache = PayloadCache.of(channel);
+                if (cache != null) cache.start(channel, KeelMod.chunkDirectory(), scope, KeelMod.config().publicChannels());
+                if (KeelMod.config().persistentChunks()) ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
             }
         }
     }

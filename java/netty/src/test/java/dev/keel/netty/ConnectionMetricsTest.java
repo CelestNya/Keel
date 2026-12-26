@@ -31,6 +31,28 @@ class ConnectionMetricsTest {
     }
 
     @Test
+    void payloadNamesAreBoundedAndDoNotChangePacketIndices() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        ConnectionMetrics metrics = ConnectionMetrics.install(channel, true);
+        ByteBuf packet = Unpooled.buffer();
+        try {
+            for (int i = 0; i < 400; i++) {
+                byte[] name = ("example:channel_" + i).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                packet.clear().writeInt(0).writeByte(0x80).writeByte(1).writeByte(name.length).writeBytes(name);
+                metrics.packetSent("custom_payload", packet, 4, packet.writerIndex() - 4);
+                assertEquals(0, packet.readerIndex());
+            }
+            assertEquals(129, metrics.payloads().size());
+            assertEquals(400, metrics.payloads().stream().mapToLong(PacketCounter::sentPackets).sum());
+            assertNull(PayloadChannel.name(packet, 4, 2));
+            assertNull(PayloadChannel.name(packet, 4, 4));
+        } finally {
+            packet.release();
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void countsStreamBytesAtThePipelineHead() {
         EmbeddedChannel channel = new EmbeddedChannel();
         ConnectionMetrics metrics = ConnectionMetrics.install(channel, true);

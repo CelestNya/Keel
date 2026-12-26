@@ -25,8 +25,8 @@ final class TerrainSelection {
         final long seen;
         final long rank;
 
-        Entry(TerrainRange range, long seen, long rank) {
-            this.key = range.identifier();
+        Entry(TerrainRange range, ByteBuffer key, long seen, long rank) {
+            this.key = key;
             this.range = range;
             this.seen = seen;
             this.rank = rank;
@@ -45,14 +45,22 @@ final class TerrainSelection {
             return;
         }
         // A large, varied range earns up to 4096 observations of extra lifetime.
-        // A repeated observation refreshes recency without multiplying its weight.
+        // Repeated observations receive a separate capped bonus.
         long seen = ++sequence;
         long rank = seen + (long) variety * VARIETY_WEIGHT;
         if (byRank.size() == TerrainStore.LIMIT && rank < byRank.first().rank) {
             return;
         }
-        Entry entry = new Entry(new TerrainRange(cell, data), seen, rank);
-        Entry previous = byDigest.put(entry.key, entry);
+        TerrainRange range = new TerrainRange(cell, data);
+        ByteBuffer key = range.identifier();
+        Entry previous = byDigest.get(key);
+        // Keep frequently revisited terrain through a short trip without permanently pinning it.
+        if (previous != null) {
+            long previousBonus = previous.rank - previous.seen - (long) variety * VARIETY_WEIGHT;
+            rank += Math.min(2048, 512 + Math.max(0, previousBonus));
+        }
+        Entry entry = new Entry(range, key, seen, rank);
+        byDigest.put(entry.key, entry);
         if (previous != null) {
             byRank.remove(previous);
         }

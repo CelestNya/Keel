@@ -15,6 +15,9 @@ description="${description}"
 [[mixins]]
 config="keel.mixins.json"
 
+[[mixins]]
+config="keel.neoforge.mixins.json"
+
 [[dependencies.keel]]
 modId="minecraft"
 type="required"

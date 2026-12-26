@@ -5,8 +5,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * Immutable user configuration, stored as {@code config/keel.properties}.
@@ -37,6 +40,8 @@ public final class KeelConfig {
     private final boolean chunkRetention;
     private final boolean adaptiveCompression;
     private final boolean playCompression;
+    private final boolean regionalOffers;
+    private final Set<String> publicChannels;
     private final int compressionLevel;
     private final int compressionWindowLog;
     private final int maxPeerWindowLog;
@@ -64,6 +69,15 @@ public final class KeelConfig {
         chunkRetention = Boolean.parseBoolean(properties.getProperty("chunkCache.retention", "true"));
         adaptiveCompression = Boolean.parseBoolean(properties.getProperty("compression.adaptive", "false"));
         this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
+        regionalOffers = Boolean.parseBoolean(properties.getProperty("chunkCache.regionalOffers", "true"));
+        Set<String> channels = new LinkedHashSet<>();
+        for (String entry : properties.getProperty("payloadCache.channels", "").split(",")) {
+            String name = entry.trim();
+            if (channels.size() < 64 && name.length() <= 127 && name.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                channels.add(name);
+            }
+        }
+        publicChannels = Collections.unmodifiableSet(channels);
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
         this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
         this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
@@ -149,6 +163,8 @@ public final class KeelConfig {
     public boolean heightmaps() { return chunkCacheEnabled && heightmaps; }
     public boolean chunkRetention() { return chunkCacheEnabled && chunkRetention; }
     public boolean adaptiveCompression() { return chunkCacheEnabled && adaptiveCompression; }
+    public boolean regionalOffers() { return chunkCacheEnabled && regionalOffers; }
+    public Set<String> publicChannels() { return publicChannels; }
 
     /** Offer lossless clientbound entity and light updates on Keel connections. */
     public boolean playCompression() {
@@ -201,6 +217,8 @@ public final class KeelConfig {
         properties.setProperty("chunkCache.retention", Boolean.toString(chunkRetention));
         properties.setProperty("compression.adaptive", Boolean.toString(adaptiveCompression));
         properties.setProperty("compression.play", Boolean.toString(playCompression));
+        properties.setProperty("chunkCache.regionalOffers", Boolean.toString(regionalOffers));
+        properties.setProperty("payloadCache.channels", String.join(",", publicChannels));
         properties.setProperty("compression.level", Integer.toString(compressionLevel));
         properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));
         properties.setProperty("compression.maxPeerWindowLog", Integer.toString(maxPeerWindowLog));

@@ -22,6 +22,9 @@ public final class NativeSession implements AutoCloseable {
     public static final int CAPABILITY_ADAPTIVE_COMPRESSION = 16;
     public static final int CAPABILITY_CHUNK_RETENTION = 32;
     public static final int CAPABILITY_PAYLOAD_INDEX = 64;
+    // Bit 7 is retired. Keep subsequent assignments stable for older peers.
+    public static final int CAPABILITY_PAYLOAD_CACHE = 256;
+    public static final int CAPABILITY_REGIONAL_OFFERS = 512;
 
     private long handle;
 
@@ -108,7 +111,7 @@ public final class NativeSession implements AutoCloseable {
         NativeBridge.sessionFree(h);
     }
 
-    private long handle() {
+    long handle() {
         if (handle == 0) {
             throw new IllegalStateException("session is closed");
         }

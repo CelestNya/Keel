@@ -47,6 +47,9 @@ server's accepted address and port to the player's login log.
   still apply. Exiting the game, a kick or server restart ends the session.
   See [recovery limits](docs/architecture.md#session-recovery).
 - Unmodified clients still use the original TCP listener.
+- On NeoForge dedicated servers with `advertiseDedicatedServerToLan=true`, a
+  loopback-only listener (e.g. `server-ip=127.0.0.1`) sends discovery notices
+  only to the local machine. Other bindings keep NeoForge's LAN multicast.
 - Hold `F3` and press `K`, or press `\` by itself, to toggle the traffic HUD.
   On Macs with system function keys, try `Fn+F3+K`. Rebind the standalone
   key in Miscellaneous. The HUD, F3 statistics and controls follow the game
@@ -57,13 +60,18 @@ server's accepted address and port to the player's login log.
   Rates use a rolling five-second average refreshed every second. Session totals
   include traffic while hidden. The client samples packets to estimate vanilla
   zlib framing at the default 256-byte threshold and compares it with measured
-  Keel stream bytes. Negative savings mean extra bytes. Separate UDP payload
+  Keel stream bytes. Large mod syncs during login can skew the estimate and
+  the session total. [Check the baseline](docs/measurement.md#checking-the-hud-estimate)
+  with a vanilla TCP run. Negative savings mean extra bytes. Separate UDP payload
   figures include QUIC overhead and retransmissions, not IP/UDP headers.
   Keel TCP shows stream savings without UDP counters. Vanilla TCP shows measured traffic only.
 - Press F3 to see the transport, RTT, loss and traffic rates. Operators can use
   `/keel status` for native availability, bound UDP ports and connection counts,
   or `/keel stats`, `/keel packets` and `/keel trace`. See
   [Measuring network behaviour](docs/measurement.md).
+- `/keel diagnose`, `/keel chunks` and `/keel performance` show live queue,
+  acknowledgement and codec timings. `/keel payloads` ranks mod channels by
+  uncompressed traffic without recording their contents.
 - In `config/keel.properties`, set `quic.enabled=false` to disable QUIC or
   change `connect.quicTimeoutMillis` to tune the deadline. Set `quic.port` on
   both ends to use a separate UDP port. The default `0` follows the TCP port.
@@ -77,6 +85,12 @@ server's accepted address and port to the player's login log.
   channel order varies. No mod registry or extra batching delay is needed.
   Setting it to `false`
   on either endpoint disables this feature independently of chunk caching.
+- `payloadCache.channels` is empty by default. To reuse large **public** mod
+  data, explicitly list trusted channel IDs on both ends, e.g.
+  `payloadCache.channels=example:public_recipes,example:public_tags`. Requires
+  `compression.play`. Clients may store up to 512 KiB of payload per snapshot
+  in `.keel/terrain/public/` and report content IDs to the server. Never list
+  personal, secret or player-specific channels. Clear the setting to opt out.
 - `chunkCache.enabled=true` enables [chunk deduplication](docs/architecture.md#chunk-deduplication)
   when both ends support it. Set it to `false` on either end to opt out.
   `chunkCache.retention=true` allows up to 10 MiB of session payload per side
@@ -99,7 +113,9 @@ server's accepted address and port to the player's login log.
   each. Spare slots preserve ranges from earlier visits. The client
   records coarse locations locally. Once it receives nearby terrain, it
   sends up to 32 KiB of range identifiers for the area to that server.
-  Set it to `false` to disable storage and sharing. Delete the directory
+  `chunkCache.regionalOffers=true` lets peers split this budget across up to
+  four offers as players travel. Dimensions use separate disk snapshots.
+  Set `chunkCache.persistent=false` to disable terrain storage and sharing. Delete the directory
   while the game is closed to clear existing snapshots.
 - `chunks.prioritize=true` keeps nearby chunks first. At speed, the server
   prioritizes terrain along the player's travel direction, even when looking

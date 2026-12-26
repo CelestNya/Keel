@@ -29,6 +29,25 @@ class TerrainSnapshotTest {
     }
 
     @Test
+    void regionalTokensRemainPinnedOnTravelAndDimensionChange() {
+        TerrainSnapshot regional = new TerrainSnapshot(true);
+        regional.activate(offers::add);
+        TerrainRange far = range(1000, 10);
+        regional.load(Arrays.asList(origin, far));
+        regional.observe(origin.cell(), new byte[0][]);
+        regional.observe(far.cell(), new byte[0][]);
+        regional.changeDimension();
+        TerrainRange other = range(-1, 0);
+        regional.load(Collections.singletonList(other));
+        regional.observe(other.cell(), new byte[0][]);
+        assertEquals(3, offers.size());
+        assertSame(origin.data(), regional.resolve(-1));
+        assertSame(far.data(), regional.resolve(-2));
+        assertSame(other.data(), regional.resolve(-3));
+        assertThrows(CorruptedFrameException.class, () -> regional.resolve(-4));
+    }
+
+    @Test
     void unfamiliarTerrainCostsNothingUntilReentry() {
         snapshot.activate(offers::add);
         snapshot.load(Collections.singletonList(origin));

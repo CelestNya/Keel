@@ -2,12 +2,14 @@ package dev.keel.mc.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.keel.core.chunk.ChunkMotion;
+import dev.keel.core.chunk.BatchFeedback;
 import dev.keel.core.chunk.ChunkPacer;
 import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.core.chunk.FlightDeferral;
 import dev.keel.core.chunk.TcpChunkPacer;
 import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
+import dev.keel.mc.chunk.TrackedSender;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.QuicChannel;
@@ -34,7 +36,7 @@ import java.util.stream.Stream;
 
 /** Rank pending Keel chunks; only QUIC provides congestion window and RTT samples. */
 @Mixin(PlayerChunkSender.class)
-abstract class PlayerChunkSenderMixin {
+abstract class PlayerChunkSenderMixin implements TrackedSender {
     @Shadow @Final private LongSet pendingChunks;
     @Shadow private int unacknowledgedBatches;
     @Unique private ChunkPacer keel$pacer;
@@ -47,17 +49,23 @@ abstract class PlayerChunkSenderMixin {
     @Unique private FlightDeferral.View keel$view;
     @Unique private int keel$batches;
     @Unique private TcpChunkPacer keel$tcp;
+    @Unique private BatchFeedback keel$feedback;
+
+    @Override public void keel$track(BatchFeedback feedback) {
+        keel$feedback = feedback;
+    }
 
     @ModifyExpressionValue(method = "markChunkPendingToSend", at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z", remap = false))
     private boolean keel$ready(boolean added, LevelChunk chunk) {
-        if (added && keel$flight != null) {
+        if (added && (keel$flight != null || keel$feedback != null)) {
             //? if >=26.3 {
             /*long pos = chunk.getPos().pack();
             *///?} else {
             long pos = chunk.getPos().toLong();
             //?}
-            keel$flight.ready(pos, chunk.getLevel().getServer().getTickCount());
+            if (keel$flight != null) keel$flight.ready(pos, chunk.getLevel().getServer().getTickCount());
+            if (keel$feedback != null) keel$feedback.ready(pos, System.nanoTime());
         }
         return added;
     }
@@ -76,6 +84,7 @@ abstract class PlayerChunkSenderMixin {
         if (!keel$motion.canDefer()) {
             keel$flight = null;
         }
+        if (pendingChunks.isEmpty() && keel$feedback != null) keel$feedback.idle();
         if (pendingChunks.isEmpty() && !keel$motion.canDefer()) {
             return;
         }
@@ -101,6 +110,9 @@ abstract class PlayerChunkSenderMixin {
         keel$tick = server.getTickCount();
         keel$cursor = quic == null ? 0 : quic.wireBytesSent();
         var metrics = ConnectionMetrics.of(channel);
+        if (keel$feedback == null) {
+            keel$feedback = metrics == null ? new BatchFeedback() : metrics.trackBatches();
+        }
         boolean interacting = KeelMod.config().interactionAware() && metrics != null
                 && metrics.interacting(KeelMod.config().interactionHoldMillis());
         if (quic == null) {
@@ -117,8 +129,11 @@ abstract class PlayerChunkSenderMixin {
             keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
                     stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
                     interacting, stats.queuedBytes(), stats.udpBytesSent());
-            quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited());
         }
+        keel$limit = keel$feedback.limit(keel$tick, keel$limit, pendingChunks.size(), server.getAverageTickTimeNanos(),
+                stats == null ? 0 : stats.minRttMicros(), interacting);
+        if (quic != null) quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited()
+                && keel$feedback.allowExpensiveCompression() && !interacting);
         if (keel$limit == 0) {
             ci.cancel();
             return;
@@ -134,7 +149,7 @@ abstract class PlayerChunkSenderMixin {
         *///?} else {
         keel$priority = keel$motion.priority(center.x, center.z, view.x, view.z,
         //?}
-                stats == null ? 0 : stats.rttMicros());
+                stats == null ? 0 : stats.rttMicros(), keel$feedback.ackMicros(), pendingChunks.size());
     }
 
     // Filter before least() on constrained batches and before chunk lookup on full batches.
@@ -164,6 +179,17 @@ abstract class PlayerChunkSenderMixin {
 
     @Inject(method = "collectChunksToSend", at = @At("RETURN"))
     private void keel$sample(CallbackInfoReturnable<List<LevelChunk>> result) {
+        if (keel$priority != null && !result.getReturnValue().isEmpty()) {
+            long now = System.nanoTime();
+            keel$feedback.sent(now);
+            for (var chunk : result.getReturnValue()) {
+                //? if >=26.3 {
+                /*keel$feedback.selected(chunk.getPos().pack(), now);
+                *///?} else {
+                keel$feedback.selected(chunk.getPos().toLong(), now);
+                //?}
+            }
+        }
         if (keel$priority != null && keel$pacer != null) {
             keel$pacer.sent(keel$tick, keel$cursor, result.getReturnValue().size());
         } else if (keel$priority != null && keel$tcp != null && !result.getReturnValue().isEmpty()) {
@@ -173,6 +199,7 @@ abstract class PlayerChunkSenderMixin {
 
     @Inject(method = "onChunkBatchReceivedByClient", at = @At("HEAD"))
     private void keel$tcpAck(float requested, CallbackInfo ci) {
+        if (keel$feedback != null) keel$feedback.acknowledged(System.nanoTime(), requested);
         if (keel$tcp != null) keel$tcp.acknowledged(System.nanoTime());
     }
 

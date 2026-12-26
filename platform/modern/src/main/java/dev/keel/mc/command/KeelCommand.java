@@ -43,6 +43,10 @@ public final class KeelCommand {
                 //?}
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                 .then(Commands.literal("stats").executes(ctx -> stats(ctx.getSource())))
+                .then(Commands.literal("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))
+                .then(Commands.literal("chunks").executes(ctx -> report(ctx.getSource(), true, false)))
+                .then(Commands.literal("performance").executes(ctx -> report(ctx.getSource(), false, true)))
+                .then(Commands.literal("payloads").executes(ctx -> payloads(ctx.getSource())))
                 .then(Commands.literal("packets")
                         .executes(ctx -> packets(ctx.getSource(), true))
                         .then(Commands.literal("sent").executes(ctx -> packets(ctx.getSource(), true)))
@@ -104,6 +108,63 @@ public final class KeelCommand {
             reply(source, line.toString());
         });
         return connections.size();
+    }
+
+    private static int report(CommandSourceStack source, boolean chunks, boolean performance) {
+        var live = connections(source);
+        reply(source, String.format(Locale.ROOT, "Keel: %d live, server mean %.2f ms/tick", live.size(),
+                source.getServer().getAverageTickTimeNanos() / 1e6));
+        live.forEach((m, player) -> {
+            String prefix = player + " [" + m.transport() + "] ";
+            if (performance) {
+                var path = m.quicStats();
+                reply(source, prefix + String.format(Locale.ROOT,
+                        "stream write %.1f us avg / %.1f us max (%d), read %.1f us avg (%d)",
+                        m.encodeNanos() / 1e3 / Math.max(1, m.encodeBatches()), m.peakEncodeNanos() / 1e3, m.encodeBatches(),
+                        m.decodeNanos() / 1e3 / Math.max(1, m.decodeBatches()), m.decodeBatches())
+                        + (path == null ? "" : " | " + TrafficFormat.quic(path) + " queued " + TrafficFormat.bytes(path.queuedBytes())));
+            }
+            if (chunks) {
+                var stats = m.chunkStats();
+                var batch = m.feedback();
+                reply(source, prefix + "first chunk encoded " + (m.firstChunkMillis() < 0 ? "pending" : m.firstChunkMillis() + " ms")
+                        + (batch == null ? "" : String.format(Locale.ROOT,
+                        " | %d batches, %d pending chunks, %d limited ticks, ACK %.1f ms smoothed / %.1f ms peak, request %.1f/tick",
+                        batch.batches(), batch.backlog(), batch.throttled(), batch.ackMicros() / 1e3, batch.peakMicros() / 1e3, batch.demand())));
+                if (batch != null) reply(source, prefix + String.format(Locale.ROOT,
+                        "tracking to ready %.1f ms avg / %.1f ms peak (%d), ready to selection %.1f ms avg / %.1f ms peak (%d)",
+                        batch.readyMean() / 1e6, batch.readyPeak() / 1e6, batch.readySamples(),
+                        batch.queueMean() / 1e6, batch.queuePeak() / 1e6, batch.queueSamples()));
+                if (stats != null) reply(source, prefix + TrafficFormat.chunks(stats) + String.format(Locale.ROOT,
+                        " | %,d chunks, transform %.1f us avg / %.1f us peak, %,d shared ranges",
+                        stats.packets(), stats.transformNanos() / 1e3 / Math.max(1, stats.packets()),
+                        stats.peakTransformNanos() / 1e3, stats.sharedRanges()));
+            }
+        });
+        return live.size();
+    }
+
+    private static int payloads(CommandSourceStack source) {
+        Map<String, long[]> totals = new LinkedHashMap<>();
+        connections(source).forEach((m, player) -> {
+            for (var p : m.payloads()) {
+                long[] counts = totals.computeIfAbsent(p.type(), key -> new long[3]);
+                counts[0] += p.sentBytes();
+                counts[1] += p.receivedBytes();
+                counts[2] += p.sentPackets() + p.receivedPackets();
+            }
+            var cache = m.payloadCache();
+            if (cache != null) reply(source, player + " | " + cache.hits() + " payload references, "
+                    + TrafficFormat.bytes(cache.saved()) + " saved before zstd, offer " + TrafficFormat.bytes(cache.uploaded()));
+        });
+        reply(source, "Keel: live custom payloads, uncompressed bytes by channel (tx / rx)");
+        totals.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[0] + b.getValue()[1],
+                a.getValue()[0] + a.getValue()[1])).limit(TOP_PACKETS).forEach(entry -> {
+                    long[] counts = entry.getValue();
+                    reply(source, entry.getKey() + "  " + TrafficFormat.bytes(counts[0]) + " / "
+                            + TrafficFormat.bytes(counts[1]) + "  " + counts[2] + " packets");
+                });
+        return totals.size();
     }
 
     private static int packets(CommandSourceStack source, boolean sent) {

@@ -101,7 +101,9 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   negotiates [adaptive terrain compression](adaptive-compression.md) for level-3
   zstd servers. Bit 5 (`0x20`) extends the session dictionary and enables
   compact revisits with bit 0. Bit 6 (`0x40`) enables indexed payloads with
-  bit 1. Ignore unknown bits and `ext`.
+  bit 1. Bit 7 (`0x80`) is retired and must remain unset. Bit 8 (`0x100`)
+  adds public payload offers with bit 1. Bit 9 (`0x200`) permits
+  append-only terrain offers with bit 0. Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -200,6 +202,29 @@ bitmap followed by eight XOR bytes for each changed eight-byte word.
 Bit i % 8 of byte i / 8 selects word i, in increasing order. Modes 1
 and 2 require a previous entry. Verify the checksum before delivery.
 
+## Public payloads
+
+All records below use the ordinary Minecraft packet length prefix. The
+negative VarInt packet IDs are reserved only after bilateral negotiation.
+Fixed-width fields are big-endian. Invalid references, malformed lengths,
+trailing bytes or output budget violations close the connection.
+
+With bit 8, a serverbound `FE FF FF FF 0F` record carries one or more
+full 32-byte SHA-256 identifiers of 256–4096 byte blocks. Assign tokens
+in order from 1, across at most five offers and 128 blocks in total.
+The client pins all advertised bytes. Both endpoints must explicitly
+allow the public channel. Advertisements disclose which blocks the client
+already has. Use only trusted public data. Disabled by default.
+
+The corresponding clientbound `FE FF FF FF 0F` record contains `size:u32`
+(4096–1048576), `crc32:u32`, `ceil(size/4096)` one-byte tokens and literal
+data in token order. Split the original packet including ID and channel
+name into 4096-byte blocks, with a possibly shorter last block. Zero
+consumes a literal; any other token refers to an advertised block of the
+same size. Check the CRC32, local channel allowlist and a cumulative 16 MiB
+reconstruction limit per read cycle. A cold or corrupt file advertises no
+blocks. Missing offers never delay or suppress the original packet.
+
 ## Chunk records
 
 With capability bit 0, both directions reserve the VarInt encoding of -1
@@ -226,8 +251,10 @@ CRC checks. Neither side inserts entries for a revisit.
 
 After login the client may advertise one immutable list of 1–2048 range IDs.
 Each ID is the first 16 bytes of SHA-256 over the original range. The enclosing
-length determines the number of IDs. Reject repeated lists, partial IDs and
-out-of-range counts. IDs are lookup keys. A client can wait for nearby
+length determines the number of IDs. With bit 9, up to four lists may
+append to the same token space, still limited to 2048 IDs in total.
+Otherwise reject a second list. Reject partial IDs and out-of-range counts.
+IDs are lookup keys. A client can wait for nearby
 terrain before sending a list. Local position hints stay off the wire.
 Snapshot files validate each location and payload with a full SHA-256
 digest. Chunk delivery never waits for a list.

@@ -183,6 +183,10 @@ CRC and reconstruction budget apply to all formats.
 
 After login acknowledgement, `ChunkLogin` scopes a client file by game
 protocol, requested host and port, resolved endpoint and player identity.
+The overworld uses the original path; other dimensions use separate scopes.
+Changing dimension saves the old selection and discards stale read callbacks.
+Queued and active saves share a 16 MiB input payload budget. If the worker
+is saturated, the optional save is skipped. No game save files are involved.
 `TerrainStore` uses a single worker with a bounded queue. It checks every
 entry before advertising the snapshot. Missing, corrupt or unavailable
 files give a cold start. A busy worker may skip a load or save. No disk
@@ -202,7 +206,9 @@ two cells on both axes, including an extra ring for travel. Under the
 2048-ID upload cap, the trigger area takes precedence over the outer
 ring. Within each area the highest-priority ranges win. A late load
 checks the most recent cell. Moving into a familiar area can trigger the
-offer later. Sending freezes token order until disconnect, including across
+offer later. When both peers support regional offers, the first offer reserves
+512 slots if distant candidates exist. At most four offers can append within
+the same 2048-slot budget. Each advertised index remains fixed until disconnect, including across
 transport recovery. Coordinates stay local. Different dimensions or a
 changed world can share coordinates, so proximity is only a hint. The
 server still looks up each range by content and the client verifies the
@@ -212,7 +218,8 @@ reconstructed packet before delivery.
 counting distinct buckets for four-byte words in a reusable 1024-bit bitmap.
 It skips ranges with fewer than 16 occupied buckets, such as uniform light.
 Each remaining observation ranks by sequence number plus 16 times the
-occupied bucket count, capped at 256 buckets. This favors varied terrain
+occupied bucket count, capped at 256 buckets. Repeat visits add 512 points
+per refresh up to a 2048-point bonus. This favors varied terrain
 without permanently pinning stale data. The estimate only affects eviction.
 The session dictionary still deduplicates all eligible ranges.
 On disconnect the worker fills any remaining slots with unique ranges
@@ -230,12 +237,20 @@ At walking speed the view direction discounts squared distance by at most
 45%. `ChunkMotion` smooths horizontal position deltas measured on server
 ticks. It drops stale samples after a gap, teleport or reversal. Above 0.55
 blocks per tick it projects a path up to five chunks ahead using 12 ticks
-plus up to eight ticks of RTT. `ChunkPriority` ranks distance to that segment
+plus up to eight ticks of RTT. In flight, ACK delay above RTT and pending
+work can add six ticks within the five-chunk cap. `ChunkPriority` ranks distance to that segment
 with a small cost for travel along it. The server only reorders pending
 chunks inside the existing view distance. It never forces terrain generation.
 Every eighth selection from an oversubscribed queue uses
 vanilla distance. Backpressure and recovery pause new batches. [Flight deferral](flight.md)
 temporarily filters newly ready, receding candidates before selection.
+
+`BatchFeedback` tracks the last 16 batch starts. Three consecutive pressure
+samples (mean tick time at least 45 ms or an outstanding batch with smoothed
+ACK time over the path baseline by 100 ms) trim the existing quota to at
+most eight chunks, then four under prolonged pressure. During interactions,
+pressure caps batches at two. The sender suppresses adaptive high compression
+during sustained pressure or interactions. Packet order and game ACKs are unchanged.
 
 `ChunkPacer` caps vanilla's selection count before pending chunks are
 removed. It estimates bytes per tick as the current congestion window
@@ -330,6 +345,14 @@ shared egress. It cannot identify which routes actually share a queue.
 a QUIC endpoint. Each accepted stream uses the TCP bootstrap's child event loop
 group and channel initializer. A valid Keel hello is required before creating
 a game connection. Stopping the listener closes its QUIC endpoints too.
+
+**NeoForge dedicated server discovery.** A LAN announcement contains a port;
+the client takes the host address from the UDP sender. For a loopback-bound
+game port, the dedicated server binds its announcement socket to that same
+loopback address and sends directly to the local detector on UDP 4445. This
+keeps the room visible on the host without advertising an unreachable network
+interface to other machines. NeoForge still controls whether to announce.
+Other bindings and integrated servers keep their normal multicast behavior.
 
 **Client.** The client sends its Keel hello immediately. The combined QUIC and
 Keel handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).

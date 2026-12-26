@@ -75,7 +75,7 @@ final class ChunkEncoder {
             }
             checksum.update(bytes);
             offset += bytes.length;
-            int disk = terrain ? manifest.lookup(bytes) : 0;
+            int disk = terrain ? manifest.lookup(bytes, version) : 0;
             if (disk != 0) {
                 persistentHits++;
             }
@@ -102,6 +102,7 @@ final class ChunkEncoder {
                 hits++;
             }
         }
+        if (match != null && match.shared != 0) stats.shared(match.shared);
         int flags = 0;
         ChunkHeader header = layout.header();
         if (heightmaps && header != null && header.flags != 0 && literals[0] != null) {

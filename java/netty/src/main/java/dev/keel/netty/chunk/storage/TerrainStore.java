@@ -28,6 +28,8 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 
 /** Bounded client snapshots. The single worker orders a disconnect before the next login. */
@@ -38,16 +40,25 @@ public final class TerrainStore {
     public static final int DIGEST_BYTES = 32;
     private static final int MAGIC = 0x4b435201; // KCR, regional snapshot format 1
     private static final int SCOPES = 8;
+    // A rapid sequence of dimension changes must not pin one large snapshot per queued save.
+    private static final Semaphore PENDING_BYTES = new Semaphore(16 << 20);
     private static final ExecutorService IO = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(4), task -> {
                 Thread worker = new Thread(task, "Keel terrain cache");
                 worker.setDaemon(true);
                 return worker;
-            }, new ThreadPoolExecutor.DiscardPolicy());
+            }, new ThreadPoolExecutor.AbortPolicy());
 
     private final Path file;
+    private final int limit;
 
     public TerrainStore(Path directory, String scope) {
+        this(directory, scope, LIMIT);
+    }
+
+    public TerrainStore(Path directory, String scope, int limit) {
+        if (limit < 1 || limit > LIMIT) throw new IllegalArgumentException("Invalid snapshot limit");
+        this.limit = limit;
         String name = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(digest(scope.getBytes(StandardCharsets.UTF_8)));
         file = directory.resolve(name + ".kch");
@@ -72,30 +83,56 @@ public final class TerrainStore {
     }
 
     public void load(Consumer<List<TerrainRange>> ready) {
-        IO.execute(() -> {
+        Runnable load = () -> {
+            List<TerrainRange> entries;
             try {
-                ready.accept(read());
+                entries = read();
             } catch (IOException | SecurityException e) {
                 KeelLog.debug("Ignoring unavailable terrain cache: " + e);
+                entries = Collections.emptyList();
             }
-        });
+            ready.accept(entries);
+        };
+        try {
+            IO.execute(load);
+        } catch (RejectedExecutionException busy) {
+            ready.accept(Collections.emptyList());
+        }
     }
 
     public void save(List<TerrainRange> snapshot) {
-        if (!snapshot.isEmpty()) {
+        if (!snapshot.isEmpty()) enqueue(snapshot, true);
+    }
+
+    /** Replace a complete selection, including an empty one when all entries are stale. */
+    public void replace(List<TerrainRange> snapshot) {
+        enqueue(snapshot, false);
+    }
+
+    private void enqueue(List<TerrainRange> snapshot, boolean keepPrevious) {
+        if (snapshot.size() > limit) return;
+        int bytes = 0;
+        for (TerrainRange range : snapshot) bytes += range.data().length;
+        final int cost = bytes;
+        if (!PENDING_BYTES.tryAcquire(cost)) return;
+        try {
             IO.execute(() -> {
                 try {
-                    write(merge(snapshot));
+                    write(keepPrevious ? merge(snapshot) : snapshot);
                 } catch (IOException | SecurityException e) {
                     KeelLog.debug("Could not save terrain cache: " + e);
+                } finally {
+                    PENDING_BYTES.release(cost);
                 }
             });
+        } catch (RejectedExecutionException busy) {
+            PENDING_BYTES.release(cost);
         }
     }
 
     /** Lists are in ascending priority order. Keep the current visit and fill spare slots from disk. */
     List<TerrainRange> merge(List<TerrainRange> current) {
-        if (current.size() >= LIMIT) {
+        if (current.size() >= limit) {
             return current;
         }
         List<TerrainRange> previous;
@@ -112,8 +149,8 @@ public final class TerrainStore {
         for (TerrainRange entry : current) {
             seen.add(entry.identifier());
         }
-        List<TerrainRange> combined = new ArrayList<>(LIMIT);
-        for (int i = previous.size() - 1; i >= 0 && combined.size() + current.size() < LIMIT; i--) {
+        List<TerrainRange> combined = new ArrayList<>(limit);
+        for (int i = previous.size() - 1; i >= 0 && combined.size() + current.size() < limit; i--) {
             TerrainRange entry = previous.get(i);
             if (seen.add(entry.identifier())) {
                 combined.add(entry);
@@ -131,7 +168,7 @@ public final class TerrainStore {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             int magic = in.readInt();
             int count = in.readUnsignedShort();
-            if (magic != MAGIC || count > LIMIT) {
+            if (magic != MAGIC || count > limit) {
                 throw new IOException("Invalid terrain snapshot");
             }
             List<TerrainRange> entries = new ArrayList<>(count);
@@ -159,7 +196,7 @@ public final class TerrainStore {
     }
 
     void write(List<TerrainRange> entries) throws IOException {
-        if (entries.size() > LIMIT) {
+        if (entries.size() > limit) {
             throw new IOException("Too many terrain blocks");
         }
         Path directory = Files.createDirectories(file.getParent());

@@ -33,6 +33,7 @@ public final class PlayCompression {
             return;
         }
         boolean indexed = KeelSession.supports(channel, NativeSession.CAPABILITY_PAYLOAD_INDEX);
+        PayloadCache.install(channel, server, splitter);
         if (server) {
             channel.attr(KEY).setIfAbsent(new PlayCompression(indexed));
         } else if (channel.pipeline().get(PlayDecoder.class) == null) {

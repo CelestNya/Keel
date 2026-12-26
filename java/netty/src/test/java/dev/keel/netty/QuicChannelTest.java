@@ -183,6 +183,8 @@ class QuicChannelTest {
                         QuicChannel quic = (QuicChannel) client;
                         assertTrue(quic.supports(NativeSession.CAPABILITY_PLAY | NativeSession.CAPABILITY_PAYLOAD_INDEX));
                         assertEquals(expected, quic.supports(NativeSession.CAPABILITY_CHUNK_RETENTION));
+                        assertEquals(expected, quic.supports(NativeSession.CAPABILITY_REGIONAL_OFFERS));
+                        assertFalse(quic.supports(NativeSession.CAPABILITY_PAYLOAD_CACHE));
                         assertEquals(expected, ChunkCache.stats(client) != null);
                         assertEquals(expected, ChunkCache.stats(accepted.get(3, TimeUnit.SECONDS)) != null);
                     } finally {
@@ -213,6 +215,7 @@ class QuicChannelTest {
                         QuicChannel quic = assertInstanceOf(QuicChannel.class, channel);
                         boolean both = settings == enabled && local == enabled;
                         assertEquals(both, quic.supports(NativeSession.CAPABILITY_PLAY));
+                        assertFalse(quic.supports(0x80), "Retired capability must stay disabled");
                         assertEquals(both, quic.supports(NativeSession.CAPABILITY_PAYLOAD_INDEX));
                         assertEquals(both, quic.supports(NativeSession.CAPABILITY_CHUNK_RETENTION));
                         assertTrue(quic.supports(NativeSession.CAPABILITY_CHUNK_CACHE));

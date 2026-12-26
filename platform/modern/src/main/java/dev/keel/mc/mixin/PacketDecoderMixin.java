@@ -2,10 +2,14 @@ package dev.keel.mc.mixin;
 
 import dev.keel.mc.metrics.PacketNames;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.play.PayloadCache;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.PacketDecoder;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,7 +35,22 @@ abstract class PacketDecoderMixin {
         ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
         if (metrics != null && !out.isEmpty() && out.get(out.size() - 1) instanceof Packet) {
             Packet<?> packet = (Packet<?>) out.get(out.size() - 1);
-            metrics.packetReceived(PacketNames.of(packet), in, keel$start, in.readerIndex() - keel$start);
+            var spawn = packet instanceof ClientboundLoginPacket login ? login.commonPlayerSpawnInfo()
+                    : packet instanceof ClientboundRespawnPacket respawn ? respawn.commonPlayerSpawnInfo() : null;
+            if (spawn != null) {
+                //? if >=26.3 {
+                /*ChunkCache.dimension(ctx.channel(), spawn.dimension().identifier().toString());
+                *///?} else {
+                ChunkCache.dimension(ctx.channel(), spawn.dimension().location().toString());
+                //?}
+            }
+            String name = PacketNames.of(packet);
+            int length = in.readerIndex() - keel$start;
+            metrics.packetReceived(name, in, keel$start, length);
+            if (!metrics.server() && "custom_payload".equals(name)) {
+                PayloadCache cache = PayloadCache.of(ctx.channel());
+                if (cache != null) cache.remember(ctx.channel(), in, keel$start, length);
+            }
         }
     }
 }

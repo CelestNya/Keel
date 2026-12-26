@@ -32,8 +32,9 @@ public final class ChunkPriority {
         if ((Math.abs(dx) <= 3 && Math.abs(dz) <= 3) || dx * travelX + dz * travelZ >= 0) {
             return false;
         }
+        double projection = Math.max(1, Math.min(2, lead));
         return view.contains(targetX, targetZ)
-                && !view.contains(targetX - (int) Math.round(2 * travelX), targetZ - (int) Math.round(2 * travelZ));
+                && !view.contains(targetX - (int) Math.round(projection * travelX), targetZ - (int) Math.round(projection * travelZ));
     }
 
     /** Keep the 3x3 neighborhood first, then rank the path from here to the predicted position. */

@@ -59,7 +59,10 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
 
     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
         try {
+            long started = System.nanoTime();
             int size = read(session, data);
+            ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
+            if (metrics != null) metrics.decoded(System.nanoTime() - started);
             if (!ready && session.peerAccepted()) activate(ctx.channel(), false);
             if (size == 0) return;
             ByteBuf plain = ctx.alloc().directBuffer(size);
@@ -107,6 +110,7 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
                 ByteBuf batch = queue.remove(BATCH, promise);
                 ByteBuf wire = null;
                 try {
+                    long started = System.nanoTime();
                     ByteBuf input = contiguous(batch);
                     int size;
                     try {
@@ -117,6 +121,8 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
                     wire = ctx.alloc().directBuffer(size);
                     ByteBuffer buffer = wire.nioBuffer(0, size);
                     wire.writerIndex(session.drainWire(buffer, 0, size));
+                    ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
+                    if (metrics != null) metrics.encoded(System.nanoTime() - started);
                     ctx.write(wire, promise).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
                     wire = null;
                 } catch (NativeException | RuntimeException error) {

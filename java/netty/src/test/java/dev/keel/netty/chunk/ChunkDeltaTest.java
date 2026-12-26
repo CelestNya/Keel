@@ -118,6 +118,27 @@ class ChunkDeltaTest {
     }
 
     @Test
+    void identicalRangesShareDigestWorkButOnlyOfferedConnectionsUseDiskTokens() {
+        byte[] original = terrain();
+        seed(original);
+        TerrainRange range = new TerrainRange(TerrainCell.at(0, 0), original);
+        byte[] offer = TerrainManifest.identifiers(Collections.singletonList(range));
+        assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1).writeByte(15).writeBytes(offer)));
+        ByteBuf encoded = encode(original);
+        try {
+            assertEquals(1, sent.sharedRanges());
+            assertEquals(1, sent.persistentHits());
+            assertEquals(-1, encoded.getInt(encoded.readerIndex() + ChunkCache.HEADER + 2));
+        } finally {
+            encoded.release();
+        }
+        seed(original); // Fresh encoder with the same listener but no advertised tokens.
+        TerrainHistory.Version version = new TerrainHistory.Version(0, 0, original, 0);
+        assertSame(version.digest(), version.digest());
+        assertEquals(0, new TerrainManifest(new ChunkStats()).lookup(original, version));
+    }
+
+    @Test
     void rejectsCorruptionBeforeDelivery() {
         byte[] data = terrain();
         exchange(data);
