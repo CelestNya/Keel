@@ -105,6 +105,25 @@ class ChunkCodecTest {
     }
 
     @Test
+    void indexTracksCollidingSlotsAcrossFifoEvictions() {
+        ChunkDictionary dictionary = new ChunkDictionary(true);
+        // Distinct CRC32 keys with the same folded bucket, 5583.
+        byte[] older = {96, 3};
+        byte[] newer = {0, 8};
+        assertEquals(0, dictionary.intern(older));
+        assertEquals(0, dictionary.intern(newer));
+        assertEquals(1, dictionary.lookup(older));
+        assertEquals(2, dictionary.lookup(newer));
+        for (int i = 0; i < ChunkDictionary.SLOTS - 1; i++) {
+            assertEquals(0, dictionary.intern(new byte[]{1, (byte) i, (byte) (i >>> 8)}));
+        }
+        assertEquals(0, dictionary.lookup(older));
+        assertEquals(2, dictionary.lookup(newer));
+        assertThrows(CorruptedFrameException.class, () -> dictionary.resolve(1));
+        assertSame(newer, dictionary.resolve(2));
+    }
+
+    @Test
     void extendedHistorySurvivesTheOldLimitAndEvictsAtTheNewLimit() {
         ChunkDictionary legacy = new ChunkDictionary(false);
         ChunkDictionary extended = new ChunkDictionary(true);

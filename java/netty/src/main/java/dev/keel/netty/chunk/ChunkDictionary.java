@@ -4,8 +4,6 @@ import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.handler.codec.CorruptedFrameException;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.zip.CRC32;
 
 /** Deterministic FIFO. Small sections consume slots, large ones consume the byte budget first. */
@@ -20,21 +18,18 @@ final class ChunkDictionary {
         limit = extended ? EXTENDED_LIMIT : BYTE_LIMIT;
     }
 
-    private static final class Block {
-        final int id;
-        final int hash;
-        final byte[] bytes;
-
-        Block(int id, int hash, byte[] bytes) {
-            this.id = id;
-            this.hash = hash;
-            this.bytes = bytes;
-        }
+    // The decoder resolves IDs directly and never needs a hash table. On the
+    // sender, a bucket starts with the newest ID and follows older live IDs.
+    private static final class Index {
+        final int[] heads = new int[SLOTS];
+        final int[] previous = new int[SLOTS];
+        final int[] keys = new int[SLOTS];
+        final CRC32 hash = new CRC32();
     }
 
-    private final Block[] slots = new Block[SLOTS];
-    private final Map<Integer, Block> index = new HashMap<>();
-    private final CRC32 hash = new CRC32();
+    private final byte[][] slots = new byte[SLOTS][];
+    private final int[] ids = new int[SLOTS];
+    private Index index;
     private int next = 1;
     private int oldest = 1;
     private int retained;
@@ -54,36 +49,45 @@ final class ChunkDictionary {
     }
 
     private int find(byte[] bytes, boolean insertOnMiss) {
-        hash.reset();
-        hash.update(bytes);
-        int key = (int) hash.getValue();
-        Block candidate = index.get(key);
-        if (candidate != null && Arrays.equals(bytes, candidate.bytes)) {
-            return candidate.id;
+        if (index == null) index = new Index();
+        index.hash.reset();
+        index.hash.update(bytes);
+        int key = (int) index.hash.getValue();
+        int bucket = (key ^ (key >>> 16)) & (SLOTS - 1);
+        int id = index.heads[bucket];
+        // FIFO eviction invalidates the entire older tail. No unlink or tombstones.
+        // Cap collision work even for pathological input. A miss only costs a literal.
+        for (int probes = 0; probes < 16 && id != 0 && ids[id % SLOTS] == id; probes++) {
+            int slot = id % SLOTS;
+            if (index.keys[slot] == key) {
+                if (Arrays.equals(bytes, slots[slot])) return id;
+                break;
+            }
+            id = index.previous[slot];
         }
         if (insertOnMiss) {
-            index.put(key, insert(bytes, key));
+            int slot = next % SLOTS;
+            index.keys[slot] = key;
+            index.previous[slot] = index.heads[bucket];
+            index.heads[bucket] = next;
+            acceptLiteral(bytes);
         }
         return 0;
     }
 
     void acceptLiteral(byte[] bytes) {
-        insert(bytes, 0);
-    }
-
-    private Block insert(byte[] bytes, int key) {
         while (slots[next % SLOTS] != null || retained + bytes.length > limit) {
-            Block old = slots[oldest % SLOTS];
-            slots[oldest % SLOTS] = null;
+            int slot = oldest % SLOTS;
+            retained -= slots[slot].length;
+            slots[slot] = null;
+            ids[slot] = 0;
             oldest = advance(oldest);
-            retained -= old.bytes.length;
-            index.remove(old.hash, old);
         }
-        Block block = new Block(next, key, bytes);
-        slots[next % SLOTS] = block;
+        slots[next % SLOTS] = bytes;
+        ids[next % SLOTS] = next;
         next = advance(next);
+        if (next == 1 && index != null) Arrays.fill(index.heads, 0);
         retained += bytes.length;
-        return block;
     }
 
     private static int advance(int id) {
@@ -91,10 +95,9 @@ final class ChunkDictionary {
     }
 
     byte[] resolve(int id) {
-        Block block = id > 0 ? slots[id % SLOTS] : null;
-        if (block == null || block.id != id) {
+        if (id <= 0 || ids[id % SLOTS] != id) {
             throw new CorruptedFrameException("Invalid chunk reference " + id);
         }
-        return block.bytes;
+        return slots[id % SLOTS];
     }
 }
