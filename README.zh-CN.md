@@ -9,7 +9,8 @@
 </div>
 
 > [!WARNING]
-> 项目处于早期开发阶段。Fabric 1.21.1 已支持通过 QUIC 登录和游玩。
+> 项目处于早期开发阶段，支持 Minecraft 1.21.1 和 26.3 的 Fabric 构建。
+> 26.3 的客户端和服务端均需 Java 25 和 Fabric Loader 0.20.1 或更高版本。
 > QUIC 使用流式 zstd 压缩，再按原版登录流程加密。TCP 沿用原版压缩与加密。
 
 ## 试用 QUIC
@@ -27,11 +28,20 @@
 - 宽限期内玩家仍在世界中，游戏超时和队列上限仍然生效。主动退出、被踢或服务器重启会终止会话。
   详见[恢复限制](docs/architecture.md#session-recovery)。
 - 未安装 Mod 的玩家仍可通过原版 TCP 进服。
+- 在游戏中按住 `F3` 再按 `K`，或单按反斜杠 `\`，开关左上角的流量面板。Mac 若将 F3 用作系统快捷键，可试 `Fn+F3+K`。
+  在「控制 → 按键绑定」中修改组合键的第二个键（26.3 在「调试」下，1.21.1 在「杂项」下），或在「杂项」下修改单键。
+  26.3 会跟随游戏的调试修饰键。面板、F3 网络统计和按键名跟随游戏语言（简体中文或英文）。
+  `F1` 会隐藏 HUD。单人世界使用本地连接，只显示状态，不计算网络流量。
+  面板每秒更新，速率取近 5 秒平均值，累计流量从连接建立开始计算。客户端对同一批游戏包抽样模拟原版
+  zlib 压缩（默认阈值 256 字节），与 Keel 实测数据流比较；负节省率表示多用流量。
+  UDP 收发量单独列出，包含 QUIC 开销和重传，不含 IP/UDP 包头。TCP 连接仅显示实测值。
 - 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/keel stats`、`/keel packets`
   和 `/keel trace`，详见[网络测量](docs/measurement.md)。
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
-- 本地构建只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
+- 本地构建默认只包含当前平台的原生库。两端请分别使用与各自系统和架构匹配的构建，原生库加载失败时会使用原版 TCP。
+  Windows x86_64 客户端和服务端都需要包含 `natives/windows-x86_64/keel_jni.dll` 的 Jar。
+  在 Windows 上开服时，请在防火墙中允许游戏端口的 UDP 入站流量，重启后检查服务端日志是否出现 `QUIC listening on udp/`。
 - `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
 - `compression.play=true` 默认开启[实体同步与光照增量压缩](docs/measurement.md#play-traffic)。
@@ -56,6 +66,13 @@
   在连接恢复期间或发送队列拥堵时暂停新批次。
   多人同时通过 BBR 加载地形时，服务端按活跃发送人数分配字节额度，并根据排队延迟调整总量。
   参见[多人弱网测试](docs/measurement.md#multiplayer-chunk-loads)。
+- `chunks.interactionAware=true` 在攻击、挖掘、使用物品、放置方块和点击容器后，按发送速度和积压量限制新区块批次。
+  默认持续 `chunks.interactionHoldMillis=500` 毫秒，`chunks.targetQueueMillis=40` 是目标排队时间，不是延迟保证。
+  `chunks.flightDeferral=true` 在持续高速飞行时[短暂延后即将离开视距的后方区块](docs/flight.md)，最多 10 个 tick。
+  两项均由服务端控制，需要 `chunks.prioritize=true`。
+- `chunkCache.heightmaps=true` 默认协商[高度图无损预测](docs/terrain-codecs.md)。带宽紧张时，可在两端开启
+  `compression.adaptive=true`，允许服务端临时对地形使用 [Zstd 6](docs/adaptive-compression.md)。该功能需要区块缓存、
+  服务端区块调度和 `compression.level=3`，会额外消耗 CPU 和内存，默认关闭。
 - 新配置默认使用 `quic.congestion=bbr`。开启 `chunks.prioritize=true` 时，服务端会在往返延迟升高时减少区块发送量，
   缩短交互包的排队时间。已有配置会保留原来的选择。要在已有服务器上启用，请将 `quic.congestion` 改为 `bbr` 并重启。
   也可选择 `cubic` 或 `newreno`。参见[加载耗时、游戏延迟和 UDP 流量对照](docs/measurement.md#comparing-congestion-controllers)。
@@ -68,10 +85,19 @@
 
 ```sh
 ./gradlew build            # 构建原生库、Java 模块和 mod jar
+./gradlew :platform:modern:26.3-fabric:build  # 仅构建 26.3 Fabric 版
 cd native && cargo test    # Rust 单元测试与本地回环测试
 ```
 
 mod jar 输出在 `platform/modern/versions/<版本>/build/libs/`。
+
+在 macOS 上同时打包本机、Linux x86_64（glibc 2.17+）和 Windows x86_64 原生库时，
+先安装 Zig、`cargo-zigbuild` 和 MinGW-w64（`brew install mingw-w64`），然后运行：
+
+```sh
+rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+./gradlew build -Pkeel.linuxX64=true -Pkeel.windowsX64=true
+```
 
 ## 文档
 

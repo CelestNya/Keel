@@ -12,7 +12,8 @@ English · [简体中文](README.zh-CN.md)
 </div>
 
 > [!WARNING]
-> Keel is an early alpha. Fabric 1.21.1 supports QUIC login and gameplay.
+> Keel is an early alpha. Fabric builds target Minecraft 1.21.1 and 26.3.
+> For 26.3, use Java 25 and Fabric Loader 0.20.1 or newer on both ends.
 > QUIC uses streaming zstd before Minecraft's login encryption. TCP retains
 > vanilla compression and encryption.
 
@@ -36,6 +37,19 @@ server's accepted address and port to the player's login log.
   still apply. Exiting the game, a kick or server restart ends the session.
   See [recovery limits](docs/architecture.md#session-recovery).
 - Unmodified clients still use the original TCP listener.
+- Hold `F3` and press `K`, or press `\` by itself, to toggle the traffic HUD.
+  On Macs with system function keys, try `Fn+F3+K`. Rebind the standalone
+  key in Miscellaneous. The HUD, F3 statistics and controls follow the game
+  language (Simplified Chinese or English). F1 hides the HUD; local worlds
+  show a status line instead of remote traffic statistics.
+  Rebind the second key under Controls > Key Binds (Debug on 26.3, Miscellaneous
+  on 1.21.1). On 26.3 the first key follows the game's debug modifier.
+  Rates use a rolling five-second average refreshed every second. Session totals
+  include traffic while hidden. The client samples packets to estimate vanilla
+  zlib framing at the default 256-byte threshold and compares it with measured
+  Keel stream bytes. Negative savings mean extra bytes. Separate UDP payload
+  figures include QUIC overhead and retransmissions, not IP/UDP headers.
+  TCP connections show measured traffic only.
 - Press F3 to see the transport, RTT, loss and traffic rates. Operators can use
   `/keel stats`, `/keel packets` and `/keel trace`. See
   [Measuring network behaviour](docs/measurement.md).
@@ -75,6 +89,15 @@ server's accepted address and port to the player's login log.
   When several players load terrain over BBR, the server shares the byte
   budget across active senders and responds to [queueing delay](docs/measurement.md#multiplayer-chunk-loads).
   Recovery and backpressure pause new QUIC batches.
+- `chunks.interactionAware=true` reserves room for play traffic after attacks,
+  block actions, item use and inventory clicks. The server uses a soft queue
+  target (`chunks.targetQueueMillis=40`) for `chunks.interactionHoldMillis=500`.
+  `chunks.flightDeferral=true` briefly [defers receding terrain](docs/flight.md)
+  during steady flight. Both policies require `chunks.prioritize=true`.
+- `chunkCache.heightmaps=true` negotiates [lossless heightmap prediction](docs/terrain-codecs.md).
+  For bandwidth-limited terrain, set `compression.adaptive=true` on **both** ends
+  to try [adaptive zstd](docs/adaptive-compression.md). It costs additional CPU
+  and memory and requires chunk caching, server pacing and server level 3.
 - New configurations use `quic.congestion=bbr`. With `chunks.prioritize=true`,
   the server limits terrain bytes as RTT rises to keep play packets moving.
   Existing settings are preserved. Set `quic.congestion=bbr` on the server
@@ -88,13 +111,17 @@ server's accepted address and port to the player's login log.
 
 | Minecraft | Fabric | Forge | NeoForge |
 |-----------|:------:|:-----:|:--------:|
+| 26.3      | alpha  |       |          |
 | 1.21.1    | 🚧     |       | planned  |
 | 1.20.1    | planned| planned |        |
 | 1.16.5 / 1.18.2 | planned | planned | |
 | 1.7.10 / 1.12.2 |  | planned |       |
 
-Local builds include the host native library only. Use a matching build on each
-machine. If loading fails, Keel disables itself and Minecraft uses TCP.
+Local builds include only the host native library by default. Use a matching build on each
+machine. Windows x86_64 clients and servers each need a jar containing
+`natives/windows-x86_64/keel_jni.dll`. If loading fails, Minecraft uses TCP.
+On Windows, allow inbound UDP on the game port in the server firewall and check
+the server log for `QUIC listening on udp/` after restarting.
 
 ## Building
 
@@ -103,10 +130,19 @@ Requirements: a JDK (Gradle downloads JDK 25 for itself) and a stable
 
 ```sh
 ./gradlew build            # native library, Java modules and the mod jars
+./gradlew :platform:modern:26.3-fabric:build  # only the 26.3 Fabric target
 cd native && cargo test    # Rust unit and loopback tests
 ```
 
 Mod jars are written to `platform/modern/versions/<version>/build/libs/`.
+
+To include Linux x86_64 (glibc 2.17+) and Windows x86_64 alongside the host library
+on macOS, install Zig, `cargo-zigbuild` and MinGW-w64 (`brew install mingw-w64`), then run:
+
+```sh
+rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+./gradlew build -Pkeel.linuxX64=true -Pkeel.windowsX64=true
+```
 
 ## Documentation
 

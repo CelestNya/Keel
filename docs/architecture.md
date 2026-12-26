@@ -186,7 +186,8 @@ plus up to eight ticks of RTT. `ChunkPriority` ranks distance to that segment
 with a small cost for travel along it. The server only reorders pending
 chunks inside the existing view distance. It never forces terrain generation.
 Every eighth selection from an oversubscribed queue uses
-vanilla distance. Backpressure and recovery pause new batches.
+vanilla distance. Backpressure and recovery pause new batches. [Flight deferral](flight.md)
+temporarily filters newly ready, receding candidates before selection.
 
 `ChunkPacer` caps vanilla's selection count before pending chunks are
 removed. It estimates bytes per tick as the current congestion window
@@ -196,6 +197,17 @@ estimate starts at 3 KiB for BBR and 6 KiB otherwise. Each new sample
 gets 25% weight. The estimate uses the stream byte delta over the
 following tick, including concurrent traffic. Samples are clamped to 512 B–64 KiB per chunk. Idle
 gaps and ticks without new stream bytes do not update the estimate.
+
+Serverbound attacks, interactions, player actions, item use and container clicks
+start a per-player hold (`chunks.interactionAware=true`, `chunks.interactionHoldMillis=500`,
+range 50-3000 ms). During the hold or when the native send queue is nonempty,
+limit new terrain to a soft serialization target (`chunks.targetQueueMillis=40`,
+range 10-200 ms). Use smoothed outgoing UDP bytes per tick capped by the
+window estimate, allowing a probe on clear paths to avoid self-throttling.
+Subtract charged native writes still waiting for Quinn; this does not measure
+the router queue or all bytes in flight. Above the delay target during the hold,
+reduce the grant by a further quarter. Round up to whole chunks, allow an
+oversized chunk when the queue clears and never bypass existing limits.
 
 BBR can grow its probing window well beyond a tick's worth of useful
 capacity. For BBR only, `TerrainBudget` adds a second limit per player.

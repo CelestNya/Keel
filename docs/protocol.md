@@ -75,7 +75,10 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
 - The client offers a bit mask. The server returns its intersection with local
   support. Only agreed features apply after acceptance. Bit 0 (`0x00000001`)
   enables chunk records and an optional serverbound terrain manifest.
-  Bit 1 (`0x00000002`) enables clientbound play records. Ignore unknown bits and `ext`.
+  Bit 1 (`0x00000002`) enables clientbound play records. Bit 2 (`0x04`) enables
+  [predicted heightmaps](terrain-codecs.md) in chunk records. Bit 4 (`0x10`)
+  negotiates [adaptive terrain compression](adaptive-compression.md) for level-3
+  zstd servers. Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -99,7 +102,9 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
 - Batches of at most 16 bytes use RAW. They bypass both zstd contexts, leaving
   the compression history for subsequent DATA frames unchanged.
 - The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.
-- With zstd, each direction is **one never-ending zstd stream**. Every batch ends with
+- With zstd, each direction normally uses one never-ending zstd stream. With
+  adaptive compression negotiated, clientbound DATA beginning with `0x06`
+  carries a second zstd history after that selector. Every batch ends with
   a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
   batches can still reference earlier data. Frames therefore have to be decoded
   strictly in order. The decoder rejects more than 16 MiB of buffered output
@@ -173,6 +178,9 @@ client → server    FF FF FF FF 0F | rangeId[16] ...
 server → client    FF FF FF FF 0F | size:u32 | crc32:u32 | count:u16 | part[count] | literals
 part            := descriptor:u16 | token:i32
 ```
+
+The high two bits of `count` are reserved for [negotiated heightmaps](terrain-codecs.md).
+Without negotiation they must both be zero.
 
 After login the client may advertise one immutable list of 1–2048 range IDs.
 Each ID is the first 16 bytes of SHA-256 over the original range. The enclosing
