@@ -46,6 +46,7 @@ val metadata = mapOf(
 )
 
 tasks.processResources {
+    from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }
     inputs.properties(metadata)
     filesMatching(listOf("fabric.mod.json", "META-INF/neoforge.mods.toml", "*.mixins.json")) {
         expand(metadata)

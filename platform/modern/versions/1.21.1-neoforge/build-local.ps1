@@ -52,6 +52,8 @@ Invoke-KeelJavac $deps['deps.java'] (Get-ChildItem "$shared\java", "$loader\java
 if ($LASTEXITCODE) { throw 'Native build failed' }
 Copy-Item "$root\native\target\release\keel_jni.dll" "$classes\natives\windows-x86_64"
 Copy-Item "$shared\resources\assets" $classes -Recurse
+& "$Jdk\bin\java.exe" '-Djava.awt.headless=true' "$root\build-logic\tools\RenderIcon.java" "$root\docs\keel.svg" "$classes\assets\keel\icon.png"
+if ($LASTEXITCODE) { throw 'Mod icon generation failed' }
 Copy-Item "$root\LICENSE" "$classes\LICENSE_keel"
 Copy-Item "$root\NOTICE" "$classes\NOTICE_keel"
 $mixins = Get-Content "$shared\resources\keel.mixins.json" -Raw -Encoding UTF8

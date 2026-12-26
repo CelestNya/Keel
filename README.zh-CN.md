@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/keel.png" width="128" height="128" alt="Keel（龙骨）">
+<img src="docs/keel.svg" width="128" height="128" alt="Keel（龙骨）">
 
 # Keel（龙骨）
 
