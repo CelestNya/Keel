@@ -1,4 +1,4 @@
-package dev.keel.mc.mixin;
+package dev.keel.mc.fabric.mixin;
 
 import dev.keel.core.log.KeelLog;
 import net.minecraft.client.resources.language.ClientLanguage;

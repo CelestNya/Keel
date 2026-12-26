@@ -3,9 +3,12 @@
   "id": "${id}",
   "version": "${version}",
   "name": "${name}",
+  "authors": ["${author}"],
+  "icon": "assets/keel/icon.png",
   "description": "${description}",
   "license": "${license}",
   "contact": {
+    "homepage": "${sources}",
     "sources": "${sources}",
     "issues": "${sources}/issues"
   },
@@ -13,9 +16,9 @@
   "entrypoints": {
     "main": ["dev.keel.mc.fabric.KeelFabric"]
   },
-  "mixins": ["keel.mixins.json"],
+  "mixins": ["keel.mixins.json", "keel.fabric.mixins.json"],
   "depends": {
-    "fabricloader": ">=${loader}",
+    "fabricloader": "${loader}",
     "minecraft": "${minecraft}",
     "java": ">=${java}"
   },

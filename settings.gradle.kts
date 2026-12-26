@@ -2,6 +2,7 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         maven("https://maven.fabricmc.net/") { name = "Fabric" }
+        maven("https://maven.neoforged.net/releases/") { name = "NeoForge" }
         maven("https://maven.kikugie.dev/releases") { name = "KikuGie" }
     }
     includeBuild("build-logic")
@@ -23,7 +24,7 @@ stonecutter {
         fun target(minecraft: String, vararg loaders: String) = loaders.forEach {
             version("$minecraft-$it", minecraft).buildscript = "build.$it.gradle.kts"
         }
-        target("1.21.1", "fabric")
+        target("1.21.1", "fabric", "neoforge")
         target("26.3", "fabric")
         vcsVersion = "1.21.1-fabric"
     }

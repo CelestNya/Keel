@@ -1,4 +1,7 @@
 {
+  "modmenu.summaryTranslation.keel": "Play more smoothly on unstable connections, save data, and recover from brief outages.",
+  "modmenu.descriptionTranslation.keel": "On servers running Keel, you can enjoy smoother gameplay on unstable connections, use less data, and recover from brief outages. You can still join vanilla servers.",
+  "fml.menu.mods.info.description.keel": "On servers running Keel, you can enjoy smoother gameplay on unstable connections, use less data, and recover from brief outages. You can still join vanilla servers.",
   "key.keel.traffic": "Keel traffic (with debug modifier)",
   "key.keel.direct": "Keel traffic (single key)",
   "keel.server.udp_hint": "Keel loaded. For best performance, allow UDP port %s (QUIC) alongside TCP. This is optional; players can still connect over TCP.",
