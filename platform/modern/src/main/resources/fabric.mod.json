@@ -15,7 +15,7 @@
   },
   "mixins": ["keel.mixins.json"],
   "depends": {
-    "fabricloader": ">=0.15.0",
+    "fabricloader": ">=${loader}",
     "minecraft": "${minecraft}",
     "java": ">=${java}"
   },

@@ -3,9 +3,14 @@ package dev.keel.mc.client;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+//? if >=26.3 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.Util;
+*///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.Util;
+//?}
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 
@@ -22,10 +27,17 @@ public final class RecoveryOverlay {
     private long resumptions;
     private boolean recovering;
 
+    //? if >=26.3 {
+    /*public void render(GuiGraphicsExtractor graphics) {
+        Minecraft game = Minecraft.getInstance();
+        boolean hidden = game.gui.hud.isHidden();
+    *///?} else {
     public void render(GuiGraphics graphics) {
         Minecraft game = Minecraft.getInstance();
+        boolean hidden = game.options.hideGui;
+    //?}
         ClientPacketListener listener = game.getConnection();
-        if (listener == null || game.options.hideGui) {
+        if (listener == null || hidden) {
             return;
         }
         long now = Util.getMillis();
@@ -56,6 +68,11 @@ public final class RecoveryOverlay {
         int halfWidth = game.font.width(text) / 2 + 6;
         int top = graphics.guiHeight() - 87;
         graphics.fill(center - halfWidth, top, center + halfWidth, top + 15, 0xB0000000);
-        graphics.drawCenteredString(game.font, text, center, top + 3, recovering ? 0xFFCC66 : 0x80E6AC);
+        int color = recovering ? 0xFFFFCC66 : 0xFF80E6AC;
+        //? if >=26.3 {
+        /*graphics.centeredText(game.font, text, center, top + 3, color);
+        *///?} else {
+        graphics.drawCenteredString(game.font, text, center, top + 3, color);
+        //?}
     }
 }

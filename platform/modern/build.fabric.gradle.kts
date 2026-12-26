@@ -1,10 +1,14 @@
 // Build script applied to every `<minecraft>-fabric` Stonecutter node.
 plugins {
-    id("net.fabricmc.fabric-loom-remap")
+    java
 }
 
 val minecraft = sc.current.version
+val unobfuscated = sc.current.parsed >= "26.1"
+apply(plugin = if (unobfuscated) "net.fabricmc.fabric-loom" else "net.fabricmc.fabric-loom-remap")
+val loom = extensions.getByType<net.fabricmc.loom.api.LoomGradleExtensionAPI>()
 val javaVersion = when {
+    unobfuscated -> 25
     sc.current.parsed >= "1.20.5" -> 21
     sc.current.parsed >= "1.18" -> 17
     sc.current.parsed >= "1.17" -> 16
@@ -22,9 +26,9 @@ base.archivesName = modId
 val bundled = configurations.register("bundled") { isTransitive = false }
 
 dependencies {
-    minecraft("com.mojang:minecraft:$minecraft")
-    mappings(loom.officialMojangMappings())
-    modImplementation("net.fabricmc:fabric-loader:${prop("deps.fabric_loader")}")
+    add("minecraft", "com.mojang:minecraft:$minecraft")
+    if (!unobfuscated) add("mappings", loom.officialMojangMappings())
+    add(if (unobfuscated) "implementation" else "modImplementation", "net.fabricmc:fabric-loader:${prop("deps.fabric_loader")}")
 
     implementation(project(":java:netty"))
     bundled(project(":java:core"))
@@ -42,10 +46,8 @@ tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
 
-loom {
-    runs.configureEach {
-        runDirectory = rootProject.layout.projectDirectory.dir("run")
-    }
+loom.runs.configureEach {
+    runDirectory = rootProject.layout.projectDirectory.dir(if (unobfuscated) "run/$minecraft" else "run")
 }
 
 tasks.processResources {
@@ -57,6 +59,7 @@ tasks.processResources {
         "license" to prop("mod.license"),
         "sources" to prop("mod.sources"),
         "minecraft" to prop("deps.minecraft_range"),
+        "loader" to if (unobfuscated) prop("deps.fabric_loader") else "0.15.0",
         "java" to javaVersion,
     )
     inputs.properties(properties)

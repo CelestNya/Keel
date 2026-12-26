@@ -15,13 +15,17 @@ import javax.crypto.Cipher;
 @Mixin(Connection.class)
 abstract class ConnectionEncryptionMixin {
     @Shadow private Channel channel;
+    //? if <26.3 {
     @Shadow private boolean encrypted;
+    //?}
 
     @Inject(method = "setEncryptionKey", at = @At("HEAD"), cancellable = true)
     private void keel$encryptFrames(Cipher decrypt, Cipher encrypt, CallbackInfo ci) {
         if (channel instanceof QuicChannel quic) {
             quic.enableEncryption(decrypt, encrypt);
+            //? if <26.3 {
             encrypted = true;
+            //?}
             ci.cancel();
         }
     }

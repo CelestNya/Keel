@@ -24,6 +24,7 @@ stonecutter {
             version("$minecraft-$it", minecraft).buildscript = "build.$it.gradle.kts"
         }
         target("1.21.1", "fabric")
+        target("26.3", "fabric")
         vcsVersion = "1.21.1-fabric"
     }
 }

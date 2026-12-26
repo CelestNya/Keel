@@ -34,14 +34,22 @@ public final class KeelCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("keel")
+                //? if >=26.3 {
+                /*.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                *///?} else {
                 .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                //?}
                 .then(Commands.literal("stats").executes(ctx -> stats(ctx.getSource())))
                 .then(Commands.literal("packets")
                         .executes(ctx -> packets(ctx.getSource(), true))
                         .then(Commands.literal("sent").executes(ctx -> packets(ctx.getSource(), true)))
                         .then(Commands.literal("received").executes(ctx -> packets(ctx.getSource(), false))))
                 .then(Commands.literal("trace")
+                        //? if >=26.3 {
+                        /*.requires(Commands.hasPermission(Commands.LEVEL_OWNERS))
+                        *///?} else {
                         .requires(source -> source.hasPermission(Commands.LEVEL_OWNERS))
+                        //?}
                         .then(Commands.literal("start").executes(ctx -> traceStart(ctx.getSource())))
                         .then(Commands.literal("stop").executes(ctx -> traceStop(ctx.getSource())))
                         .then(Commands.literal("status").executes(ctx -> traceStatus(ctx.getSource())))));
@@ -147,7 +155,11 @@ public final class KeelCommand {
     private static String name(Connection connection) {
         PacketListener listener = connection.getPacketListener();
         if (listener instanceof ServerCommonPacketListenerImpl) {
+            //? if >=26.3 {
+            /*return ((ServerCommonPacketListenerImpl) listener).getOwner().name();
+            *///?} else {
             return ((ServerCommonPacketListenerImpl) listener).getOwner().getName();
+            //?}
         }
         return connection.getLoggableAddress(true);
     }
