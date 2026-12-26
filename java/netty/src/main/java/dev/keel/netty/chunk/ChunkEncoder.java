@@ -55,15 +55,26 @@ final class ChunkEncoder {
         int patches = 0;
         int offset = 0;
         int encoded = ChunkCache.HEADER + count * ChunkCache.TOKEN_BYTES;
+        TerrainHistory.Match match = history == null ? null : new TerrainHistory.Match();
         for (int i = 0; i < count; i++) {
             int descriptor = layout.descriptor(i);
             descriptors[i] = descriptor;
-            byte[] bytes = new byte[descriptor & ~ChunkLayout.PERSIST];
-            packet.getBytes(start + offset, bytes);
+            int length = descriptor & ~ChunkLayout.PERSIST;
+            boolean terrain = (descriptor & ChunkLayout.PERSIST) != 0;
+            TerrainHistory.Version version = null;
+            byte[] base = null;
+            byte[] bytes;
+            if (terrain && match != null) {
+                history.lookup(layout, i, packet, start + offset, length, match);
+                version = match.current;
+                base = match.base;
+                bytes = version.data;
+            } else {
+                bytes = new byte[length];
+                packet.getBytes(start + offset, bytes);
+            }
             checksum.update(bytes);
             offset += bytes.length;
-            boolean terrain = (descriptor & ChunkLayout.PERSIST) != 0;
-            byte[] base = terrain && history != null ? history.previous(layout.position(), i, bytes) : null;
             int disk = terrain ? manifest.lookup(bytes) : 0;
             if (disk != 0) {
                 persistentHits++;
@@ -71,7 +82,10 @@ final class ChunkEncoder {
             tokens[i] = disk != 0 ? disk : dictionary.intern(bytes);
             if (tokens[i] == 0) {
                 int grid = layout.paletteOffset(i);
-                byte[] literal = grid == 0 ? bytes : palette.encode(bytes, grid);
+                byte[] literal = bytes;
+                if (grid != 0) {
+                    literal = version == null ? palette.encode(bytes, grid) : version.encode(palette, grid);
+                }
                 int reference = base == null ? 0 : reference(base);
                 byte[] patch = reference == 0 ? null : delta.encode(base, bytes);
                 if (patch != null && patch.length < literal.length) {

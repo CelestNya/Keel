@@ -38,6 +38,18 @@ class ChunkDeltaTest {
         return data;
     }
 
+    private void seed(byte[] data) {
+        ChunkLayout layout = new ChunkLayout();
+        layout.append(data.length, true);
+        ByteBuf packet = Unpooled.buffer().writeBytes(data);
+        try {
+            ChunkStats other = new ChunkStats();
+            new ChunkEncoder(new TerrainManifest(other), history).encode(packet, layout, other);
+        } finally {
+            packet.release();
+        }
+    }
+
     private ByteBuf encode(byte[] data) {
         ByteBuf packet = Unpooled.directBuffer().writeInt(17).skipBytes(4).writeBytes(data);
         ChunkLayout layout = new ChunkLayout();
@@ -80,7 +92,7 @@ class ChunkDeltaTest {
     @Test
     void listenerHistoryRequiresAnAdvertisedOrLiveBase() {
         byte[] data = terrain();
-        history.previous(0, 0, data.clone());
+        seed(data);
         data[12]++;
         assertTrue(exchange(data) > data.length);
         assertEquals(0, received.deltas());
@@ -90,7 +102,7 @@ class ChunkDeltaTest {
     void resolvesAdvertisedBaseThenUsesSessionHistory() {
         byte[] data = terrain();
         TerrainCell cell = TerrainCell.at(0, 0);
-        history.previous(0, 0, data.clone());
+        seed(data);
         snapshot.activate(entries -> assertFalse(server.writeInbound(Unpooled.buffer().writeInt(-1)
                 .writeByte(15).writeBytes(TerrainManifest.identifiers(entries)))));
         snapshot.load(Collections.singletonList(new TerrainRange(cell, data.clone())));

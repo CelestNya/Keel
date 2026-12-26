@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.codec.PaletteCodec;
 import dev.keel.netty.chunk.storage.TerrainCell;
 import dev.keel.netty.chunk.storage.TerrainRange;
 import io.netty.buffer.ByteBuf;
@@ -11,6 +12,10 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,6 +56,83 @@ class SemanticChunkTest {
             out.writeInt(i);
         }
         return out.writeByte(0);
+    }
+
+    @Test
+    void exactVersionsShareOnlyBoundedSpatialResults() {
+        TerrainHistory history = new TerrainHistory();
+        TerrainHistory.Match match = new TerrainHistory.Match();
+        ByteBuf data = packet(false);
+        try {
+            ChunkLayout layout = ChunkLayout.parse(data, 1, 0, false);
+            assertNotNull(layout);
+            int offset = layout.descriptor(0);
+            int length = layout.descriptor(1) & ~ChunkLayout.PERSIST;
+            int grid = layout.paletteOffset(1);
+            history.lookup(layout, 1, data, offset, length, match);
+            TerrainHistory.Version first = match.current;
+            byte[] encoded = first.encode(new PaletteCodec(), grid);
+            assertNotSame(first.data, encoded);
+            history.lookup(layout, 1, data, offset, length, match);
+            assertSame(first, match.current);
+            assertSame(encoded, match.current.encode(new PaletteCodec(), grid));
+            assertSame(first.data, first.encode(new PaletteCodec(), 0));
+            data.setByte(offset + length - 1, 1);
+            history.lookup(layout, 1, data, offset, length, match);
+            assertNotSame(first, match.current);
+            assertSame(first.data, match.base);
+            assertEquals(0, first.data[length - 1]);
+            data.setByte(offset + length - 1, 0);
+            history.lookup(layout, 1, data, offset, length, match);
+            assertSame(first, match.current);
+            assertEquals(1, match.base[length - 1]);
+
+            byte[] large = new byte[ChunkDictionary.BLOCK_SIZE];
+            large[2] = 4;
+            TerrainHistory.Version full = new TerrainHistory.Version(0, 1, large, 3);
+            byte[] result = full.encode(new PaletteCodec(), 3);
+            assertNotSame(large, result);
+            assertNotSame(result, full.encode(new PaletteCodec(), 3));
+        } finally {
+            data.release();
+        }
+    }
+
+    @Test
+    void concurrentChannelsKeepIndependentTokensAndRestoreEachPlayersBytes() throws Exception {
+        TerrainHistory history = new TerrainHistory();
+        ExecutorService workers = Executors.newFixedThreadPool(4);
+        try {
+            Future<?>[] tasks = new Future<?>[8];
+            for (int i = 0; i < tasks.length; i++) {
+                int player = i;
+                tasks[i] = workers.submit(() -> {
+                    ChunkStats stats = new ChunkStats();
+                    ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest(stats), history, true, true);
+                    EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null, true, true));
+                    try {
+                        for (int pass = 0; pass < 12; pass++) {
+                            ByteBuf data = packet((player + pass) % 3 == 0);
+                            if (pass % 4 == 1) data.setByte(data.writerIndex() - 2, player);
+                            byte[] original = ByteBufUtil.getBytes(data);
+                            encoder.encode(data, ChunkLayout.parse(data, 1, 0, false), stats);
+                            assertTrue(client.writeInbound(data));
+                            ByteBuf restored = client.readInbound();
+                            try {
+                                assertArrayEquals(original, ByteBufUtil.getBytes(restored));
+                            } finally {
+                                restored.release();
+                            }
+                        }
+                    } finally {
+                        client.finishAndReleaseAll();
+                    }
+                });
+            }
+            for (Future<?> task : tasks) task.get(10, TimeUnit.SECONDS);
+        } finally {
+            workers.shutdownNow();
+        }
     }
 
     @Test

@@ -1,9 +1,11 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.chunk.codec.PaletteCodec;
+import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
 
-import java.util.Arrays;
+import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
@@ -25,49 +27,71 @@ public final class TerrainHistory {
         return channel.attr(KEY).get();
     }
 
-    private static final class Version {
-        final long position;
-        final int part;
+    static final class Version {
+        private final long position;
+        private final int part;
         final byte[] data;
+        private final int grid;
+        private volatile byte[] literal;
 
-        Version(long position, int part, byte[] data) {
+        Version(long position, int part, byte[] data, int grid) {
             this.position = position;
             this.part = part;
             this.data = data;
+            this.grid = grid;
         }
 
-        boolean matches(long position, int part) {
-            return this.position == position && this.part == part;
+        byte[] encode(PaletteCodec codec, int offset) {
+            if (offset != grid) return codec.encode(data, offset);
+            byte[] result = literal;
+            if (result == null) {
+                // Racing event loops may encode twice, but never wait for another channel.
+                result = codec.encode(data, offset);
+                if (result == data || data.length + result.length <= ChunkDictionary.BLOCK_SIZE) {
+                    literal = result;
+                }
+            }
+            return result;
         }
     }
 
-    /** At most 8192 payloads of at most 4096 bytes. Races can only cost a miss. */
-    byte[] previous(long position, int part, byte[] data) {
+    /** Per-packet lookup state, never retained by a bucket or a connection. */
+    static final class Match {
+        Version current;
+        byte[] base;
+    }
+
+    /** At most 8192 versions of at most 4096 bytes including any spatial literal. */
+    void lookup(ChunkLayout layout, int part, ByteBuf packet, int offset, int length, Match match) {
+        long position = layout.position();
         int hash = (int) (position >>> 32) * 73856093 ^ (int) position * 19349663 ^ part * 83492791;
         int index = (hash ^ (hash >>> 16)) & (BUCKETS - 1);
         Version[] bucket = buckets.get(index);
-        byte[] base = null;
-        boolean present = false;
+        match.current = null;
+        match.base = null;
         if (bucket != null) {
             for (Version entry : bucket) {
-                if (entry.matches(position, part)) {
-                    if (Arrays.equals(entry.data, data)) {
-                        present = true;
-                    } else if (base == null) {
-                        base = entry.data;
-                    }
+                if (entry.position != position || entry.part != part) continue;
+                if (entry.data.length == length
+                        && packet.nioBuffer(offset, length).equals(ByteBuffer.wrap(entry.data))) {
+                    match.current = entry;
+                } else if (match.base == null) {
+                    match.base = entry.data;
                 }
+                if (match.current != null && match.base != null) return;
             }
         }
-        if (!present) {
+        if (match.current == null) {
+            byte[] data = new byte[length];
+            packet.getBytes(offset, data);
             int keep = bucket == null ? 0 : Math.min(bucket.length, WAYS - 1);
             Version[] updated = new Version[keep + 1];
-            updated[0] = new Version(position, part, data);
+            match.current = new Version(position, part, data, layout.paletteOffset(part));
+            updated[0] = match.current;
             if (keep > 0) {
                 System.arraycopy(bucket, 0, updated, 1, keep);
             }
             buckets.set(index, updated);
         }
-        return base;
     }
 }
