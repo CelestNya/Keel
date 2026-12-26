@@ -7,6 +7,7 @@ import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.core.chunk.FlightDeferral;
 import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
+import dev.keel.netty.KeelSession;
 import dev.keel.netty.QuicChannel;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ChunkTrackingView;
@@ -29,7 +30,7 @@ import java.util.List;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
-/** Pace and rank pending QUIC chunks before vanilla commits the batch. */
+/** Rank pending Keel chunks; only QUIC provides congestion window and RTT samples. */
 @Mixin(PlayerChunkSender.class)
 abstract class PlayerChunkSenderMixin {
     @Shadow @Final private LongSet pendingChunks;
@@ -43,6 +44,8 @@ abstract class PlayerChunkSenderMixin {
     @Unique private FlightDeferral keel$flight;
     @Unique private FlightDeferral.View keel$view;
     @Unique private int keel$batches;
+    @Unique private long keel$tcpProbe;
+    @Unique private int keel$tcpWindow;
 
     @ModifyExpressionValue(method = "markChunkPendingToSend", at = @At(value = "INVOKE",
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z", remap = false))
@@ -76,7 +79,8 @@ abstract class PlayerChunkSenderMixin {
             return;
         }
         var connection = ((ServerListenerAccessor) player.connection).keel$connection();
-        if (!(((ConnectionAccessor) connection).keel$channel() instanceof QuicChannel quic)) {
+        var channel = ((ConnectionAccessor) connection).keel$channel();
+        if (!KeelSession.active(channel)) {
             return;
         }
         // Start observing new arrivals even while the queue is empty or pacing is paused.
@@ -86,22 +90,24 @@ abstract class PlayerChunkSenderMixin {
         if (pendingChunks.isEmpty()) {
             return;
         }
-        var stats = quic.quicStats();
-        if (!quic.isWritable() || (stats != null && stats.recovering())) {
+        QuicChannel quic = channel instanceof QuicChannel q ? q : null;
+        var stats = quic == null ? null : quic.quicStats();
+        if (!channel.isWritable() || (stats != null && stats.recovering())
+                || (quic == null && keel$tcpWindow > 0 && unacknowledgedBatches >= keel$tcpWindow)) {
             ci.cancel();
             return;
         }
         var server = player.level().getServer();
-        if (keel$pacer == null) {
+        if (quic != null && keel$pacer == null) {
             var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
             keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, KeelMod.config().targetQueueMillis());
         }
         keel$tick = server.getTickCount();
-        keel$cursor = quic.wireBytesSent();
+        keel$cursor = quic == null ? 0 : quic.wireBytesSent();
         keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
                 stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
                 quic.interacting(), stats.queuedBytes(), stats.udpBytesSent());
-        quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited());
+        if (quic != null) quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited());
         if (keel$limit == 0) {
             ci.cancel();
             return;
@@ -147,9 +153,21 @@ abstract class PlayerChunkSenderMixin {
 
     @Inject(method = "collectChunksToSend", at = @At("RETURN"))
     private void keel$sample(CallbackInfoReturnable<List<LevelChunk>> result) {
-        if (keel$priority != null) {
+        if (keel$priority != null && keel$pacer != null) {
             keel$pacer.sent(keel$tick, keel$cursor, result.getReturnValue().size());
+        } else if (keel$priority != null && unacknowledgedBatches == 0 && !result.getReturnValue().isEmpty()) {
+            keel$tcpProbe = System.nanoTime();
         }
+    }
+
+    // Sample only the first batch after the queue drains. Queued batches would
+    // inflate the estimate and allow an ever larger backlog on slow links.
+    @Inject(method = "onChunkBatchReceivedByClient", at = @At("HEAD"))
+    private void keel$tcpAck(float requested, CallbackInfo ci) {
+        if (keel$tcpProbe == 0) return;
+        long elapsed = System.nanoTime() - keel$tcpProbe;
+        keel$tcpProbe = 0;
+        keel$tcpWindow = (int) Math.max(3, Math.min(10, 1 + elapsed / 50_000_000L));
     }
 
     @ModifyArg(method = "collectChunksToSend", index = 1,
