@@ -1,0 +1,81 @@
+name: Cross-platform jars
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,riscv64gc-unknown-linux-gnu,loongarch64-unknown-linux-gnu,aarch64-linux-android,x86_64-unknown-freebsd
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install cross compilers and sysroots
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          brew install zig mingw-w64
+          cargo install cargo-zigbuild --version 0.24.0 --locked
+          fetch() {
+            curl -fLsS --retry 4 -o "$2" "$1"
+            printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
+          }
+          mingw=llvm-mingw-20261215-ucrt-macos-universal
+          fetch "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$mingw.tar.xz" mingw.tar.xz b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c
+          tar -xf mingw.tar.xz
+          fetch https://dl.google.com/android/repository/android-ndk-r27d-darwin.zip ndk.zip e69092f9d2bfa5d1199039980a14eb91c03cc971ab5c6968fc08a8e6b84e7bb7
+          unzip -q ndk.zip 'android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/*'
+          fetch https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz amd64.txz 769f60a6eea2938ad6b7943cfbcc17dfaf7d1f7ba59a32b869a00349302df853
+          mkdir freebsd-amd64
+          tar -xf amd64.txz -C freebsd-amd64 ./usr/include ./usr/lib ./lib
+          {
+            echo "LLVM_MINGW_HOME=$PWD/$mingw"
+            echo "ANDROID_NDK_HOME=$PWD/android-ndk-r27d"
+            echo "LLVM_BIN=$PWD/android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+            echo "FREEBSD_SYSROOTS=$PWD"
+          } >> "$GITHUB_ENV"
+      - name: Build and test the 12-target jars
+        run: |
+          ./gradlew build collectModJars -Pkeel.natives=release
+          wc -c build/bundles/*.jar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keel-bundles
+          path: build/bundles/*.jar
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: keel-bundles
+          path: bundles
+      - name: Load the packaged JNI library and bind a loopback endpoint
+        shell: bash
+        run: |
+          for jar in bundles/*.jar; do
+            java --enable-native-access=ALL-UNNAMED -cp "$jar" .github/BundleSmoke.java
+          done

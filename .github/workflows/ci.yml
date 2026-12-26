@@ -52,7 +52,3 @@ jobs:
           workspaces: native
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: mod-jars
-          path: platform/*/versions/*/build/libs/*.jar
