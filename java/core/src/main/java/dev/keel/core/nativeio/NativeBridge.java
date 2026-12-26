@@ -20,6 +20,9 @@ final class NativeBridge {
 
     static native void initialize(int logLevel, int ioThreads) throws NativeException;
 
+    static native int gridTransform(ByteBuffer scratch, int length, int bits, boolean light, boolean decode)
+            throws NativeException;
+
     static native long sessionCreate(boolean server, int algorithm, int level, int windowLog, int maxPeerWindowLog,
                                      int capabilities)
             throws NativeException;

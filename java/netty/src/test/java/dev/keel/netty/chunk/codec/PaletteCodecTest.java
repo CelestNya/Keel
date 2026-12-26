@@ -1,13 +1,16 @@
 package dev.keel.netty.chunk.codec;
 
+import dev.keel.core.nativeio.NativeLibrary;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.CorruptedFrameException;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Random;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -16,11 +19,24 @@ class PaletteCodecTest {
     private final PaletteCodec encoder = new PaletteCodec();
     private final PaletteCodec decoder = new PaletteCodec();
 
+    @BeforeAll static void load() {
+        assertTrue(NativeLibrary.load(NativeLibrary.defaultCacheDir()));
+    }
+
+    // Golden checksums from the Java codec, including the opaque prefix and suffix.
+    private static long checksum(byte[] data) {
+        CRC32 crc = new CRC32();
+        crc.update(data);
+        return crc.getValue();
+    }
+
     @Test
     void restoresEveryWidthIncludingPartialWordsAndOpaqueSuffix() {
+        long[] expected = {2705636268L, 2552742024L, 1736485333L, 1820854515L};
         for (int bits = 4; bits <= 7; bits++) {
             byte[] original = section(bits, false);
             byte[] compressed = encoder.encode(original, OFFSET);
+            assertEquals(expected[bits - 4], checksum(compressed));
             assertTrue(compressed.length < original.length / 2);
             ByteBuf input = Unpooled.directBuffer().writeByte(42).writeBytes(compressed).writeInt(1234);
             try {
@@ -35,6 +51,7 @@ class PaletteCodecTest {
 
     @Test
     void lightRowsRoundTripAcrossFlatRegionsGradientsAndChangingHistory() {
+        long[] expected = {2173105464L, 1073527947L, 4075500034L, 3392127017L};
         byte[] layer = new byte[2050];
         layer[0] = (byte) 0x80;
         layer[1] = 16;
@@ -49,6 +66,7 @@ class PaletteCodecTest {
             }
             if (pass == 3) layer[2049] = 0x57;
             byte[] encoded = encoder.encode(layer, 2);
+            assertEquals(expected[pass], checksum(encoded));
             assertTrue(encoded.length < layer.length / 2);
             ByteBuf input = Unpooled.directBuffer().writeByte(7).skipBytes(1).writeBytes(encoded).writeInt(123);
             try {

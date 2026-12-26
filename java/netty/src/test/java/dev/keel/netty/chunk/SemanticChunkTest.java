@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.netty.chunk.codec.PaletteCodec;
 import dev.keel.netty.chunk.storage.TerrainCell;
 import dev.keel.netty.chunk.storage.TerrainRange;
@@ -8,6 +9,7 @@ import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.CorruptedFrameException;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -20,6 +22,10 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SemanticChunkTest {
+    @BeforeAll static void load() {
+        assertTrue(NativeLibrary.load(NativeLibrary.defaultCacheDir()));
+    }
+
     private static void varInt(ByteBuf out, int value) {
         while (value > 127) {
             out.writeByte(value | 128);

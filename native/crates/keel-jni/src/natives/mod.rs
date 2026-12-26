@@ -11,7 +11,7 @@ mod system;
 use std::ffi::c_void;
 
 use jni::objects::{JByteBuffer, JClass};
-use jni::sys::jint;
+use jni::sys::{jboolean, jint};
 use jni::{JNIEnv, NativeMethod};
 
 use crate::error::{Error, Result};
@@ -33,6 +33,7 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
         &[
             native!("nativeVersion", "()Ljava/lang/String;", system::native_version),
             native!("initialize", "(II)V", system::initialize),
+            native!("gridTransform", "(Ljava/nio/ByteBuffer;IIZZ)I", grid_transform),
             native!("sessionCreate", "(ZIIIII)J", session::create),
             native!("sessionWrite", "(JLjava/nio/ByteBuffer;II)I", session::write),
             native!("sessionSetBandwidthLimited", "(JZ)V", session::set_bandwidth_limited),
@@ -63,6 +64,28 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
             native!("quicFree", "(J)V", quic::free),
         ],
     )
+}
+
+extern "system" fn grid_transform(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    buffer: JByteBuffer<'_>,
+    length: jint,
+    bits: jint,
+    light: jboolean,
+    decode: jboolean,
+) -> jint {
+    crate::error::guard(&mut env, |env| {
+        // One private scratch buffer per codec. The two halves never overlap.
+        let (src, dst) = direct_slice(env, &buffer, 0, 8192)?.split_at_mut(4096);
+        let length = usize::try_from(length).map_err(|_| Error::invalid("negative grid length"))?;
+        let input = src
+            .get(..length)
+            .ok_or_else(|| Error::invalid("oversized grid"))?;
+        let bits = usize::try_from(bits).map_err(|_| Error::invalid("negative grid width"))?;
+        let size = keel_core::codec::grid::transform(input, dst, bits, light != 0, decode != 0);
+        Ok(size.map_or(0, to_jint))
+    })
 }
 
 /// Views `length` bytes at `offset` of a direct `ByteBuffer`.

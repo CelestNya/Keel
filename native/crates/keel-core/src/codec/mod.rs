@@ -5,6 +5,7 @@
 //! later batches can reference data from earlier ones. That cross-packet context is
 //! where most of the bandwidth savings over vanilla's per-packet zlib come from.
 
+pub mod grid;
 mod zstd;
 
 use std::ops::RangeInclusive;

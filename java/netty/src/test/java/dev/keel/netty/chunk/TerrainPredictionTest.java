@@ -1,10 +1,12 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.core.nativeio.NativeLibrary;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.CorruptedFrameException;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -14,6 +16,10 @@ import java.util.zip.CRC32;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TerrainPredictionTest {
+    @BeforeAll static void load() {
+        assertTrue(NativeLibrary.load(NativeLibrary.defaultCacheDir()));
+    }
+
     private static final int COUNT = ChunkCache.HEADER - 2;
     private static final int LITERALS = ChunkCache.HEADER + 5 * ChunkCache.TOKEN_BYTES;
 
