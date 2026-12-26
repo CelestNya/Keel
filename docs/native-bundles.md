@@ -22,7 +22,7 @@ across releases that contain the same native binary.
 
 ## Runtime requirements
 
-Each Minecraft version has one release jar with all 12 targets:
+Each Minecraft version and loader combination has one release jar with all 12 targets:
 
 | Classifiers | Build target |
 |---|---|

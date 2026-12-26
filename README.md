@@ -15,6 +15,7 @@ English · [简体中文](README.zh-CN.md)
 
 > [!WARNING]
 > Keel is an early alpha. Fabric builds target Minecraft 1.21.1 and 26.3.
+> An experimental NeoForge build is available for Minecraft 1.21.1.
 > For 26.3, use Java 25 and Fabric Loader 0.20.1 or newer on both ends.
 > QUIC and Keel TCP use streaming zstd before Minecraft's login encryption.
 > Unmodified peers retain vanilla TCP compression and encryption.
@@ -133,12 +134,12 @@ server's accepted address and port to the player's login log.
 | Minecraft | Fabric | Forge | NeoForge |
 |-----------|:------:|:-----:|:--------:|
 | 26.3      | alpha  |       |          |
-| 1.21.1    | 🚧     |       | planned  |
+| 1.21.1    | 🚧     |       | experimental |
 | 1.20.1    | planned| planned |        |
 | 1.16.5 / 1.18.2 | planned | planned | |
 | 1.7.10 / 1.12.2 |  | planned |       |
 
-Install the jar matching your Minecraft version on both client and server.
+On each machine, install the jar matching the Minecraft version and mod loader.
 Each release jar includes the same [12 native targets](docs/native-bundles.md)
 for 64-bit JVMs:
 
@@ -172,7 +173,7 @@ cd native && cargo test    # Rust unit and loopback tests
 Development builds include only the host library and write to
 `platform/modern/versions/<version>/build/libs/`. For distribution, run the
 **Cross-platform jars** workflow or [set up the cross compilers](docs/native-bundles.md)
-on macOS and build one jar per Minecraft version in `build/bundles/`:
+on macOS and build one jar per Minecraft version and loader in `build/bundles/`:
 
 ```sh
 ./gradlew build collectModJars -Pkeel.natives=release

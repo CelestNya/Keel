@@ -11,7 +11,7 @@
 </div>
 
 > [!WARNING]
-> 项目处于早期开发阶段，支持 Minecraft 1.21.1 和 26.3 的 Fabric 构建。
+> 项目处于早期开发阶段，提供 Minecraft 1.21.1 和 26.3 的 Fabric 构建，以及 1.21.1 的实验性 NeoForge 构建。
 > 26.3 的客户端和服务端均需 Java 25 和 Fabric Loader 0.20.1 或更高版本。
 > QUIC 和增强 TCP 使用流式 zstd 压缩，再按原版登录流程加密。原版 TCP 沿用原有压缩与加密。
 
@@ -46,7 +46,7 @@
   和 `/keel trace`，详见[网络测量](docs/measurement.md)。
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
-- 同一 Minecraft 版本的客户端和服务端使用同一个发行 Jar，原生库加载失败时会使用原版 TCP。
+- 客户端和服务端按各自的 Minecraft 版本和模组加载器选择发行 Jar，原生库加载失败时会使用原版 TCP。
   在 Windows 上开服时，请在防火墙中允许游戏端口的 UDP 入站流量，重启后检查服务端日志是否出现 `QUIC listening on udp/`。
 - `quic.resumeGraceSeconds` 控制本端的恢复宽限期，范围为 0 到 15 秒，默认 15 秒。
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
@@ -92,7 +92,7 @@
 
 ## 多平台版本
 
-只需按 Minecraft 版本选包。每个发行 Jar 均包含以下 12 个 64 位 JVM 目标：
+无需按操作系统区分。每个发行 Jar 均包含以下 12 个 64 位 JVM 目标：
 
 | 系统 | 架构 |
 |---|---|
@@ -119,7 +119,7 @@ cd native && cargo test    # Rust 单元测试与本地回环测试
 
 开发构建默认只含本机原生库，输出在 `platform/modern/versions/<版本>/build/libs/`。
 发行构建可手动运行 GitHub Actions 的 **Cross-platform jars**，或在配置好[交叉编译工具链](docs/native-bundles.md)
-的 macOS 上运行以下命令。成品保存在 `build/bundles/`，每个 Minecraft 版本一个 Jar。
+的 macOS 上运行以下命令。成品保存在 `build/bundles/`，每个 Minecraft 版本与加载器组合一个 Jar。
 
 ```sh
 ./gradlew build collectModJars -Pkeel.natives=release
