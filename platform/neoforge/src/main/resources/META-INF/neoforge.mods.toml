@@ -1,0 +1,25 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="keel"
+version="${version}"
+displayName="Keel"
+logoFile="assets/keel/icon.png"
+description="Connects Minecraft clients and servers over QUIC with vanilla TCP fallback."
+
+[[mixins]]
+config="keel.mixins.json"
+
+[[dependencies.keel]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+side="BOTH"
+
+[[dependencies.keel]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.215,21.2)"
+side="BOTH"
