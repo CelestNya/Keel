@@ -1,0 +1,34 @@
+package dev.keel.mc.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.keel.mc.client.TrafficOverlay;
+import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
+//? if >=26.3 {
+/*import net.minecraft.client.input.KeyEvent;
+*///?}
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+/** Let vanilla handle the debug modifier, including suppressing F3 on release. */
+@Mixin(KeyboardHandler.class)
+abstract class KeyboardHandlerMixin {
+    @ModifyExpressionValue(method = "keyPress", at = @At(value = "INVOKE",
+            //? if >=26.3 {
+            /*target = "Lnet/minecraft/client/KeyboardHandler;handleDebugKeys(Lnet/minecraft/client/input/KeyEvent;)Z"))
+    private boolean keel$debugKey(boolean handled, long window, int action, KeyEvent key) {
+        if (handled || Minecraft.getInstance().gui.screen() != null || !TrafficOverlay.TOGGLE.matches(key)) {
+            *///?} else {
+            target = "Lnet/minecraft/client/KeyboardHandler;handleDebugKeys(I)Z"))
+    private boolean keel$debugKey(boolean handled, long window, int key, int scan, int action, int modifiers) {
+        if (handled || Minecraft.getInstance().screen != null || !TrafficOverlay.TOGGLE.matches(key, scan)) {
+            //?}
+            return handled;
+        }
+        if (action == InputConstants.PRESS) {
+            TrafficOverlay.toggle();
+        }
+        return true;
+    }
+}

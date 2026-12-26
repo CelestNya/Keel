@@ -53,6 +53,8 @@ public final class ConnectionMetrics {
     private final boolean server;
     private final long openedMillis = System.currentTimeMillis();
     private final Map<String, PacketCounter> packets = new ConcurrentHashMap<>();
+    private final VanillaTraffic vanillaRx;
+    private final VanillaTraffic vanillaTx;
     private volatile long streamBytesSent;
     private volatile long streamBytesReceived;
     private TraceWriter trace;
@@ -62,6 +64,9 @@ public final class ConnectionMetrics {
     private ConnectionMetrics(Channel channel, boolean server) {
         this.channel = channel;
         this.server = server;
+        boolean compare = !server && channel instanceof QuicChannel;
+        vanillaRx = compare ? new VanillaTraffic() : null;
+        vanillaTx = compare ? new VanillaTraffic() : null;
     }
 
     /** Where traces are written and how large each file may grow. */
@@ -132,6 +137,13 @@ public final class ConnectionMetrics {
             counter = packets.computeIfAbsent(type, PacketCounter::new);
         }
         counter.record(sent, length);
+        if (vanillaRx != null) {
+            if (!sent && ("game_profile".equals(type) || "login_finished".equals(type))) {
+                vanillaRx.enableCompression(true);
+                vanillaTx.enableCompression(false);
+            }
+            (sent ? vanillaTx : vanillaRx).record(type, buf, index, length);
+        }
         if (trace != null) {
             try {
                 trace.packet(sent, type, buf, index, length);
@@ -209,6 +221,15 @@ public final class ConnectionMetrics {
 
     public long openedMillis() {
         return openedMillis;
+    }
+
+    /** Estimated vanilla stream bytes for QUIC clients, otherwise the measured stream. */
+    public long vanillaBytesReceived() {
+        return vanillaRx == null ? streamBytesReceived() : vanillaRx.bytes();
+    }
+
+    public long vanillaBytesSent() {
+        return vanillaTx == null ? streamBytesSent() : vanillaTx.bytes();
     }
 
     /** Bytes sent on the reliable stream, including framing and the Keel hello. */
