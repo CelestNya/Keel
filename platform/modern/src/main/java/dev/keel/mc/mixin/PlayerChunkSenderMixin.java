@@ -1,12 +1,15 @@
 package dev.keel.mc.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.keel.core.chunk.ChunkMotion;
 import dev.keel.core.chunk.ChunkPacer;
 import dev.keel.core.chunk.ChunkPriority;
+import dev.keel.core.chunk.FlightDeferral;
 import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.netty.QuicChannel;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.PlayerChunkSender;
 import net.minecraft.world.level.ChunkPos;
@@ -23,6 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
 
 /** Pace and rank pending QUIC chunks before vanilla commits the batch. */
 @Mixin(PlayerChunkSender.class)
@@ -35,20 +40,50 @@ abstract class PlayerChunkSenderMixin {
     @Unique private long keel$cursor;
     @Unique private final ChunkMotion keel$motion = new ChunkMotion();
     @Unique private ChunkPriority keel$priority;
+    @Unique private FlightDeferral keel$flight;
+    @Unique private FlightDeferral.View keel$view;
     @Unique private int keel$batches;
+
+    @ModifyExpressionValue(method = "markChunkPendingToSend", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z", remap = false))
+    private boolean keel$ready(boolean added, LevelChunk chunk) {
+        if (added && keel$flight != null) {
+            //? if >=26.3 {
+            /*long pos = chunk.getPos().pack();
+            *///?} else {
+            long pos = chunk.getPos().toLong();
+            //?}
+            keel$flight.ready(pos, chunk.getLevel().getServer().getTickCount());
+        }
+        return added;
+    }
 
     @Inject(method = "sendNextChunks", at = @At("HEAD"), cancellable = true)
     private void keel$prepare(ServerPlayer player, CallbackInfo ci) {
         keel$priority = null;
+        keel$view = null;
         if (!KeelMod.config().prioritizeChunks()) {
+            keel$flight = null;
             return;
         }
-        keel$motion.sample(player.tickCount, player.getX(), player.getZ());
-        if (pendingChunks.isEmpty()) {
+        boolean flying = KeelMod.config().flightDeferral() && !player.onGround() && !player.isChangingDimension()
+                && (player.isFallFlying() || player.getAbilities().flying);
+        keel$motion.sample(player.tickCount, player.getX(), player.getY(), player.getZ(), flying);
+        if (!keel$motion.canDefer()) {
+            keel$flight = null;
+        }
+        if (pendingChunks.isEmpty() && !keel$motion.canDefer()) {
             return;
         }
         var connection = ((ServerListenerAccessor) player.connection).keel$connection();
         if (!(((ConnectionAccessor) connection).keel$channel() instanceof QuicChannel quic)) {
+            return;
+        }
+        // Start observing new arrivals even while the queue is empty or pacing is paused.
+        if (keel$motion.canDefer() && keel$flight == null) {
+            keel$flight = new FlightDeferral();
+        }
+        if (pendingChunks.isEmpty()) {
             return;
         }
         var stats = quic.quicStats();
@@ -56,23 +91,52 @@ abstract class PlayerChunkSenderMixin {
             ci.cancel();
             return;
         }
-        var server = player.serverLevel().getServer();
+        var server = player.level().getServer();
         if (keel$pacer == null) {
             var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
-            keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool);
+            keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, KeelMod.config().targetQueueMillis());
         }
         keel$tick = server.getTickCount();
         keel$cursor = quic.wireBytesSent();
         keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
-                stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches);
+                stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
+                quic.interacting(), stats.queuedBytes(), stats.udpBytesSent());
+        quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited());
         if (keel$limit == 0) {
             ci.cancel();
             return;
         }
         var center = player.chunkPosition();
+        if (keel$flight != null && player.getChunkTrackingView() instanceof ChunkTrackingView.Positioned tracking
+                && center.equals(tracking.center())) {
+            keel$view = tracking::contains;
+        }
         var view = player.getLookAngle();
+        //? if >=26.3 {
+        /*keel$priority = keel$motion.priority(center.x(), center.z(), view.x, view.z,
+        *///?} else {
         keel$priority = keel$motion.priority(center.x, center.z, view.x, view.z,
+        //?}
                 stats == null ? 0 : stats.rttMicros());
+    }
+
+    // Filter before least() on constrained batches and before chunk lookup on full batches.
+    @ModifyExpressionValue(method = "collectChunksToSend", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;stream()Ljava/util/stream/Stream;", remap = false))
+    private Stream<Long> keel$candidates(Stream<Long> pending) {
+        return keel$view == null ? pending : pending.filter(this::keel$eligible);
+    }
+
+    @ModifyExpressionValue(method = "collectChunksToSend", at = @At(value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/longs/LongSet;longStream()Ljava/util/stream/LongStream;", remap = false))
+    private LongStream keel$allCandidates(LongStream pending) {
+        return keel$view == null ? pending : pending.filter(this::keel$eligible);
+    }
+
+    @Unique
+    private boolean keel$eligible(long pos) {
+        return !keel$flight.recent(pos, keel$tick)
+                || !keel$priority.expires(ChunkPos.getX(pos), ChunkPos.getZ(pos), keel$view);
     }
 
     @ModifyArg(method = "collectChunksToSend", index = 0,
@@ -104,6 +168,10 @@ abstract class PlayerChunkSenderMixin {
     private Comparator<LevelChunk> keel$order(Comparator<LevelChunk> original) {
         var priority = keel$priority;
         return priority == null ? original : Comparator.comparingDouble(chunk ->
+                //? if >=26.3 {
+                /*priority.score(chunk.getPos().x(), chunk.getPos().z()));
+                *///?} else {
                 priority.score(chunk.getPos().x, chunk.getPos().z));
+                //?}
     }
 }

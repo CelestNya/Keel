@@ -8,9 +8,26 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KeelConfigTest {
+    @Test
+    void terrainPoliciesAreBoundedAndRespectTheirParentSwitches(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        KeelConfig defaults = KeelConfig.load(file);
+        assertTrue(defaults.heightmaps() && defaults.flightDeferral() && defaults.interactionAware());
+        assertFalse(defaults.adaptiveCompression());
+        Files.write(file, java.util.Arrays.asList("chunks.prioritize=false", "chunkCache.enabled=false",
+                "compression.adaptive=true",
+                "chunks.interactionHoldMillis=-1", "chunks.targetQueueMillis=999"));
+        KeelConfig disabled = KeelConfig.load(file);
+        assertFalse(disabled.flightDeferral() || disabled.interactionAware() || disabled.heightmaps());
+        assertFalse(disabled.adaptiveCompression());
+        assertEquals(500, disabled.interactionHoldMillis());
+        assertEquals(40, disabled.targetQueueMillis());
+    }
+
     @Test
     void newAndMissingSettingsUseBbrAndExplicitChoicesSurvive(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");

@@ -126,6 +126,12 @@ impl QuicConnection {
         self.closed.load(Ordering::Acquire)
     }
 
+    /// Outstanding command budget, including the currently submitted batch.
+    #[must_use]
+    pub fn queued_bytes(&self) -> usize {
+        SEND_BUDGET - self.budget.available_permits()
+    }
+
     /// Current transport statistics, or `None` before the handshake completed.
     #[must_use]
     pub fn stats(&self) -> Option<ConnectionStats> {

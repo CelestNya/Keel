@@ -120,6 +120,9 @@ public final class ConnectionMetrics {
 
     /** Called by the packet decoder hook for every decoded packet. Event loop only. */
     public void packetReceived(String type, ByteBuf buf, int index, int length) {
+        if (server && channel instanceof QuicChannel) {
+            ((QuicChannel) channel).observeInteraction(type);
+        }
         packet(false, type, buf, index, length);
     }
 

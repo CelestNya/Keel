@@ -28,6 +28,12 @@ public final class KeelConfig {
     private final boolean persistentChunks;
     private final boolean chunkDeltas;
     private final boolean prioritizeChunks;
+    private final boolean flightDeferral;
+    private final boolean interactionAware;
+    private final int interactionHoldMillis;
+    private final int targetQueueMillis;
+    private final boolean heightmaps;
+    private final boolean adaptiveCompression;
     private final boolean playCompression;
     private final int compressionLevel;
     private final int compressionWindowLog;
@@ -47,6 +53,12 @@ public final class KeelConfig {
         this.chunkDeltas = Boolean.parseBoolean(properties.getProperty("chunkCache.delta", "true"));
         this.persistentChunks = Boolean.parseBoolean(properties.getProperty("chunkCache.persistent", "true"));
         this.prioritizeChunks = Boolean.parseBoolean(properties.getProperty("chunks.prioritize", "true"));
+        flightDeferral = Boolean.parseBoolean(properties.getProperty("chunks.flightDeferral", "true"));
+        interactionAware = Boolean.parseBoolean(properties.getProperty("chunks.interactionAware", "true"));
+        interactionHoldMillis = intValue(properties, "chunks.interactionHoldMillis", 500, 50, 3000);
+        targetQueueMillis = intValue(properties, "chunks.targetQueueMillis", 40, 10, 200);
+        heightmaps = Boolean.parseBoolean(properties.getProperty("chunkCache.heightmaps", "true"));
+        adaptiveCompression = Boolean.parseBoolean(properties.getProperty("compression.adaptive", "false"));
         this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
         this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
@@ -121,6 +133,13 @@ public final class KeelConfig {
         return prioritizeChunks;
     }
 
+    public boolean flightDeferral() { return prioritizeChunks && flightDeferral; }
+    public boolean interactionAware() { return prioritizeChunks && interactionAware; }
+    public int interactionHoldMillis() { return interactionHoldMillis; }
+    public int targetQueueMillis() { return targetQueueMillis; }
+    public boolean heightmaps() { return chunkCacheEnabled && heightmaps; }
+    public boolean adaptiveCompression() { return chunkCacheEnabled && adaptiveCompression; }
+
     /** Offer lossless clientbound entity and light updates on QUIC. */
     public boolean playCompression() {
         return playCompression;
@@ -163,6 +182,12 @@ public final class KeelConfig {
         properties.setProperty("chunkCache.delta", Boolean.toString(chunkDeltas));
         properties.setProperty("chunkCache.persistent", Boolean.toString(persistentChunks));
         properties.setProperty("chunks.prioritize", Boolean.toString(prioritizeChunks));
+        properties.setProperty("chunks.flightDeferral", Boolean.toString(flightDeferral));
+        properties.setProperty("chunks.interactionAware", Boolean.toString(interactionAware));
+        properties.setProperty("chunks.interactionHoldMillis", Integer.toString(interactionHoldMillis));
+        properties.setProperty("chunks.targetQueueMillis", Integer.toString(targetQueueMillis));
+        properties.setProperty("chunkCache.heightmaps", Boolean.toString(heightmaps));
+        properties.setProperty("compression.adaptive", Boolean.toString(adaptiveCompression));
         properties.setProperty("compression.play", Boolean.toString(playCompression));
         properties.setProperty("compression.level", Integer.toString(compressionLevel));
         properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));

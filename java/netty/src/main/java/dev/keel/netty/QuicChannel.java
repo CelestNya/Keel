@@ -57,6 +57,9 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private volatile QuicConnection connection;
     private volatile long wireBytesSent;
     private volatile long wireBytesReceived;
+    private long interactionHoldNanos;
+    private volatile long interactionUntil;
+    private volatile boolean bandwidthLimited;
     private NativeSession session;
     private int capabilities;
     private Cipher decrypt;
@@ -115,6 +118,11 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             int window = settings.compressionWindowLog();
             int limit = settings.maxPeerWindowLog();
             int offer = settings.chunkCacheEnabled() ? NativeSession.CAPABILITY_CHUNK_CACHE : 0;
+            if (settings.heightmaps()) offer |= NativeSession.CAPABILITY_HEIGHTMAP;
+            if (settings.adaptiveCompression()) offer |= NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION;
+            if (server && settings.interactionAware()) {
+                interactionHoldNanos = TimeUnit.MILLISECONDS.toNanos(settings.interactionHoldMillis());
+            }
             if (settings.playCompression()) {
                 offer |= NativeSession.CAPABILITY_PLAY;
             }
@@ -303,25 +311,28 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 out.remove();
                 continue;
             }
+            boolean classify = local != null && bandwidthLimited && supports(NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION);
+            boolean terrain = classify && isTerrainRecord(first);
             // Gather only already flushed writes. Never delay a login write promise
             // or wait for another tick. A single larger packet can pass through.
             int length = first.readableBytes();
             if (first.isDirect() && first.nioBufferCount() == 1 && (out.size() == 1 || length >= GATHER_LIMIT)) {
-                sendWire(session.write(first.nioBuffer(), 0, length));
+                encode(first.nioBuffer(), length, terrain);
             } else {
                 int limit = Math.max(length, GATHER_LIMIT);
                 ByteBuf batch = alloc().directBuffer(Math.max(length, 4096), limit);
                 try {
                     out.forEachFlushedMessage(message -> {
                         ByteBuf part = (ByteBuf) message;
-                        if (part.readableBytes() > batch.maxWritableBytes()) {
+                        if (part.readableBytes() > batch.maxWritableBytes()
+                                || (classify && isTerrainRecord(part) != terrain)) {
                             return false;
                         }
                         batch.writeBytes(part, part.readerIndex(), part.readableBytes());
                         return true;
                     });
                     length = batch.readableBytes();
-                    sendWire(session.write(batch.nioBuffer(), 0, length));
+                    encode(batch.nioBuffer(), length, terrain);
                 } finally {
                     batch.release();
                 }
@@ -331,6 +342,30 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             }
             out.removeBytes(length);
         }
+    }
+
+    /** A complete length-prefixed cache record, not arbitrary large mod or login traffic. */
+    static boolean isTerrainRecord(ByteBuf packet) {
+        int start = packet.readerIndex();
+        if (packet.readableBytes() < 16) return false;
+        int length = 0;
+        for (int i = 0; i < 3; i++) {
+            int b = packet.getUnsignedByte(start + i);
+            length |= (b & 127) << (7 * i);
+            if (b < 128) {
+                int pos = start + i + 1;
+                return length == packet.writerIndex() - pos && packet.getInt(pos) == -1
+                        && packet.getByte(pos + 4) == 15;
+            }
+        }
+        return false;
+    }
+
+    private void encode(ByteBuffer data, int length, boolean terrain) throws IOException {
+        if (terrain) {
+            session.setBandwidthLimited(true);
+        }
+        sendWire(session.write(data, 0, length));
     }
 
     private void sendWire(int count) throws IOException {
@@ -359,6 +394,31 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     /** Negotiated application features, available when the pipeline becomes active. */
     public boolean supports(int feature) {
         return (capabilities & feature) == feature;
+    }
+
+    void observeInteraction(String type) {
+        if (interactionHoldNanos == 0) return;
+        switch (type) {
+            case "attack":
+            case "interact":
+            case "player_action":
+            case "use_item":
+            case "use_item_on":
+            case "container_click":
+                interactionUntil = System.nanoTime() + interactionHoldNanos;
+                break;
+            default:
+                break;
+        }
+    }
+
+    public boolean interacting() {
+        long deadline = interactionUntil;
+        return deadline != 0 && deadline - System.nanoTime() > 0;
+    }
+
+    public void setBandwidthLimited(boolean limited) {
+        bandwidthLimited = limited;
     }
 
     /** QUIC transport statistics, or {@code null} before the handshake and after close. Thread-safe. */

@@ -32,6 +32,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
@@ -71,6 +72,87 @@ class QuicChannelTest {
                     }
                 });
         return FallbackConnector.connect(bootstrap, host, port, settings);
+    }
+
+    @Test
+    void terrainClassificationRequiresAnEntireLengthPrefixedRecord() {
+        ByteBuf buf = Unpooled.buffer().writeByte(0).skipBytes(1);
+        try {
+            buf.writeByte(0x80).writeByte(1).writeInt(-1).writeByte(15).writeZero(123);
+            assertTrue(QuicChannel.isTerrainRecord(buf));
+            assertEquals(1, buf.readerIndex());
+            buf.setByte(7, 14);
+            assertFalse(QuicChannel.isTerrainRecord(buf));
+            buf.setByte(7, 15).writeByte(0);
+            assertFalse(QuicChannel.isTerrainRecord(buf));
+            buf.clear().writeZero(2);
+            assertFalse(QuicChannel.isTerrainRecord(buf));
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
+    void negotiatedTerrainAndControlsPreserveEncryptedOrder(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("keel.properties");
+        Files.write(file, java.util.Arrays.asList("compression.adaptive=true",
+                "chunks.interactionHoldMillis=3000"));
+        KeelConfig all = KeelConfig.load(file);
+        int features = NativeSession.CAPABILITY_HEIGHTMAP
+                | NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION;
+        byte[] terrain = new byte[8194];
+        new Random(11).nextBytes(terrain);
+        ByteBuffer.wrap(terrain).put((byte) 0x80).put((byte) 64).putInt(-1).put((byte) 15);
+        byte[] expected = ByteBuffer.allocate(terrain.length * 2 + 2).put((byte) 7).put(terrain).put(terrain)
+                .put((byte) 9).array();
+        for (KeelConfig local : new KeelConfig[]{all, KeelConfig.DEFAULTS}) {
+            CompletableFuture<QuicChannel> accepted = new CompletableFuture<>();
+            CompletableFuture<byte[]> result = new CompletableFuture<>();
+            ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+                @Override protected void initChannel(Channel ch) throws Exception {
+                    QuicChannel quic = (QuicChannel) ch;
+                    quic.enableEncryption(cipher(Cipher.DECRYPT_MODE), cipher(Cipher.ENCRYPT_MODE));
+                    ConnectionMetrics.install(ch, true);
+                    accepted.complete(quic);
+                }
+            };
+            try (QuicServer server = QuicServer.bind(host, 0, "bbr",
+                    QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, all))) {
+                Cipher decrypt = cipher(Cipher.DECRYPT_MODE);
+                Cipher encrypt = cipher(Cipher.ENCRYPT_MODE);
+                Channel client = connect(server.port(), ch -> {
+                    ((QuicChannel) ch).enableEncryption(decrypt, encrypt);
+                    ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                        final ByteBuffer received = ByteBuffer.allocate(expected.length);
+                        @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) {
+                            received.put(data.nioBuffer());
+                            if (!received.hasRemaining()) result.complete(received.array());
+                        }
+                    });
+                }, local).sync().channel();
+                try {
+                    QuicChannel sender = accepted.get(3, TimeUnit.SECONDS);
+                    assertEquals(local == all, sender.supports(features));
+                    assertEquals(local == all, ((QuicChannel) client).supports(features));
+                    assertTrue(sender.supports(NativeSession.CAPABILITY_HEIGHTMAP));
+                    sender.eventLoop().submit(() -> {
+                        ConnectionMetrics metrics = ConnectionMetrics.of(sender);
+                        metrics.packetReceived("move_player_pos", Unpooled.EMPTY_BUFFER, 0, 0);
+                        assertFalse(sender.interacting());
+                        metrics.packetReceived("attack", Unpooled.EMPTY_BUFFER, 0, 0);
+                        assertTrue(sender.interacting());
+                        sender.setBandwidthLimited(true);
+                        sender.write(Unpooled.buffer().writeByte(7));
+                        sender.write(Unpooled.wrappedBuffer(terrain));
+                        sender.write(Unpooled.wrappedBuffer(terrain));
+                        sender.writeAndFlush(Unpooled.buffer().writeByte(9));
+                    }).sync();
+                    assertArrayEquals(expected, result.get(4, TimeUnit.SECONDS));
+                } finally {
+                    client.close().sync();
+                }
+            }
+        }
     }
 
     @Test

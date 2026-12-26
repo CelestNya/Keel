@@ -166,7 +166,8 @@ pub(super) extern "system" fn stats(
 ) -> jboolean {
     guard(&mut env, |env| {
         // SAFETY: Java only passes live connection handles.
-        let Some(stats) = unsafe { connection(handle)? }.stats() else {
+        let connection = unsafe { connection(handle)? };
+        let Some(stats) = connection.stats() else {
             return Ok(JNI_FALSE);
         };
         let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
@@ -184,6 +185,7 @@ pub(super) extern "system" fn stats(
             u64::from(stats.mtu),
             stats.resumptions,
             u64::from(stats.recovering),
+            connection.queued_bytes() as u64,
         ]
         .map(|value| jlong::try_from(value).unwrap_or(jlong::MAX));
         env.set_long_array_region(&out, 0, &values)?;

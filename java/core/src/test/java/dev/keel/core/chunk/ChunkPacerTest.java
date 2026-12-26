@@ -8,6 +8,30 @@ class ChunkPacerTest {
     private final ChunkPacer pacer = new ChunkPacer("cubic", new TerrainPool());
 
     @Test
+    void interactionUsesObservedEgressAndChargesNativeBacklog() {
+        int idle = pacer.limit(1, 0, 80_000, 80_000, 1 << 20, 0, false, 0, 1000);
+        assertTrue(idle > 2);
+        assertEquals(2, pacer.limit(2, 0, 80_000, 80_000, 1 << 20, 0, true, 0, 13000));
+        assertEquals(1, pacer.limit(3, 0, 80_000, 80_000, 1 << 20, 0, true, 6000, 25000));
+        assertEquals(0, pacer.limit(4, 0, 80_000, 80_000, 1 << 20, 0, true, 12000, 37000));
+        assertTrue(pacer.bandwidthLimited());
+        assertEquals(idle, pacer.limit(5, 0, 80_000, 80_000, 1 << 20, 0, false, 0, 49000));
+        assertEquals(idle, pacer.limit(30, 0, 80_000, 80_000, 1 << 20, 0, false, 0, 49000));
+        assertFalse(pacer.bandwidthLimited());
+    }
+
+    @Test
+    void interactionCannotBypassAcksOrStarveAnOversizedChunk() {
+        assertEquals(0, pacer.limit(1, 0, 120_000, 50_000, 1200, 3, true, 0, 100));
+        assertTrue(pacer.bandwidthLimited());
+        assertEquals(1, pacer.limit(2, 0, 120_000, 50_000, 1200, 0, true, 0, 200));
+        for (int tick = 3; tick <= 12; tick++) {
+            pacer.limit(tick, 0, 50_000, 50_000, 1200, 0, true, 0, 100L * tick);
+        }
+        assertFalse(pacer.bandwidthLimited());
+    }
+
+    @Test
     void queueDelayDoesNotBuyMoreUnacknowledgedBatches() {
         assertEquals(0, pacer.limit(1, 0, 80_000, 80_000, 24_576, 4));
         assertEquals(0, pacer.limit(2, 0, 400_000, 80_000, 24_576, 4));
