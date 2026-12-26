@@ -45,6 +45,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
 
     private static final boolean VANILLA = Boolean.getBoolean("keel.probe.vanilla");
     private static final boolean TCP = Boolean.getBoolean("keel.probe.tcp");
+    private static final boolean ACTIONS = Boolean.getBoolean("keel.probe.actions");
     private static final String CACHE_DIR = System.getProperty("keel.probe.cacheDir");
     private static final boolean FLIGHT = Boolean.getBoolean("keel.probe.flight");
     private static final int PLAY_SECONDS = Integer.getInteger("keel.probe.playSeconds", 0);
@@ -60,6 +61,8 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     private final CompletableFuture<String> result = new CompletableFuture<>();
     private final ArrayDeque<Long> outstanding = new ArrayDeque<>();
     private final List<Long> replies = new ArrayList<>();
+    private final List<Long> actions = new ArrayList<>();
+    private final List<Long> acknowledgements = new ArrayList<>();
     private final int port;
     private Phase phase = Phase.LOGIN;
     private int sent;
@@ -84,6 +87,21 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     public static void main(String[] args) throws Exception {
+        int rounds = Integer.getInteger("keel.probe.rounds", 1);
+        if (rounds < 1 || rounds > 1000) throw new IllegalArgumentException("Expected 1 to 1000 rounds");
+        try (ServerSample sample = ServerSample.connect()) {
+            for (int round = 1; round <= rounds; round++) {
+                run(args, sample);
+                if (rounds > 1) {
+                    // Let the server tick process disconnects before reusing player names.
+                    Thread.sleep(1000);
+                    ServerSample.afterDisconnect(round, sample);
+                }
+            }
+        }
+    }
+
+    private static void run(String[] args, ServerSample sample) throws Exception {
         if (TCP && (VANILLA || PLAY_SECONDS != 0)) throw new IllegalArgumentException("Invalid TCP probe mode");
         if (VANILLA && (CACHE_DIR != null || args.length > 2)) {
             throw new IllegalArgumentException("Vanilla mode takes no Keel cache or configuration");
@@ -101,7 +119,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         if (CACHE_DIR != null && players != 1) {
             throw new IllegalArgumentException("Use a single player for cross-login measurements");
         }
-        if (FLIGHT && (VANILLA || players != 1 || PLAY_SECONDS != 0)) {
+        if (FLIGHT && (VANILLA || TCP || players != 1 || PLAY_SECONDS != 0)) {
             throw new IllegalArgumentException("Flight requires one QUIC player without a play window");
         }
         KeelConfig config = KeelConfig.DEFAULTS;
@@ -137,7 +155,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
         List<ChunkLoadProbe> probes = new ArrayList<>();
         List<ChannelFuture> connections = new ArrayList<>();
         CompletableFuture<Void> release = new CompletableFuture<>();
-        try (ServerSample sample = ServerSample.connect()) {
+        try {
             for (int i = 1; i <= players; i++) {
                 String name = players == 1 ? "KeelProbe" : "KeelProbe" + i;
                 ChunkLoadProbe probe = new ChunkLoadProbe(i % 2 == 0 ? secondPort : port, target, name, release);
@@ -289,6 +307,17 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
 
     private void play(ChannelHandlerContext ctx, int id, ByteBuf data) {
         switch (id) {
+            case 5: // Cumulative block change acknowledgement. Probe sequences fit one byte.
+                if (ACTIONS) {
+                    int sequence = data.readUnsignedByte();
+                    if (sequence > actions.size()) throw new IllegalStateException("Unexpected action ACK");
+                    long now = System.nanoTime();
+                    while (acknowledgements.size() < sequence) {
+                        acknowledgements.add(now - actions.get(acknowledgements.size()));
+                    }
+                    finish(ctx);
+                }
+                break;
             case 64: // Player position, echo the teleport ID.
                 if (route != null) {
                     if (start != 0) {
@@ -351,13 +380,18 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             long timestamp = System.nanoTime();
             outstanding.addLast(timestamp);
             send(ctx, packet(ctx, 33).writeLong(timestamp));
+            if (ACTIONS && sent % 2 == 0 && actions.size() < 127) {
+                // STOP without START: exercise the vanilla sequence ACK without editing terrain.
+                actions.add(System.nanoTime());
+                send(ctx, packet(ctx, 36).writeByte(2).writeLong(0).writeByte(1).writeByte(actions.size()));
+            }
             ctx.executor().schedule(() -> ping(ctx), 100, TimeUnit.MILLISECONDS);
         }
     }
 
     // Drain every outstanding ping so a delayed reply cannot disappear from the tail.
     private void finish(ChannelHandlerContext ctx) {
-        if (elapsed == 0 || replies.size() != sent || result.isDone()) {
+        if (elapsed == 0 || replies.size() != sent || acknowledgements.size() != actions.size() || result.isDone()) {
             return;
         }
         if (route != null) {
@@ -379,6 +413,7 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             throw new IllegalStateException("Incomplete chunk workload");
         }
         Collections.sort(replies);
+        Collections.sort(acknowledgements);
         List<Long> coords = new ArrayList<>(positions.keySet());
         String transport = "";
         if (!VANILLA && !TCP) {
@@ -386,19 +421,23 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
             transport = " udp_rx=" + quic.udpBytesReceived() + " udp_tx=" + quic.udpBytesSent();
         }
         if (!VANILLA) transport += " manifest=" + stats.manifestBytes() + " deltas=" + stats.deltas();
+        if (ACTIONS) {
+            if (actions.isEmpty()) throw new IllegalStateException("No action samples");
+            transport += " actions=" + actions.size() + " ack95_ms=" + percentile(acknowledgements, 0.95);
+        }
         long tx = VANILLA ? tcp.sent() : TCP ? ConnectionMetrics.of(ctx.channel()).streamBytesSent()
                 : ((QuicChannel) ctx.channel()).wireBytesSent();
         result.complete("target=" + target + " load_ms=" + TimeUnit.NANOSECONDS.toMillis(elapsed)
-                + " pings=" + sent + " p50_ms=" + percentile(0.50) + " p95_ms=" + percentile(0.95)
-                + " max_ms=" + percentile(1.0)
+                + " pings=" + sent + " p50_ms=" + percentile(replies, 0.50) + " p95_ms=" + percentile(replies, 0.95)
+                + " max_ms=" + percentile(replies, 1.0)
                 + " decoded=" + chunks + " distinct=" + positions.size() + " chunk_bytes=" + chunkBytes
                 + " coords=" + coords.hashCode() + " disk=" + (VANILLA ? 0 : stats.persistentHits())
                 + " content=" + new ArrayList<>(positions.values()).hashCode()
                 + transport + " rx=" + received(ctx.channel()) + " tx=" + tx);
     }
 
-    private long percentile(double fraction) {
-        return TimeUnit.NANOSECONDS.toMillis(replies.get((int) Math.ceil(sent * fraction) - 1));
+    private static long percentile(List<Long> samples, double fraction) {
+        return TimeUnit.NANOSECONDS.toMillis(samples.get((int) Math.ceil(samples.size() * fraction) - 1));
     }
 
     @Override public void channelInactive(ChannelHandlerContext ctx) {

@@ -7,6 +7,7 @@ import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
 import java.io.Closeable;
 import java.io.IOException;
+import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
 import java.util.Arrays;
@@ -64,6 +65,23 @@ final class ServerSample implements Closeable {
         System.out.printf(Locale.ROOT, "server_ms=%d cpu_ms=%d heap_delta=%d tick_samples=%d mspt_p95=%.3f%n",
                 elapsed / 1000000, cpuDelta / 1000000, retained, count,
                 count == 0 ? Double.NaN : ticks[(int) Math.ceil(count * 0.95) - 1] / 1e6);
+    }
+
+    static void afterDisconnect(int round, ServerSample sample) throws Exception {
+        System.gc();
+        if (sample != null) sample.memory.gc();
+        Thread.sleep(200); // Direct-buffer cleaners are asynchronous.
+        long direct = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+                .filter(pool -> "direct".equals(pool.getName())).mapToLong(BufferPoolMXBean::getMemoryUsed).sum();
+        String server = "";
+        if (sample != null) {
+            ObjectName pool = new ObjectName("java.nio:type=BufferPool,name=direct");
+            server = " server_heap=" + sample.memory.getHeapMemoryUsage().getUsed()
+                    + " server_direct=" + sample.server.getAttribute(pool, "MemoryUsed");
+        }
+        System.out.println("closed_round=" + round + " client_heap="
+                + ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed()
+                + " client_direct=" + direct + server);
     }
 
     @Override public void close() throws IOException {
