@@ -14,8 +14,8 @@ English · [简体中文](README.zh-CN.md)
 > [!WARNING]
 > Keel is an early alpha. Fabric builds target Minecraft 1.21.1 and 26.3.
 > For 26.3, use Java 25 and Fabric Loader 0.20.1 or newer on both ends.
-> QUIC uses streaming zstd before Minecraft's login encryption. TCP retains
-> vanilla compression and encryption.
+> QUIC and Keel TCP use streaming zstd before Minecraft's login encryption.
+> Unmodified peers retain vanilla TCP compression and encryption.
 
 ## Trying QUIC
 
@@ -28,7 +28,14 @@ server's accepted address and port to the player's login log.
   races a pending QUIC handshake. A QUIC failure starts TCP immediately.
   Only the first ready transport starts Minecraft. Set the delay to 0 to
   start both together or to the QUIC timeout to wait for QUIC first.
-- A live connection can migrate
+- If TCP wins, `tcp.enabled=true` (default) negotiates **Keel TCP** during
+  login when both peers have the mod and native library. It needs only the
+  normal game TCP port. A vanilla client declines the query; a vanilla server
+  never asks. The query costs one round trip plus server tick scheduling.
+  Use `quic.enabled=false` to test TCP only. Set `tcp.enabled=false` on
+  either side to skip the upgrade, not to close the TCP listener. Proxies
+  that parse Minecraft packets need explicit support; use vanilla TCP there.
+- A live QUIC connection can migrate
   within one IP family. After a QUIC idle timeout (8 s by default) or stateless
   reset, Keel allows up to 15 s to restore the stream on a new connection.
   The HUD shows recovery in progress and briefly confirms success.
@@ -49,9 +56,10 @@ server's accepted address and port to the player's login log.
   zlib framing at the default 256-byte threshold and compares it with measured
   Keel stream bytes. Negative savings mean extra bytes. Separate UDP payload
   figures include QUIC overhead and retransmissions, not IP/UDP headers.
-  TCP connections show measured traffic only.
+  Keel TCP shows stream savings without UDP counters. Vanilla TCP shows measured traffic only.
 - Press F3 to see the transport, RTT, loss and traffic rates. Operators can use
-  `/keel stats`, `/keel packets` and `/keel trace`. See
+  `/keel status` for native availability, bound UDP ports and connection counts,
+  or `/keel stats`, `/keel packets` and `/keel trace`. See
   [Measuring network behaviour](docs/measurement.md).
 - In `config/keel.properties`, set `quic.enabled=false` to disable QUIC or
   change `connect.quicTimeoutMillis` to tune the deadline. Set `quic.port` on
@@ -61,18 +69,24 @@ server's accepted address and port to the player's login log.
   Both ends must still be available for recovery to succeed.
 - `compression.play=true` enables [lossless entity and light updates](docs/measurement.md#play-traffic)
   when both peers agree. Movement, rotation, velocity, teleport and standalone
-  light updates keep their original order and frequency. Setting it to `false`
+  light updates keep their original order and frequency. With compatible peers,
+  Keel also indexes repeated small clientbound custom payload headers when
+  channel order varies. No mod registry or extra batching delay is needed.
+  Setting it to `false`
   on either endpoint disables this feature independently of chunk caching.
 - `chunkCache.enabled=true` enables [chunk deduplication](docs/architecture.md#chunk-deduplication)
-  when both ends support it. The cache holds up to 8 MiB of payload per
-  connection on each side. Set it to `false` on either end to opt out.
-  On a miss, Keel predicts nearby palette indices in supported sections
-  and keeps the original literal if savings are small. Use matching builds
-  at both ends. See the [vanilla comparison](docs/measurement.md#vanilla-comparison).
+  when both ends support it. Set it to `false` on either end to opt out.
+  `chunkCache.retention=true` allows up to 10 MiB of session payload per side
+  per connection and [compact revisit records](docs/measurement.md#revisit-and-payload-replay).
+  Disabling retention on either end keeps the 8 MiB format.
+  Vanilla still unloads chunks normally.
+  On a miss, Keel predicts nearby palette indices and light levels in
+  [new terrain](docs/measurement.md#cold-grid-replay). The unreleased grid
+  format changed. **Update both ends together.**
   F3 and `/keel stats` show range hits, snapshot references, patch counts, savings before
   zstd and session cache bytes.
 - `chunkCache.delta=true` enables [sparse terrain updates](docs/measurement.md#terrain-revisits)
-  when the client has a matching base. Each QUIC listener retains up to
+  when the client has a matching base. Each QUIC or Keel TCP listener retains up to
   32 MiB of terrain and light payload shared across connections. Set this
   to `false` on the server to disable that history and patch transmission.
 - `chunkCache.persistent=true` stores terrain and light ranges under
@@ -88,14 +102,15 @@ server's accepted address and port to the player's login log.
   using the QUIC congestion window, RTT and recent compressed sizes.
   When several players load terrain over BBR, the server shares the byte
   budget across active senders and responds to [queueing delay](docs/measurement.md#multiplayer-chunk-loads).
-  Recovery and backpressure pause new QUIC batches.
-- `chunks.interactionAware=true` reserves room for play traffic after attacks,
+  Recovery and backpressure pause new QUIC batches. Keel TCP limits outstanding
+  batches using vanilla acknowledgements and Netty writability.
+- On QUIC, `chunks.interactionAware=true` reserves room for play traffic after attacks,
   block actions, item use and inventory clicks. The server uses a soft queue
   target (`chunks.targetQueueMillis=40`) for `chunks.interactionHoldMillis=500`.
   `chunks.flightDeferral=true` briefly [defers receding terrain](docs/flight.md)
   during steady flight. Both policies require `chunks.prioritize=true`.
 - `chunkCache.heightmaps=true` negotiates [lossless heightmap prediction](docs/terrain-codecs.md).
-  For bandwidth-limited terrain, set `compression.adaptive=true` on **both** ends
+  For bandwidth-limited QUIC terrain, set `compression.adaptive=true` on **both** ends
   to try [adaptive zstd](docs/adaptive-compression.md). It costs additional CPU
   and memory and requires chunk caching, server pacing and server level 3.
 - New configurations use `quic.congestion=bbr`. With `chunks.prioritize=true`,

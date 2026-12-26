@@ -1,7 +1,7 @@
 # Keel wire protocol (revision 1)
 
-Keel carries one ordered byte stream over QUIC (ALPN `keel/1`). The Fabric
-TCP fallback uses the vanilla protocol. Framing lives in `keel-core/src/protocol`
+Keel carries one ordered byte stream over QUIC (ALPN `keel/1`) or an
+upgraded Minecraft TCP connection. Framing lives in `keel-core/src/protocol`
 and transport handoff in `keel-core/src/quic/recovery`.
 
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
@@ -47,6 +47,28 @@ range. Reports are scoped to the current physical connection. They never
 advance a receive cursor or replace the authenticated resume exchange.
 Lost reports delay reclamation until a later report or window eviction.
 
+## TCP login upgrade
+
+TCP starts as vanilla, including authentication and any login encryption.
+On protocols 767 and 777 the server asks once during login verification,
+before enabling vanilla zlib. Both packets below have ordinary Minecraft
+length prefixes. `cb a5 02` is the encoded transaction VarInt.
+
+```text
+query   := 04 | cb a5 02 | 08 | "keel:tcp" | window_log:u8 | max_peer_window_log:u8
+decline := 02 | cb a5 02 | 00
+accept  := 02 | cb a5 02 | 01 | ClientHello (15 bytes, no extensions)
+```
+
+An absent query or a negative answer leaves vanilla framing intact. A Keel
+client declines incompatible windows before switching. A positive answer is
+the final vanilla frame. The server replies with the unframed ServerHello,
+then Keel frames containing ordinary length-prefixed packets. Do not send
+the vanilla compression threshold or install zlib on this path. Login ciphers
+stay outside the Keel codec throughout. After switching, malformed records
+close the connection; never reinterpret them as vanilla data. No QUIC
+preface, recovery, adaptive level or UDP metrics apply to TCP.
+
 ## Handshake
 
 The client sends its hello first. The protocol permits optimistic data. The Fabric
@@ -62,9 +84,8 @@ ServerHello := status:u8     | version:u16 | capabilities:u32 | codec | ext_len:
 codec       := algorithm:u8 | level:i8 | window_log:u8
 ```
 
-- `magic` starts with `0x00`. No vanilla connection can start with that byte: a
-  handshake starts with a non-zero VarInt length, and the legacy ping starts with
-  `0xFE`. The server can therefore classify a TCP connection from its first byte.
+- `magic` starts with `0x00`. On TCP it is inside the positive login answer,
+  not at the start of the socket.
 - `codec` describes how the **sender** compresses its own frames. Each direction is
   configured independently.
   - `algorithm` is `0` (identity) or `1` (zstd).
@@ -78,7 +99,9 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   Bit 1 (`0x00000002`) enables clientbound play records. Bit 2 (`0x04`) enables
   [predicted heightmaps](terrain-codecs.md) in chunk records. Bit 4 (`0x10`)
   negotiates [adaptive terrain compression](adaptive-compression.md) for level-3
-  zstd servers. Ignore unknown bits and `ext`.
+  zstd servers. Bit 5 (`0x20`) extends the session dictionary and enables
+  compact revisits with bit 0. Bit 6 (`0x40`) enables indexed payloads with
+  bit 1. Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -120,6 +143,17 @@ by the complete original packet. The chunk marker starts with 0xff and
 passes through. History belongs to the logical session and survives QUIC
 replacement. Only play records update it. Close on invalid records, missing
 references, trailing bytes or more than 16 MiB reconstructed per read cycle.
+
+### Indexed payloads
+
+When bit 6 is also negotiated, extend the escaped range through `0xe3`.
+`0xe2 | slot:u8 | original` defines a previously unused slot and delivers the
+original. Its prefix consists of a one-byte packet ID below 128, a one-byte
+name length (8-127), and exactly that many name bytes. Store only the prefix.
+`0xe3 | slot:u8 | body` restores it before the body. Both forms allow 0-64
+body bytes. Reject duplicates, missing slots and invalid lengths. No implicit
+insertion or eviction occurs. Both new tags are ordinary packet ID bytes
+without negotiation.
 
 ### Entity updates
 
@@ -182,6 +216,14 @@ part            := descriptor:u16 | token:i32
 The high two bits of `count` are reserved for [negotiated heightmaps](terrain-codecs.md).
 Without negotiation they must both be zero.
 
+With bit 5 negotiated, `count & 0x2000` selects a compact revisit, mutually
+exclusive with heightmap flags. The remaining count is 1-512. Replace the
+table and literals with one tag per range in order. Tags 2/3 carry an explicit
+positive `i32` session ID; tags 0/1 imply the preceding ID plus one and cannot
+come first. No other tags are valid. The low bit conveys persistence eligibility.
+Resolve lengths from live slots and enforce the ordinary range, output size and
+CRC checks. Neither side inserts entries for a revisit.
+
 After login the client may advertise one immutable list of 1–2048 range IDs.
 Each ID is the first 16 bytes of SHA-256 over the original range. The enclosing
 length determines the number of IDs. Reject repeated lists, partial IDs and
@@ -195,14 +237,15 @@ It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
 1–512 parts in order. Each descriptor stores the original length in its
 low 13 bits (1–4096 bytes). Bit 15 marks terrain or lighting eligible for
 client storage and requires at least 256 bytes. Bit 14 selects a spatial
-palette literal and requires bit 15 and token zero. Bit 13 selects a
+  grid literal and requires bit 15 and token zero. Bit 13 selects a
 delta and requires bit 15, a nonzero token and bit 14 clear. Part lengths
 must sum to size.
 
 - Zero consumes a literal, plain or spatial. Insert the original bytes into
   session slot `next % 8192` with ID `next`. Start at 1 and increment after
   insertion, wrapping from 2147483647 to 1. Before insertion evict the oldest
-  entries until the slot is free and total payload will fit in 8 MiB.
+   entries until the slot is free and total payload will fit in 8 MiB (10 MiB
+   with bit 5 negotiated).
 - Positive tokens reference an exact session ID after the sender compares
   candidate bytes for equality. Negative tokens reference the advertised
   list, starting at -1, and require the terrain bit. The sender looks up
@@ -231,14 +274,14 @@ Including the two-byte size, a patch may occupy at most 256 bytes and
 at most one eighth of the target length. Insert the reconstructed result
 as a new session literal. Never change the original base.
 
-### Spatial palette literals
+### Spatial grid literals
 
 ```text
 offset:u16 | codedSize:u16 | prefix[offset] | coded[codedSize] | suffix
 ```
 
-All fixed-width integers are big-endian. The prefix starts with a section's
-non-air count and its block palette width b (4–7). Preserve it verbatim.
+All fixed-width header integers are big-endian. For a block grid the prefix
+contains a two-byte count and its block palette width b (4–7). Preserve it verbatim.
 Each original 64-bit word holds floor(64/b) indices, least significant
 first. The grid occupies enough whole words to hold 4096 indices, with
 zero padding in each word. The suffix consists of the bytes remaining
@@ -246,20 +289,32 @@ after subtracting the prefix and original grid from the part length.
 The coded stream includes a four-byte terminator and, with its two
 length fields, must be smaller than the original grid.
 
-For each index in vanilla order, take x, z and y from linear lags 1,
-16 and 256. Negative positions give zero. The equality mask m sets bits
-0, 1 and 2 for x=z, x=y and z=y respectively. Test for a match against
-x, z and y in order using contexts m, 8+m and 16+m. Skip candidates
-equal to an earlier candidate. A one selects that value immediately.
-After all misses read b bits, most significant first. Start with prefix
-p=1, use context 24+p for each bit and update p=2p+bit. The result
-is p minus 2^b.
+Offset 2 is reserved for a 2050-byte light range with prefix `80 10`,
+4096 four-bit cells (low nibble first) and no suffix. From the second
+plane onward, if the previous 16-cell row equals the one 256 cells back,
+read context 232. A one copies the row without any cell decisions.
+
+For each cell in vanilla order take x, z and y from linear lags 1, 16 and
+256, treating negative positions as zero. In order: on the first row of
+a plane set z=y; at row start set x=z; in the first plane set y=z.
+Mask m sets bits 0, 1 and 2 for x=z, x=y and z=y. The block group is
+`min(x,7)`. For light use group 0 if x=0, 1 if x=15, otherwise 2 if x<y
+or 3 if not. Starting at context `24*group+m`, test x, z and y at offsets
+0, 8 and 16, skipping duplicate axes. A one selects a value immediately.
+
+For light, test `max(x,y,z)-1` then `max(x,y,z)+1` at contexts 216+m
+and 224+m. Both grid types next test lag 17 at 192+m. Light outside the
+first plane also tests lags 257 and 272 at 200+m and 208+m. Skip each
+candidate outside the value range or equal to an axis. After all misses
+read b bits, most significant first. Start with prefix p=1, use context
+233+p for each bit and update p=2p+bit. The result is p minus 2^b.
 
 Each grid starts a fresh inclusive interval [0, 2^32−1]. Every context
 starts with one zero and one one. Split at
 `low + floor((high - low) * zeros / total)`. Zero keeps the lower
-interval through the split, one keeps the rest. Increment the symbol's
-count. While the top bytes match, emit the shared byte and shift both
+interval through the split, one keeps the rest. Add two to the symbol's
+count. At total >=128 halve each count separately, rounding up.
+While the top bytes match, emit the shared byte and shift both
 bounds left eight bits within 32 bits, filling low with zeros and high
 with ones. Finish with the final low bound as a u32. A reader primes
 its code with four bytes, selects one when code exceeds the split and

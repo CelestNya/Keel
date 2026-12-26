@@ -10,7 +10,8 @@ unsupported game layouts bypass chunk encoding.
 ## P0: row-aware heightmaps (`0x04`)
 
 With `CAPABILITY_HEIGHTMAP`, the high two bits of the record's big-endian
-`count:u16` can describe the first literal. The low 14 bits are still a part
+`count:u16` can describe the first literal. Bit 13 is reserved for compact
+revisits and cannot be set with these flags. The low 13 bits are a part
 count in 1..512. `0x0000` means ordinary, `0x8000` means predicted 1.21.1
 and `0xc000` means predicted 26.3. Reject `0x4000` and any flags without
 negotiation. There are no additional bytes or changes to part descriptors.

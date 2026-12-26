@@ -11,7 +11,7 @@
 > [!WARNING]
 > 项目处于早期开发阶段，支持 Minecraft 1.21.1 和 26.3 的 Fabric 构建。
 > 26.3 的客户端和服务端均需 Java 25 和 Fabric Loader 0.20.1 或更高版本。
-> QUIC 使用流式 zstd 压缩，再按原版登录流程加密。TCP 沿用原版压缩与加密。
+> QUIC 和增强 TCP 使用流式 zstd 压缩，再按原版登录流程加密。原版 TCP 沿用原有压缩与加密。
 
 ## 试用 QUIC
 
@@ -21,7 +21,11 @@
 
 - 客户端优先尝试 QUIC。默认 250 毫秒后若握手仍未完成，TCP 并行建连，先就绪的一方负责登录。
   QUIC 提前失败时会立即尝试 TCP。`connect.tcpDelayMillis` 设为 0 可同时开始，设为 QUIC 超时时间可恢复串行等待。
-- 同一 IP 协议族内切换网络时，客户端会优先尝试迁移现有连接。
+- 如果 TCP 先建立，默认开启的 `tcp.enabled=true` 会在登录阶段协商 **Keel TCP**。两端均需安装 Mod 并加载原生库，
+  仅需游戏原有的 TCP 端口。原版客户端会拒绝查询，原版服务器不会发起查询。查询多花一次往返和服务端调度时间。
+  设 `quic.enabled=false` 可以单独测试 TCP。任一端关闭 `tcp.enabled` 只停用增强协商，不会关闭原版 TCP 监听。
+  透明 TCP 转发可用；会解析游戏协议的代理需要专门适配，未适配时请关闭增强协商。
+- 使用 QUIC 时，同一 IP 协议族内切换网络，客户端会优先尝试迁移现有连接。
   QUIC 空闲超时（默认 8 秒）或收到无状态重置后，Keel 最多再用 15 秒尝试恢复原会话。
   游戏界面会提示正在恢复连接，成功后提示保留 2 秒。
   F3 和 `/keel stats` 中的 `recovering` 表示恢复中，`resumed N` 表示已恢复 N 次。
@@ -34,8 +38,9 @@
   `F1` 会隐藏 HUD。单人世界使用本地连接，只显示状态，不计算网络流量。
   面板每秒更新，速率取近 5 秒平均值，累计流量从连接建立开始计算。客户端对同一批游戏包抽样模拟原版
   zlib 压缩（默认阈值 256 字节），与 Keel 实测数据流比较；负节省率表示多用流量。
-  UDP 收发量单独列出，包含 QUIC 开销和重传，不含 IP/UDP 包头。TCP 连接仅显示实测值。
-- 按 F3 可查看传输方式、延迟、丢包和流量速率。管理员可使用 `/keel stats`、`/keel packets`
+  UDP 收发量单独列出，包含 QUIC 开销和重传，不含 IP/UDP 包头。增强 TCP 显示节省率但不显示 UDP，原版 TCP 仅显示实测值。
+- 按 F3 可查看传输方式和流量速率。管理员可用 `/keel status` 查看原生库状态、实际监听的 UDP 端口和三种连接的数量，
+  也可使用 `/keel stats`、`/keel packets`
   和 `/keel trace`，详见[网络测量](docs/measurement.md)。
 - 在 `config/keel.properties` 中设置 `quic.enabled=false` 可禁用 QUIC，`connect.quicTimeoutMillis` 控制握手超时。
   如需单独的 UDP 端口，两端都要设置 `quic.port`，默认值 `0` 表示沿用 TCP 端口号。
@@ -46,14 +51,17 @@
   设为 0 可关闭本端恢复和回放缓存。恢复成功需要两端都保留原会话。
 - `compression.play=true` 默认开启[实体同步与光照增量压缩](docs/measurement.md#play-traffic)。
   双方协商成功后，服务端无损压缩实体移动、朝向、速度、传送及独立光照更新。
+  如果多个模组通道交错发送小包，双方支持时还会用短编号代替重复的下行通道名，无需模组注册表或额外等待。
   不改变视距、同步频率或游戏逻辑。任一端设为 `false` 即可关闭，区块缓存仍可独立使用。
 - `chunkCache.enabled=true` 默认开启[区块去重](docs/architecture.md#chunk-deduplication)，需要两端都支持。
-  每条连接在两端各缓存最多 8 MiB 的区块数据，任一端设为 `false` 即可关闭。
-  缓存未命中时，Keel 会根据相邻方块预测调色板索引。收益不足的区段保留原始数据交给 zstd 压缩。
-  客户端和服务端请使用同一构建。参见[原版对照测试](docs/measurement.md#vanilla-comparison)。
+  `chunkCache.retention=true` 将每端每连接的会话缓存数据上限提高到 10 MiB，
+  全部分段命中时使用[紧凑的重访记录](docs/measurement.md#revisit-and-payload-replay)，不延迟原版卸载。
+  任一端关闭 `chunkCache.retention` 时沿用 8 MiB 和普通分段引用。关闭 `chunkCache.enabled` 则停用区块去重。
+  缓存未命中时，Keel 会根据相邻方块预测调色板索引和光照亮度。参见[首次加载对照](docs/measurement.md#cold-grid-replay)。
+  **开发版网格格式已变更，客户端和服务端必须同时更新。**
   F3 和 `/keel stats` 显示分段命中率、跨登录缓存引用次数、差量分段数、zstd 压缩前的净节省量和会话缓存数据量。
 - 服务端默认开启 [区块差量传输](docs/measurement.md#terrain-revisits)（`chunkCache.delta=true`）。
-  客户端已有旧分段时，可只发送改动的字节。每个 QUIC 监听端口最多保留 32 MiB 的地形和光照数据，
+  客户端已有旧分段时，可只发送改动的字节。QUIC 和增强 TCP 监听器各自最多保留 32 MiB 的地形和光照数据，
   所有连接共享。设为 `false` 可关闭这部分历史缓存和差量发送。
 - 客户端默认开启 `chunkCache.persistent=true`，将地形和光照分段保存到 `.keel/terrain/`。
   按服务器和玩家隔离，最多保留 8 份快照，每份最多 16 MiB 数据。剩余空间会保留更早登录的分段。
@@ -63,14 +71,14 @@
 - 服务端默认开启 `chunks.prioritize=true`，优先发送玩家附近的区块。
   高速移动时根据实际位移和往返延迟预测路线，侧头观察时仍优先发送沿途区块。
   服务端根据 QUIC 拥塞窗口、往返延迟和近期压缩大小[调整每批区块数量](docs/measurement.md#play-latency-during-chunk-loading)，
-  在连接恢复期间或发送队列拥堵时暂停新批次。
+  在连接恢复期间或发送队列拥堵时暂停新批次。增强 TCP 根据原版区块确认和 Netty 可写状态限制积压批次。
   多人同时通过 BBR 加载地形时，服务端按活跃发送人数分配字节额度，并根据排队延迟调整总量。
   参见[多人弱网测试](docs/measurement.md#multiplayer-chunk-loads)。
-- `chunks.interactionAware=true` 在攻击、挖掘、使用物品、放置方块和点击容器后，按发送速度和积压量限制新区块批次。
+- QUIC 的 `chunks.interactionAware=true` 在攻击、挖掘、使用物品、放置方块和点击容器后，按发送速度和积压量限制新区块批次。
   默认持续 `chunks.interactionHoldMillis=500` 毫秒，`chunks.targetQueueMillis=40` 是目标排队时间，不是延迟保证。
   `chunks.flightDeferral=true` 在持续高速飞行时[短暂延后即将离开视距的后方区块](docs/flight.md)，最多 10 个 tick。
   两项均由服务端控制，需要 `chunks.prioritize=true`。
-- `chunkCache.heightmaps=true` 默认协商[高度图无损预测](docs/terrain-codecs.md)。带宽紧张时，可在两端开启
+- `chunkCache.heightmaps=true` 默认协商[高度图无损预测](docs/terrain-codecs.md)。QUIC 带宽紧张时，可在两端开启
   `compression.adaptive=true`，允许服务端临时对地形使用 [Zstd 6](docs/adaptive-compression.md)。该功能需要区块缓存、
   服务端区块调度和 `compression.level=3`，会额外消耗 CPU 和内存，默认关闭。
 - 新配置默认使用 `quic.congestion=bbr`。开启 `chunks.prioritize=true` 时，服务端会在往返延迟升高时减少区块发送量，

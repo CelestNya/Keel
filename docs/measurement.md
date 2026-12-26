@@ -11,7 +11,7 @@ Every remote connection (QUIC or TCP) is measured on three layers:
 | Layer | Meaning | Where |
 |-------|---------|-------|
 | packets | Uncompressed packet bytes per packet type, before vanilla compression | `/keel packets` |
-| stream | Keel hello and encoded frames on QUIC, vanilla stream bytes on TCP | F3, `/keel stats` |
+| stream | Keel hello and encoded frames on QUIC, actual TCP bytes including login on either TCP path | F3, `/keel stats` |
 | transport | QUIC only: RTT, loss, congestion window, path MTU and UDP bytes | F3, `/keel stats` |
 
 **Client.** The F3 screen shows connection statistics while connected to a server.
@@ -26,6 +26,7 @@ The stream ratio compares received stream bytes with uncompressed packet bytes.
 
 **Server.** Operators (permission level 2) can use:
 
+- `/keel status`: native library availability, bound UDP ports, TCP upgrade setting and counts by transport. A bound port does not establish remote reachability.
 - `/keel stats`: per player, the transport, the connection age, stream totals and average rates, plus QUIC path statistics.
 - `/keel packets [sent|received]`: the packet types with the most uncompressed bytes since startup, across all connections.
 
@@ -217,6 +218,63 @@ packets, 327 had eligible layers. Standalone lighting contributed only a
 small part of the overall savings after zstd. These are workload-specific
 stream figures. The native `keel-trace bench` alone does not run the Java
 packet transforms.
+
+### Revisit and payload replay
+
+On the 263.4-second recording above, replaying 122,554 packets with heightmap
+prediction, sparse deltas, no disk offer and the recorded flush boundaries gave
+1,947,183 stream bytes with the 8 MiB FIFO. Both 10 and 12 MiB gave 1,770,966
+bytes. With 10 MiB and compact exact revisits the result was 1,767,623 bytes
+(-9.22%). The trace contained no play-stage custom payloads. This is a different
+baseline from the earlier play comparison.
+
+Separate loopback QUIC replays used fresh connections, default level 3, no
+injected loss, no disk offer and three runs per setting in AB/BA/AB order.
+The table reports median client UDP payload received through the last packet,
+including the handshake. Every decoded packet was compared with its input.
+Terrain-only runs flushed every nine packets. The 26.3 sample used a synthetic
+return leg over the same 265 recorded packets; its dictionary already fit in
+8 MiB, so only the shorter references helped.
+
+| Input | Previous bytes | Updated bytes | Change |
+|---|---:|---:|---:|
+| 449 recorded 1.21.1 chunks | 1,207,951 | 1,025,212 | -15.13% |
+| 265 recorded 26.3 chunks plus reverse | 866,993 | 857,965 | -1.04% |
+| Synthetic: 16 channels, 4-byte bodies | 180,376 | 161,546 | -10.44% |
+| Synthetic: 128 channels, 16-byte bodies | 422,092 | 360,882 | -14.50% |
+
+For each synthetic run, send 16,384 clientbound packets in batches of 16.
+Use Java `Random(91)` to choose channel `k` with `nextInt(channelCount)`, then
+fill the body with `nextBytes`. Use packet ID 21 and UTF-8 channel name
+`examplemod{k/8}:machine_state_update_{k}` (integer division). Only payload
+packets were present, so disabling play compression isolates the index.
+`PayloadIndexTest` also checks regular channel order, where forcing short
+headers can make zstd less effective. These figures do not measure a live
+modpack, public network, server tick cost or client rendering.
+
+### Cold grid replay
+
+Use the first full packet per distinct coordinate, in recorded order, from
+the 26.3 spawn capture and the 1.21.1 gameplay capture. Start each run with
+empty dictionaries and no disk offer. Compare the previous grid model with
+the row-aware block and light model, keeping heightmaps, retention, sparse
+deltas and zstd 3 (4 MiB window) fixed. Verify every reconstructed packet
+byte for byte. The vanilla column models independent zlib level 6 packets
+at threshold 256 including framing. Stream sizes exclude handshakes.
+
+| Sample | Vanilla B | Previous B (2 / 9 per batch) | Updated B (2 / 9) | vs vanilla at 9 |
+|---|---:|---:|---:|---:|
+| 26.3, 265 chunks | 1,241,592 | 821,687 / 816,349 | 683,831 / 679,696 | -45.26% |
+| 1.21.1, 325 chunks | 1,462,595 | 979,379 / 973,016 | 815,759 / 810,843 | -44.56% |
+
+With groups of nine over loopback QUIC, median UDP downlink over three
+fresh connections per variant including handshake went from 842,738 to
+702,958 B and 1,003,141 to 837,257 B respectively. For 26.3, median Java
+layout plus encode time across three warmed runs increased from 114 to
+124 ms for 265 chunks; decode rose from 106 to 139 ms. These timings
+exclude zstd and transport. The complete 122,554-packet gameplay replay
+above went from 1,767,623 to 1,605,001 stream bytes. These samples were
+also used to choose predictors; they do not estimate other worlds or FPS.
 
 ## Measuring flight scheduling
 
@@ -527,6 +585,38 @@ retransmissions. Elapsed time starts after a one-byte warm-up echo.
 BBR finished faster in this burst test and sent more bytes. Random loss
 excludes queue drops, and reordered packets can be declared lost by QUIC. Scheduling varies between runs. This test does not
 measure multiplayer fairness, game latency or sustained throughput.
+
+## Enhanced TCP comparison
+
+Run the local 1.21.1 probe against a Keel server with the default compression
+threshold 256. Use a fresh `keel-netsim` proxy per run (`--no-udp` for both
+TCP modes and `--no-tcp` for QUIC). Use `-PprobeVanilla=true` for a client
+that declines the login query, `-PprobeTcp=true` for required Keel TCP, or
+neither for required QUIC. For warm TCP add `-PprobeCacheDir=build/probe-tcp`
+and prime it once at the same address. All runs used view 7, simulation 4,
+nine chunks per tick, 256 KiB queues and no added jitter or loss. All 249
+chunks matched in coordinates, byte count (8,376,369) and content checksum.
+
+Medians of three logins per setting. Stream totals include both directions
+and the snapshot manifest when used, not TCP/IP or QUIC transport overhead.
+Load time runs from the first position packet through chunk 249, excluding
+login negotiation. Ping P95 is during that load, not steady-state latency.
+
+| Mbit/s / RTT | Mode | Stream B | Load ms | Ping P95 ms |
+|---|---|---:|---:|---:|
+| 2 / 80 ms | Vanilla TCP | 1,150,160 | 4,585 | 1,624 |
+| 2 / 80 ms | Keel TCP | 676,567 | 2,698 | 477 |
+| 2 / 80 ms | Keel TCP warm | 264,359 | 1,667 | 200 |
+| 2 / 80 ms | QUIC | 678,479 | 2,987 | 159 |
+| 100 / 10 ms | Vanilla TCP | 1,149,392 | 1,350 | 14 |
+| 100 / 10 ms | Keel TCP | 676,322 | 1,351 | 24 |
+| 100 / 10 ms | Keel TCP warm | 264,196 | 1,440 | 14 |
+| 100 / 10 ms | QUIC | 676,267 | 1,354 | 26 |
+
+The TCP rows were repeated after adding the batch-ACK cap. Without that
+cap, cold Keel TCP at 2 Mbit/s took 2,702 ms with 892 ms ping P95. The
+simulator paces TCP reads; it does not model TCP loss recovery. These are
+local workload comparisons, not Internet latency predictions.
 
 ## Vanilla comparison
 

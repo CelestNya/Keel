@@ -49,7 +49,20 @@ QuicChannel gathers flushed writes up to 256 KiB,
 passing larger buffers individually. It hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.
-TCP uses the original Minecraft pipeline.
+
+### Enhanced TCP
+
+`TcpLogin` handles the [login query](protocol.md#tcp-login-upgrade) after
+the splitter, before vanilla discards unknown query bodies. Only a client
+that sends a login hello arms the handler. The server suspends verification,
+not the server thread or the vanilla login timeout. A negative answer keeps
+the ordinary compression negotiation intact. When accepted, `TcpStream`
+reads after decryption and before splitting; it writes after length framing
+and before encryption. The client installs negotiated packet transforms
+before delivering the first decoded bytes, even if the server hello and the
+first compressed frame arrived together. A channel owns one native session.
+Pending write promises follow their compressed batches through Netty's
+coalescing queue. The queue drains at 256 KiB or flush without a timer.
 
 ## Play compression
 
@@ -57,8 +70,8 @@ TCP uses the original Minecraft pipeline.
 framing. The platform supplies the vanilla packet name after recording the
 original bytes. `PlayDecoder` reverses one record at a time before Minecraft
 sees it. The transforms never wait for another update, combine ticks, alter
-tracking distances or call game logic. The QUIC hello negotiates this feature
-independently of terrain caching. TCP stays on the vanilla path.
+tracking distances or call game logic. The Keel hello negotiates this feature
+independently of terrain caching on both transports.
 
 Entity history has 256 direct-mapped slots. Slot collisions cost a literal.
 Prediction uses the actual previous wire fields, including relative movement
@@ -68,6 +81,15 @@ history holds up to 512 KiB of layer payload per connection. Only standalone
 updates enter it. Empty masks, unknown layouts and oversized updates can
 pass through without changing either side's state. Both histories are lazy,
 event-loop confined and discarded with the logical channel.
+
+For small clientbound `custom_payload` packets, the sender tracks up to 256
+distinct byte prefixes. A prefix includes the packet ID, so protocol changes
+cannot silently swap the outer packet type. In each 32-sample window the
+sender marks channels whose observed successor changed in a 64-bit bitmap.
+At least eight marked buckets allow indexing repeated prefixes until the next
+decision. Fixed-order traffic tends to compress better without this transform.
+The receiver needs only explicitly defined prefixes, not the predictor or a
+mod registry. The dictionary is never shared across connections.
 
 ## Chunk deduplication
 
@@ -90,22 +112,26 @@ the transform before either dictionary changes.
 
 `ChunkEncoder` and `ChunkDecoder` share the [record format](protocol.md#chunk-records).
 The channel owns an 8192-slot FIFO limited to 8 MiB of payload per side plus
-metadata. The server indexes candidates by CRC32 and compares exact bytes.
+metadata, or 10 MiB with `chunkCache.retention` negotiated. This retains
+serialized ranges, not live chunks or tickets. Unloads, tracking and simulation
+are unchanged. Fully reused session ranges can omit lengths and consecutive
+IDs. The server indexes candidates by CRC32 and compares exact bytes.
 Transport recovery replays missing stream bytes in order, preserving this FIFO.
 A new login starts with an empty session dictionary.
 
 ### Spatial coding
 
 After both cache lookups miss, `PaletteCodec` can encode the packed
-indices of a single 4–7 bit block palette. The parser records the word
+indices of a single 4–7 bit block palette or a 4-bit light layer. The parser records the word
 offset only for exact array lengths and unsplit sections. The encoder
 samples adjacent indices every eight words. Fewer than five matches,
 nonzero padding or less than 25% grid savings including the subheader
-keep the literal unchanged. Other ranges including biome palettes,
-heightmaps and lighting continue through regular deduplication and zstd.
+keep the literal unchanged. The two-byte prefix on a complete light layer
+selects low-nibble-first decoding. Standalone light updates are unaffected.
 
-`RangeCoder` models matches at three spatial lags and learns the bit
-distribution of previously unseen values within each section. Its
+`RangeCoder` models axis and diagonal matches and adapts to changing local
+distributions by halving counts. Light rows can repeat a previous row or
+predict a level one step from the brightest neighbour. Its
 scratch space and model are connection-local. The client restores the
 packed words before storing the range or checking the packet CRC. This
 keeps session references and on-disk identifiers independent of the
@@ -113,7 +139,7 @@ encoder's choice. Both peers must use the same protocol 1 build.
 
 ### Sparse terrain updates
 
-With `chunkCache.delta=true`, a QUIC listener shares a bounded
+With `chunkCache.delta=true`, each TCP or QUIC listener shares a bounded
 `TerrainHistory` across its channels. Chunk coordinates and range ordinal
 select a bucket of eight immutable versions. The 1024 buckets hold at most
 32 MiB of payload combined. Bucket replacement is atomic. Concurrent writers,
@@ -233,7 +259,12 @@ interactive traffic, Keel defers new batches at the minimum observed RTT
 in ticks rounded up plus two ticks for client and server scheduling.
 Vanilla's own lower limits still apply. The server keeps vanilla packet
 order, acknowledgements and batch boundaries. Set `chunks.prioritize=false`
-on the server to disable both pacing and ranking. TCP is unaffected.
+on the server to disable both pacing and ranking. Vanilla TCP is unaffected.
+Keel TCP ranks chunks and respects Netty backpressure. Without QUIC path
+statistics it measures the first batch ACK after the queue drains and caps
+outstanding batches at `clamp(1 + floor(elapsed_ms / 50), 3, 10)`. This
+includes client and tick processing, not just network RTT. Vanilla's own
+batch limits always apply.
 
 #### Shared BBR scheduling
 
