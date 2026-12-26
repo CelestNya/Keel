@@ -189,11 +189,25 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
 
     /** Install Minecraft's stream ciphers at the login boundary, outside the zstd session. */
     public void enableEncryption(Cipher decrypt, Cipher encrypt) {
-        if (!loop.inEventLoop() || this.encrypt != null) {
+        if (!loop.inEventLoop() || this.encrypt != null || this.decrypt != null) {
             throw new IllegalStateException("Invalid QUIC encryption transition");
         }
         this.decrypt = java.util.Objects.requireNonNull(decrypt);
         this.encrypt = java.util.Objects.requireNonNull(encrypt);
+    }
+
+    public void enableInboundEncryption(Cipher cipher) {
+        if (!loop.inEventLoop() || decrypt != null) throw new IllegalStateException("Invalid inbound cipher transition");
+        decrypt = java.util.Objects.requireNonNull(cipher);
+    }
+
+    public void enableOutboundEncryption(Cipher cipher) {
+        if (!loop.inEventLoop() || encrypt != null) throw new IllegalStateException("Invalid outbound cipher transition");
+        // Protocol 778 writes its cleartext acknowledgement during a read. Flush it
+        // past the consolidator before applying the cipher to subsequent writes.
+        pipeline().context("keel_flush").flush();
+        if (!isOpen() || writePaused) throw new IllegalStateException("Pending QUIC login writes");
+        encrypt = java.util.Objects.requireNonNull(cipher);
     }
 
     private static ByteBuffer transform(Cipher cipher, ByteBuffer input, ByteBuf output) throws IOException {

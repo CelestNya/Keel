@@ -32,7 +32,20 @@ abstract class PacketEncoderMixin {
         String name = PacketNames.of(packet);
         metrics.packetSent(name, out, out.readerIndex(), out.readableBytes());
         if (!metrics.server()) {
-            if (packet instanceof ServerboundHelloPacket) TcpLogin.listen(ctx.channel(), KeelMod.config());
+            if (packet instanceof ServerboundHelloPacket) {
+                TcpLogin.listen(ctx.channel(), KeelMod.config());
+                //? if <1.20.2 && !fabric {
+                /*// FML 47 queues auto-read changes during activation. A pending clearReadPending
+                // can remove read interest even when auto-read is already back on. Re-arm it
+                // after the login transition, respecting deliberate pauses and QUIC flow control.
+                var channel = ctx.channel();
+                if (!(channel instanceof dev.keel.netty.QuicChannel)) {
+                    ctx.executor().execute(() -> {
+                        if (channel.isActive() && channel.config().isAutoRead()) channel.read();
+                    });
+                }
+                *///?}
+            }
             ChunkLogin.observe(ctx.channel(), packet);
             return;
         }
@@ -42,12 +55,18 @@ abstract class PacketEncoderMixin {
             if (cache != null && cache.encode(out, KeelMod.config().publicChannels())) return;
         }
         if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
-            //? if >=26.3 {
+            //? if >=26.4 {
             /*var light = chunk.lightData();
-            ChunkCache.encode(ctx.channel(), out, light.skyUpdates().size(), light.blockUpdates().size(), true);
+            ChunkCache.encode(ctx.channel(), out, light.skyUpdates().size(), light.blockUpdates().size(), ChunkCache.Format.BLOCK_BIOMES);
+            *///?} else if >=26.3 {
+            /*var light = chunk.lightData();
+            ChunkCache.encode(ctx.channel(), out, light.skyUpdates().size(), light.blockUpdates().size(), ChunkCache.Format.COMPACT);
+            *///?} else if <1.20.2 {
+            /*var light = chunk.getLightData();
+            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), ChunkCache.Format.NAMED_NBT);
             *///?} else {
             var light = chunk.getLightData();
-            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), false);
+            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), ChunkCache.Format.NBT);
             //?}
         }
         PlayCompression.encode(ctx.channel(), name, out);

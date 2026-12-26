@@ -9,7 +9,11 @@ public final class PacketNames {
 
     /** The packet type's path for vanilla packets, e.g. {@code level_chunk_with_light}; the full id otherwise. */
     public static String of(Packet<?> packet) {
+        //? if <1.20.2 {
+        /*return LegacyPacketNames.of(packet);
+        *///?} else {
         var id = packet.type().id();
         return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
+        //?}
     }
 }

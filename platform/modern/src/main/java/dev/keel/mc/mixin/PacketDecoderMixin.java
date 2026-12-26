@@ -35,6 +35,14 @@ abstract class PacketDecoderMixin {
         ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
         if (metrics != null && !out.isEmpty() && out.get(out.size() - 1) instanceof Packet) {
             Packet<?> packet = (Packet<?>) out.get(out.size() - 1);
+            //? if <1.20.2 {
+            /*if (packet instanceof ClientboundLoginPacket login) {
+                dev.keel.mc.chunk.ChunkLogin.start(ctx.channel());
+                ChunkCache.dimension(ctx.channel(), login.dimension().location().toString());
+            } else if (packet instanceof ClientboundRespawnPacket respawn) {
+                ChunkCache.dimension(ctx.channel(), respawn.getDimension().location().toString());
+            }
+            *///?} else {
             var spawn = packet instanceof ClientboundLoginPacket login ? login.commonPlayerSpawnInfo()
                     : packet instanceof ClientboundRespawnPacket respawn ? respawn.commonPlayerSpawnInfo() : null;
             if (spawn != null) {
@@ -44,6 +52,7 @@ abstract class PacketDecoderMixin {
                 ChunkCache.dimension(ctx.channel(), spawn.dimension().location().toString());
                 //?}
             }
+            //?}
             String name = PacketNames.of(packet);
             int length = in.readerIndex() - keel$start;
             metrics.packetReceived(name, in, keel$start, length);

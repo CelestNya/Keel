@@ -70,7 +70,7 @@ class SemanticChunkTest {
         TerrainHistory.Match match = new TerrainHistory.Match();
         ByteBuf data = packet(false);
         try {
-            ChunkLayout layout = ChunkLayout.parse(data, 1, 0, false);
+            ChunkLayout layout = ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT);
             assertNotNull(layout);
             int offset = layout.descriptor(0);
             int length = layout.descriptor(1) & ~ChunkLayout.PERSIST;
@@ -121,7 +121,7 @@ class SemanticChunkTest {
                             ByteBuf data = packet((player + pass) % 3 == 0);
                             if (pass % 4 == 1) data.setByte(data.writerIndex() - 2, player);
                             byte[] original = ByteBufUtil.getBytes(data);
-                            encoder.encode(data, ChunkLayout.parse(data, 1, 0, false), stats);
+                            encoder.encode(data, ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT), stats);
                             assertTrue(client.writeInbound(data));
                             ByteBuf restored = client.readInbound();
                             try {
@@ -150,7 +150,7 @@ class SemanticChunkTest {
             for (int pass = 0; pass < 2; pass++) {
                 ByteBuf data = packet(false);
                 byte[] original = ByteBufUtil.getBytes(data);
-                encoder.encode(data, ChunkLayout.parse(data, 1, 0, false), new ChunkStats());
+                encoder.encode(data, ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT), new ChunkStats());
                 int flags = data.getUnsignedShort(descriptor);
                 assertEquals(pass == 0, (flags & ChunkLayout.PALETTE) != 0);
                 assertEquals(pass == 0, data.getInt(descriptor + 2) == 0);
@@ -168,6 +168,58 @@ class SemanticChunkTest {
     }
 
     @Test
+    void protocol763PreservesZeroPaddingAfterSections() {
+        for (int padding = 1; padding <= 16; padding++) {
+            ByteBuf data = Unpooled.buffer();
+            data.writeByte(39).writeInt(12).writeInt(-7).writeByte(10).writeShort(0).writeByte(0);
+            varInt(data, 24 * 8 + padding);
+            data.writeZero(24 * 8 + padding);
+            int last = data.writerIndex() - 1;
+            data.writeZero(5).writeByte(1);
+            varInt(data, 2048);
+            data.writeZero(2048).writeByte(0);
+            data.setByte(last, 1);
+            assertNull(ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NAMED_NBT));
+            data.setByte(last, 0);
+            roundTrip(data, 1, ChunkCache.Format.NAMED_NBT);
+        }
+    }
+
+    @Test
+    void protocol778UsesOneBiomePerBlockAndEightIndirectBits() {
+        for (int bits = 1; bits <= 8; bits++) {
+            ByteBuf data = Unpooled.buffer();
+            data.writeByte(39).writeInt(12).writeInt(-7).writeByte(0);
+            int bytes = (1 + 4095 / (64 / bits)) * 8;
+            varInt(data, 10 + bytes + 8);
+            data.writeZero(6).writeByte(bits).writeByte(2).writeByte(1).writeByte(2);
+            data.writeZero(bytes).writeZero(8).writeZero(5).writeByte(1);
+            varInt(data, 2048);
+            data.writeZero(2048).writeByte(0);
+            roundTrip(data, 1, ChunkCache.Format.BLOCK_BIOMES);
+        }
+    }
+
+    private static void roundTrip(ByteBuf data, int sky, ChunkCache.Format format) {
+        byte[] original = ByteBufUtil.getBytes(data);
+        ChunkLayout layout = ChunkLayout.parse(data, sky, 0, format);
+        assertNotNull(layout);
+        new ChunkEncoder(new TerrainManifest(new ChunkStats())).encode(data, layout, new ChunkStats());
+        EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null));
+        try {
+            assertTrue(client.writeInbound(data));
+            ByteBuf restored = client.readInbound();
+            try {
+                assertArrayEquals(original, ByteBufUtil.getBytes(restored));
+            } finally {
+                restored.release();
+            }
+        } finally {
+            client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void compactSectionsRoundTripWithFluidCountsAndFixedSizePalettes() {
         ByteBuf data = Unpooled.buffer();
         data.writeByte(39).writeInt(12).writeInt(-7);
@@ -177,7 +229,7 @@ class SemanticChunkTest {
         data.writeShort(4096).writeShort(16).writeByte(4).writeByte(2).writeByte(0).writeByte(1);
         data.writeZero(2048).writeZero(2).writeZero(7); // Block data, biome, metadata and empty light.
         byte[] original = ByteBufUtil.getBytes(data);
-        ChunkLayout layout = ChunkLayout.parse(data, 0, 0, true);
+        ChunkLayout layout = ChunkLayout.parse(data, 0, 0, ChunkCache.Format.COMPACT);
         assertNotNull(layout);
         new ChunkEncoder(new TerrainManifest(new ChunkStats())).encode(data, layout, new ChunkStats());
         assertTrue(data.readableBytes() < original.length / 2);
@@ -199,7 +251,7 @@ class SemanticChunkTest {
     void rejectsPaletteFlagsOnReferences() {
         ByteBuf data = packet(false);
         new ChunkEncoder(new TerrainManifest(new ChunkStats())).encode(
-                data, ChunkLayout.parse(data, 1, 0, false), new ChunkStats());
+                data, ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT), new ChunkStats());
         int descriptor = ChunkCache.HEADER + ChunkCache.TOKEN_BYTES;
         data.setInt(descriptor + 2, 1);
         EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), null));
@@ -242,7 +294,7 @@ class SemanticChunkTest {
     private static ChunkStats exchange(boolean changed, TerrainManifest manifest, TerrainSnapshot snapshot) {
         ByteBuf data = packet(changed);
         byte[] original = ByteBufUtil.getBytes(data);
-        ChunkLayout layout = ChunkLayout.parse(data, 1, 0, false);
+        ChunkLayout layout = ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT);
         assertNotNull(layout);
         ChunkStats sent = new ChunkStats();
         new ChunkEncoder(manifest).encode(data, layout, sent);
@@ -270,7 +322,7 @@ class SemanticChunkTest {
         snapshot.load(Collections.singletonList(new TerrainRange(TerrainCell.at(12, -7), new byte[256])));
         ByteBuf data = packet(false);
         ChunkEncoder encoder = new ChunkEncoder(new TerrainManifest(new ChunkStats()));
-        encoder.encode(data, ChunkLayout.parse(data, 1, 0, false), new ChunkStats());
+        encoder.encode(data, ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT), new ChunkStats());
         data.setInt(9, ~data.getInt(9));
         EmbeddedChannel client = new EmbeddedChannel(new ChunkDecoder(new ChunkStats(), snapshot));
         try {
@@ -286,10 +338,10 @@ class SemanticChunkTest {
         ByteBuf data = packet(false);
         try {
             byte[] original = ByteBufUtil.getBytes(data);
-            assertNull(ChunkLayout.parse(data, 0, 1, false));
+            assertNull(ChunkLayout.parse(data, 0, 1, ChunkCache.Format.NBT));
             assertArrayEquals(original, ByteBufUtil.getBytes(data));
             data.setByte(10, 1);
-            assertNull(ChunkLayout.parse(data, 1, 0, false));
+            assertNull(ChunkLayout.parse(data, 1, 0, ChunkCache.Format.NBT));
         } finally {
             data.release();
         }

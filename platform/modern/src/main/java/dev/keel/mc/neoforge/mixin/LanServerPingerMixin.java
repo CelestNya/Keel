@@ -1,7 +1,7 @@
 package dev.keel.mc.neoforge.mixin;
 
-import net.minecraft.client.server.LanServerPinger;
-import net.neoforged.neoforge.server.ServerLifecycleHooks;
+//? if neoforge && >=1.21 {
+/*import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,8 +14,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
 
-/** LAN clients combine the datagram's source IP with the port in the announcement. */
-@Mixin(LanServerPinger.class)
+// LAN clients combine the datagram's source IP with the port in the announcement.
+//? if >=26.4 {
+/^@Mixin(net.neoforged.neoforge.server.dedicated.DedicatedLanServerPinger.class)
+^///?} else {
+@Mixin(net.minecraft.client.server.LanServerPinger.class)
+//?}
 abstract class LanServerPingerMixin {
     @Shadow @Final private DatagramSocket socket;
 
@@ -45,3 +49,4 @@ abstract class LanServerPingerMixin {
         return local != null && local.isLoopbackAddress() ? local : group;
     }
 }
+*///?}

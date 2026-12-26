@@ -57,6 +57,10 @@ buffers and other game memory. Chunk unloading and simulation follow Minecraft's
 
 ## Server chunk scheduling
 
+On 1.20.1, `chunks.prioritize` orders newly tracked positions within the same
+server call. Minecraft 1.20.1 lacks the chunk batch callback. The remaining
+settings in this section and adaptive terrain compression apply to the newer targets.
+
 | Key | Default | Effect |
 |---|---|---|
 | `chunks.prioritize` | `true` | Rank and pace pending chunks for QUIC and Keel TCP. Turning it off disables the policies below. |

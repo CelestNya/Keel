@@ -28,7 +28,7 @@ final class ChunkHeader {
         varInt(in);
         position = in.readLong();
         if (compact) {
-            // 26.3: numeric map IDs and VarInt array lengths.
+            // Numeric map IDs and VarInt array lengths.
             int maps = varInt(in);
             require(maps <= in.readableBytes() / 2);
             for (int i = 0; i < maps; i++) {
@@ -36,8 +36,9 @@ final class ChunkHeader {
                 array(in, varInt(in));
             }
         } else {
-            // 1.21.1: unnamed compound of named NBT long arrays.
+            // 1.20.1 writes an empty UTF root name. Newer versions omit it.
             require(in.readUnsignedByte() == 10);
+            if (in.readableBytes() >= 3 && in.getUnsignedShort(in.readerIndex()) == 0) in.skipBytes(2);
             for (int tag = in.readUnsignedByte(); tag != 0; tag = in.readUnsignedByte()) {
                 require(tag == 12);
                 in.skipBytes(in.readUnsignedShort());

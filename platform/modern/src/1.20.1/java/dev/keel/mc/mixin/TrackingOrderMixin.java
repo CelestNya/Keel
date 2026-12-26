@@ -1,0 +1,68 @@
+package dev.keel.mc.mixin;
+
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+import dev.keel.core.chunk.ChunkPriority;
+import dev.keel.mc.KeelMod;
+import dev.keel.netty.KeelSession;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import org.apache.commons.lang3.mutable.MutableObject;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/** 1.20.1 sends immediately, without batch ACKs. Sort new tracking requests within this call only. */
+@Mixin(ChunkMap.class)
+abstract class TrackingOrderMixin {
+    @Shadow protected abstract void updateChunkTracking(ServerPlayer player, ChunkPos pos,
+            MutableObject<ClientboundLevelChunkWithLightPacket> packet, boolean before, boolean after);
+
+    // Keep additions local to this invocation: a tracking callback can move another player.
+    @Redirect(method = {"updatePlayerStatus", "move"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ChunkMap;updateChunkTracking(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/ChunkPos;Lorg/apache/commons/lang3/mutable/MutableObject;ZZ)V"))
+    private void keel$track(ChunkMap map, ServerPlayer player, ChunkPos pos,
+            MutableObject<ClientboundLevelChunkWithLightPacket> packet, boolean before, boolean after,
+            @Share("additions") LocalRef<List<ChunkPos>> additions) {
+        if (!before && after && KeelMod.config().prioritizeChunks()) {
+            var connection = ((ServerListenerAccessor) player.connection).keel$connection();
+            if (KeelSession.active(((ConnectionAccessor) connection).keel$channel())) {
+                if (additions.get() == null) additions.set(new ArrayList<>());
+                additions.get().add(pos);
+                return;
+            }
+        }
+        updateChunkTracking(player, pos, packet, before, after);
+    }
+
+    @Inject(method = "updatePlayerStatus", at = @At("RETURN"))
+    private void keel$joined(ServerPlayer player, boolean added, CallbackInfo ci,
+            @Share("additions") LocalRef<List<ChunkPos>> additions) {
+        keel$flush(player, additions.get());
+    }
+
+    @Inject(method = "move", at = @At("RETURN"))
+    private void keel$moved(ServerPlayer player, CallbackInfo ci,
+            @Share("additions") LocalRef<List<ChunkPos>> additions) {
+        keel$flush(player, additions.get());
+    }
+
+    @Unique private void keel$flush(ServerPlayer player, List<ChunkPos> positions) {
+        if (positions == null) return;
+        var center = player.chunkPosition();
+        var look = player.getLookAngle();
+        var order = new ChunkPriority(center.x, center.z, look.x, look.z);
+        positions.sort(Comparator.comparingDouble(pos -> order.score(pos.x, pos.z)));
+        for (var pos : positions) updateChunkTracking(player, pos, new MutableObject<>(), false, true);
+    }
+}

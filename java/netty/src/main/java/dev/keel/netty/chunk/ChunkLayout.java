@@ -53,9 +53,9 @@ final class ChunkLayout {
     }
 
     /** Parse a read-only view. Unrecognized modded layouts keep the original packet. */
-    static ChunkLayout parse(ByteBuf packet, int sky, int block, boolean compact) {
+    static ChunkLayout parse(ByteBuf packet, int sky, int block, ChunkCache.Format format) {
         try {
-            return read(packet.slice(), sky, block, compact);
+            return read(packet.slice(), sky, block, format);
         } catch (IndexOutOfBoundsException | IllegalArgumentException unsupported) {
             return null;
         }
@@ -67,13 +67,15 @@ final class ChunkLayout {
         return TerrainCell.at(header.readInt(), header.readInt());
     }
 
-    private static ChunkLayout read(ByteBuf in, int sky, int block, boolean compact) {
+    private static ChunkLayout read(ByteBuf in, int sky, int block, ChunkCache.Format format) {
+        boolean blockBiomes = format == ChunkCache.Format.BLOCK_BIOMES;
+        boolean compact = blockBiomes || format == ChunkCache.Format.COMPACT;
         ChunkLayout layout = new ChunkLayout();
         layout.header = new ChunkHeader(in, compact);
         layout.append(in.readerIndex(), false);
         ByteBuf sections = in.readSlice(layout.header.sectionBytes);
         int tiny = 0;
-        while (sections.isReadable()) {
+        while (sections.readableBytes() >= 8) {
             if (compact) {
                 // Group the block count with preceding small ranges. The new fluid
                 // count then keeps the palette width at byte 2 of the codec input.
@@ -83,7 +85,8 @@ final class ChunkLayout {
             int start = sections.readerIndex();
             sections.skipBytes(2);
             int packedStart = palette(sections, 8, compact ? 4096 : 0);
-            palette(sections, 3, compact ? 64 : 0);
+            if (blockBiomes) palette(sections, 8, 4096);
+            else palette(sections, 3, compact ? 64 : 0);
             int length = sections.readerIndex() - start;
             if (length < 64) {
                 tiny += length;
@@ -95,6 +98,13 @@ final class ChunkLayout {
                     layout.descriptors[layout.count - 1] |= (packedStart - start) << 16;
                 }
             }
+        }
+        if (sections.isReadable()) {
+            // 1.20.1 reserves a VarInt for the entry count but writes the smaller
+            // word count for single-value palettes. Keep all trailing zero bytes.
+            require(format == ChunkCache.Format.NAMED_NBT && sections.readerIndex() != 0);
+            tiny += sections.readableBytes();
+            while (sections.isReadable()) require(sections.readByte() == 0);
         }
         layout.append(tiny, true);
 

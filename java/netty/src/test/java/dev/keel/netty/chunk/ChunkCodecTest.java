@@ -239,7 +239,7 @@ class ChunkCodecTest {
             assertNull(ChunkCache.stats(tcp));
             ByteBuf packet = Unpooled.buffer().writeZero(BLOCK_SIZE);
             try {
-                ChunkCache.encode(tcp, packet, 0, 0, false);
+                ChunkCache.encode(tcp, packet, 0, 0, ChunkCache.Format.NBT);
                 assertEquals(BLOCK_SIZE, packet.readableBytes());
                 assertEquals(0, packet.getInt(0));
             } finally {

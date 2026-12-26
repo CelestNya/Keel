@@ -22,10 +22,14 @@ include(":platform:modern")
 stonecutter {
     create(":platform:modern") {
         fun target(minecraft: String, vararg loaders: String) = loaders.forEach {
-            version("$minecraft-$it", minecraft).buildscript = "build.$it.gradle.kts"
+            // NeoForge 47 still uses Forge's package names, metadata and SRG mappings.
+            val platform = if (minecraft == "1.20.1" && it == "neoforge") "forge" else it
+            version("$minecraft-$it", minecraft).buildscript = "build.$platform.gradle.kts"
         }
-        target("1.21.1", "fabric", "neoforge")
+        target("1.20.1", "fabric", "forge", "neoforge")
+        target("1.21.1", "fabric", "forge", "neoforge")
         target("26.3", "fabric")
+        target("26.4", "fabric", "neoforge")
         vcsVersion = "1.21.1-fabric"
     }
 }

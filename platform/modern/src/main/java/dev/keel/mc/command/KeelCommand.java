@@ -14,7 +14,11 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.chat.Component;
+//? if <1.20.2 {
+/*import net.minecraft.server.network.ServerGamePacketListenerImpl;
+*///?} else {
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+//?}
 import net.minecraft.server.network.ServerConnectionListener;
 
 import java.util.ArrayList;
@@ -36,7 +40,9 @@ public final class KeelCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("keel")
-                //? if >=26.3 {
+                //? if >=26.4 {
+                /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                *///?} else if >=26.3 {
                 /*.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 *///?} else {
                 .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -52,7 +58,9 @@ public final class KeelCommand {
                         .then(Commands.literal("sent").executes(ctx -> packets(ctx.getSource(), true)))
                         .then(Commands.literal("received").executes(ctx -> packets(ctx.getSource(), false))))
                 .then(Commands.literal("trace")
-                        //? if >=26.3 {
+                        //? if >=26.4 {
+                        /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_OWNERS))
+                        *///?} else if >=26.3 {
                         /*.requires(Commands.hasPermission(Commands.LEVEL_OWNERS))
                         *///?} else {
                         .requires(source -> source.hasPermission(Commands.LEVEL_OWNERS))
@@ -113,7 +121,11 @@ public final class KeelCommand {
     private static int report(CommandSourceStack source, boolean chunks, boolean performance) {
         var live = connections(source);
         reply(source, String.format(Locale.ROOT, "Keel: %d live, server mean %.2f ms/tick", live.size(),
+                //? if <1.20.2 {
+                /*source.getServer().getAverageTickTime()));
+                *///?} else {
                 source.getServer().getAverageTickTimeNanos() / 1e6));
+                //?}
         live.forEach((m, player) -> {
             String prefix = player + " [" + m.transport() + "] ";
             if (performance) {
@@ -236,6 +248,10 @@ public final class KeelCommand {
 
     private static String name(Connection connection) {
         PacketListener listener = connection.getPacketListener();
+        //? if <1.20.2 {
+        /*if (listener instanceof ServerGamePacketListenerImpl game) return game.player.getGameProfile().getName();
+        return String.valueOf(connection.getRemoteAddress());
+        *///?} else {
         if (listener instanceof ServerCommonPacketListenerImpl) {
             //? if >=26.3 {
             /*return ((ServerCommonPacketListenerImpl) listener).getOwner().name();
@@ -244,6 +260,7 @@ public final class KeelCommand {
             //?}
         }
         return connection.getLoggableAddress(true);
+        //?}
     }
 
     private static void reply(CommandSourceStack source, String text) {

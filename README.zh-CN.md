@@ -26,15 +26,23 @@ Keel 通过 QUIC 或增强 TCP 传输游戏数据，利用连续数据包中的�
 
 | Minecraft | 加载器 | Java | 文件名后缀 |
 |---|---|---:|---|
+| 1.20.1 | Fabric Loader ≥ 0.15.0 | 17 | `+1.20.1-fabric.jar` |
+| 1.20.1 | Forge 47.4.23 及以上的 47.x 版本 | 17 | `+1.20.1-forge.jar` |
+| 1.20.1 | NeoForge 47.1.106（实验性） | 17 | `+1.20.1-neoforge.jar` |
 | 1.21.1 | Fabric Loader ≥ 0.15.0 | 21 | `+1.21.1-fabric.jar` |
+| 1.21.1 | Forge 52.1.22 及以上的 52.x 版本 | 21 | `+1.21.1-forge.jar` |
 | 1.21.1 | NeoForge ≥ 21.1.215 且 < 21.2（实验性） | 21 | `+1.21.1-neoforge.jar` |
 | 26.3 | Fabric Loader ≥ 0.20.1 | 25 | `+26.3-fabric.jar` |
+| 26.4 | Fabric Loader ≥ 0.20.1 | 25 | `+26.4-fabric.jar` |
+| 26.4 | NeoForge 26.4.0.34-beta（实验性） | 25 | `+26.4-neoforge.jar` |
 
 1. 从[发布页](https://github.com/TechCat-Team/Keel/releases)下载对应的 JAR，放入**客户端和服务端**的 `mods/` 目录。两端使用同一版本的 Keel。
 2. 保留原有 TCP 端口。使用 QUIC 时，在服务端防火墙中放行同端口号的 UDP（通常是 `25565`）。如果使用端口映射，也要配置 UDP 转发。
 3. 重启两端，照常进服。进入世界后按 **F3** 查看实际连接方式，管理员也可以使用 `/keel stats` 查看每位玩家的连接。
 
 发行包内置 [12 个目标平台的原生库](docs/native-bundles.md#runtime-requirements)，无需按操作系统另外下载。
+
+1.20.1 会在每次更新区块跟踪范围时优先处理附近的区块。基于区块批次回执的限速和飞行延迟发送功能仅在更高的受支持版本上生效。
 
 ## 如何确认已生效？
 

@@ -19,6 +19,24 @@ abstract class ConnectionEncryptionMixin {
     @Shadow private boolean encrypted;
     //?}
 
+    //? if >=26.4 {
+    /*// The client enables the two directions on opposite sides of its options acknowledgement.
+    @Inject(method = "setInboundEncryptionKey", at = @At("HEAD"), cancellable = true)
+    private void keel$decryptFrames(Cipher decrypt, CallbackInfo ci) {
+        if (channel instanceof QuicChannel quic) {
+            quic.enableInboundEncryption(decrypt);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setOutboundEncryptionKey", at = @At("HEAD"), cancellable = true)
+    private void keel$encryptFrames(Cipher encrypt, CallbackInfo ci) {
+        if (channel instanceof QuicChannel quic) {
+            quic.enableOutboundEncryption(encrypt);
+            ci.cancel();
+        }
+    }
+    *///?} else {
     @Inject(method = "setEncryptionKey", at = @At("HEAD"), cancellable = true)
     private void keel$encryptFrames(Cipher decrypt, Cipher encrypt, CallbackInfo ci) {
         if (channel instanceof QuicChannel quic) {
@@ -29,4 +47,5 @@ abstract class ConnectionEncryptionMixin {
             ci.cancel();
         }
     }
+    //?}
 }

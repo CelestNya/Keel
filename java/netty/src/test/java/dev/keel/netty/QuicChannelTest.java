@@ -379,6 +379,50 @@ class QuicChannelTest {
     }
 
     @Test
+    void splitLoginOptionsFlushCleartextAcknowledgementBeforeOutboundEncryption() throws Exception {
+        CompletableFuture<Integer> result = new CompletableFuture<>();
+        ChannelInitializer<Channel> serverInit = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel ch) {
+                ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                    @Override public void channelActive(ChannelHandlerContext ctx) {
+                        ctx.writeAndFlush(ctx.alloc().buffer().writeByte(1));
+                    }
+
+                    @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
+                        if (data.readableBytes() != 1 || data.readByte() != 2) {
+                            result.completeExceptionally(new IOException("Missing cleartext acknowledgement"));
+                            return;
+                        }
+                        ((QuicChannel) ch).enableEncryption(cipher(Cipher.DECRYPT_MODE), cipher(Cipher.ENCRYPT_MODE));
+                        ctx.writeAndFlush(ctx.alloc().buffer().writeByte(3));
+                    }
+                });
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), serverInit, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
+                    int value = data.readUnsignedByte();
+                    if (value == 1) {
+                        QuicChannel quic = (QuicChannel) ch;
+                        quic.enableInboundEncryption(cipher(Cipher.DECRYPT_MODE));
+                        ctx.writeAndFlush(ctx.alloc().buffer().writeByte(2));
+                        quic.enableOutboundEncryption(cipher(Cipher.ENCRYPT_MODE));
+                    } else {
+                        result.complete(value);
+                    }
+                }
+            })).sync().channel();
+            try {
+                assertEquals(3, result.get(5, TimeUnit.SECONDS));
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
     void compressesBeforeLoginEncryptionAndAccountsForWireBytes() throws Exception {
         CompletableFuture<byte[]> reply = new CompletableFuture<>();
         byte[] payload = new byte[128 * 1024];

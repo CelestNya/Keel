@@ -15,6 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Registers {@code /keel} on dedicated and integrated servers. */
 @Mixin(Commands.class)
 abstract class CommandsMixin {
+    //? if >=26.4 {
+    /*@Inject(method = "registerVanillaCommands", at = @At("TAIL"))
+    private static void keel$register(CommandDispatcher<CommandSourceStack> dispatcher,
+                                      Commands.CommandSelection selection, CommandBuildContext context, CallbackInfo ci) {
+        KeelCommand.register(dispatcher);
+    }
+    *///?} else {
     @Shadow
     @Final
     private CommandDispatcher<CommandSourceStack> dispatcher;
@@ -23,4 +30,5 @@ abstract class CommandsMixin {
     private void keel$register(Commands.CommandSelection selection, CommandBuildContext context, CallbackInfo ci) {
         KeelCommand.register(dispatcher);
     }
+    //?}
 }

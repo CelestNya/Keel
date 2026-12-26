@@ -125,7 +125,9 @@ see the normal packet.
 
 `ChunkLayout` scans a view of the encoded packet. It skips the heightmap
 long arrays and walks the block-state and biome palettes of each vertical
-section. It groups adjacent tiny sections. The platform supplies sky and
+section. It preserves 1.20.1's trailing zero padding. With fixed-size arrays,
+the biome palette covers 64 cells per section on 26.3 and 4,096 on 26.4.
+It groups adjacent tiny sections. The platform supplies sky and
 block light array counts, allowing the parser to locate the two lists from
 the end without interpreting block entities. Each light layer starts a fresh
 range. Ranges larger than 4 KiB split locally. A palette growing in one
@@ -203,7 +205,7 @@ CRC and reconstruction budget apply to all formats.
 
 ### Cross-login snapshots
 
-After login acknowledgement, `ChunkLogin` scopes a client file by game
+After login acknowledgement (on 1.20.1, when the client receives the play login packet), `ChunkLogin` scopes a client file by game
 protocol, requested host and port, resolved endpoint and player identity.
 Each dimension has its own snapshot scope.
 Changing dimension saves the old selection and discards stale read callbacks.
@@ -252,6 +254,11 @@ that update. The manifest can reveal which terrain the client has seen. Disable 
 to skip both disk operations and manifest transmission.
 
 ### Scheduling
+
+On 1.20.1, `TrackingOrderMixin` sorts newly tracked positions by distance and
+view direction during join and movement. Unloads keep their normal order, and
+the server completes all additions before the tracking call returns. That
+protocol has no chunk batch ACK. The following batch policies apply to later targets.
 
 `PlayerChunkSenderMixin` changes the comparators used to select pending
 Keel chunks. The center and its eight neighbors have strict priority.
@@ -494,5 +501,5 @@ to load, Minecraft can still use vanilla TCP.
 | `native/build.gradle.kts`    | Builds JNI libraries and packs [per-CPU archives](native-bundles.md) under `natives/keel/` |
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |
-| `platform/modern`            | Fabric and NeoForge entrypoints, mixins and resources |
+| `platform/modern`            | Fabric, Forge and NeoForge entrypoints, mixins and resources |
 | `build-logic`                | Gradle convention plugins |

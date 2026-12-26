@@ -43,7 +43,7 @@ launcher must supply a writable, executable private directory and allow JNI.
 This does not add Bedrock support or bypass Android platform restrictions.
 
 The JNI binaries do not supply Java, Fabric, LWJGL or graphics drivers.
-Minecraft 1.21.1 needs Java 21 and 26.3 needs Java 25. All targets require
+Minecraft 1.20.1 needs Java 17, 1.21.1 needs Java 21 and 26.3/26.4 need Java 25. All targets require
 a 64-bit JVM. Native tests on macOS ARM64 and Rosetta x86_64 are not device
 tests on other systems.
 

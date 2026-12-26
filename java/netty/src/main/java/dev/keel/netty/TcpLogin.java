@@ -14,7 +14,7 @@ import io.netty.handler.codec.CorruptedFrameException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 
-/** Login query IDs for protocols 767 and 777. Only installed during TCP login. */
+/** The supported protocols share login query and answer IDs. Only installed during TCP login. */
 public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
     private static final String NAME = "keel_tcp_login";
     private static final byte[] KEY = "keel:tcp".getBytes(StandardCharsets.US_ASCII);

@@ -27,15 +27,23 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 
 | Minecraft | Loader | Java | JAR suffix |
 |---|---|---:|---|
+| 1.20.1 | Fabric Loader ≥ 0.15.0 | 17 | `+1.20.1-fabric.jar` |
+| 1.20.1 | Forge 47.4.23 or newer 47.x | 17 | `+1.20.1-forge.jar` |
+| 1.20.1 | NeoForge 47.1.106 (experimental) | 17 | `+1.20.1-neoforge.jar` |
 | 1.21.1 | Fabric Loader ≥ 0.15.0 | 21 | `+1.21.1-fabric.jar` |
+| 1.21.1 | Forge 52.1.22 or newer 52.x | 21 | `+1.21.1-forge.jar` |
 | 1.21.1 | NeoForge ≥ 21.1.215 and < 21.2 (experimental) | 21 | `+1.21.1-neoforge.jar` |
 | 26.3 | Fabric Loader ≥ 0.20.1 | 25 | `+26.3-fabric.jar` |
+| 26.4 | Fabric Loader ≥ 0.20.1 | 25 | `+26.4-fabric.jar` |
+| 26.4 | NeoForge 26.4.0.34-beta (experimental) | 25 | `+26.4-neoforge.jar` |
 
 1. Download the matching JAR from [Releases](https://github.com/TechCat-Team/Keel/releases) and put it in `mods/` on **both the client and server**. Use the same Keel version on both.
 2. Keep the normal TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in the server firewall and any port forwarding rules.
 3. Restart both sides and join as usual. Press **F3** in the world to check the active connection. Server operators can run `/keel stats`.
 
 Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#runtime-requirements). No separate native download is needed.
+
+On 1.20.1, Keel prioritizes nearby chunks in each tracking update. Pacing based on chunk batch acknowledgements and flight deferral require a newer supported game version.
 
 ## Which connection am I using?
 

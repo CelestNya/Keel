@@ -28,6 +28,22 @@ cargo fmt --all --check
 
 The active Stonecutter version is set in `platform/modern/stonecutter.gradle.kts`.
 
+## Loader builds
+
+Register each Minecraft and loader pair in `settings.gradle.kts` and pin its
+dependencies under `platform/modern/versions/`. Stonecutter preprocesses
+`src/main`; the convention plugin adds the loader entrypoint and resources.
+Minecraft 1.20.1 also uses `src/1.20.1` for packet names and chunk tracking.
+
+- Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
+- Forge and NeoForge 47 use `build.forge.gradle.kts`. Loom supplies the mapped
+  Minecraft compile classpath. The loader supplies FML and Sponge Mixin, and
+  JarJar embeds MixinExtras. Use `build` and test the resulting JAR in a real
+  loader installation; Loom's development runs do not launch Forge.
+- Both 1.20.1 FML targets run `remapForge` to translate Mojang member names and
+  Mixin selectors to SRG. Forge 1.21.1 uses Mojang names directly. Only use the
+  final files in `build/libs` for testing.
+
 ## Guidelines
 
 - **Keep Minecraft code thin.** Mixins delegate to `java/netty` or `java/core`. Logic

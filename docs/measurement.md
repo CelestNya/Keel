@@ -7,7 +7,7 @@
 Press **F3** after joining to check the active connection. Toggle the traffic HUD
 with `F3` + `K` or `\`. It refreshes once a second and shows a rolling five-second
 rate. Session totals include traffic while hidden. The key bindings are under
-Miscellaneous, except for the debug combination on 26.3, which uses the Debug category.
+Miscellaneous, except for the debug combination on 26.3 and 26.4, which uses the Debug category.
 
 Server commands require permission level 2, except for recording, which requires level 4.
 
@@ -38,6 +38,26 @@ ready chunks wait for a batch. Both are sampled with 256 position slots; collisi
 can discard samples. Batch acknowledgement times also include serialization, client
 processing and tick scheduling. Compare them with RTT, server tick time and queued bytes.
 The client's F3 reconstruction time excludes mesh generation and rendering.
+
+Minecraft 1.20.1 has no batch acknowledgements. Check the time to first chunk
+and the transformed chunk count instead. On Fabric 1.20.1, packet types without
+a Keel name can appear under the loader's intermediary class name.
+
+### Checking a loader build
+
+Use an isolated world and a dedicated server bound to `127.0.0.1`. Install the
+matching production JAR on both sides. Check `/keel status`, then join with a
+graphical client and confirm the player's transport in `/keel stats`. Repeat
+with `quic.enabled=false` on the client for **Keel TCP**, then remove Keel from
+the client for **Vanilla TCP**. Restart the client between runs.
+
+For a single player, compare the increase in `level_chunk_with_light` from
+`/keel packets sent` with the current session's transformed count in
+`/keel chunks`. The former includes closed sessions. The latter only counts
+eligible chunks with a recognized layout. Move outside the initial view and
+check that more chunks arrive. On a return visit, use the same address, port,
+profile and dimension to check disk reuse. The server counters measure encoding;
+also check the client for disconnects and rendering errors.
 
 ## Checking the HUD estimate
 

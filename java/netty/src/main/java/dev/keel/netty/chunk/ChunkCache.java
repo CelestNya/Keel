@@ -19,6 +19,11 @@ import java.util.concurrent.RejectedExecutionException;
  * A physical QUIC replacement keeps the same channel, dictionary and packet order.
  */
 public final class ChunkCache {
+    /** Local packet layout. The decoder receives the exact ranges chosen by the encoder. */
+    public enum Format {
+        NAMED_NBT, NBT, COMPACT, BLOCK_BIOMES
+    }
+
     static final int HEADER = 5 + 2 * Integer.BYTES + Short.BYTES;
     static final int TOKEN_BYTES = Short.BYTES + Integer.BYTES;
     static final int REVISIT = 0x2000;
@@ -130,11 +135,11 @@ public final class ChunkCache {
     }
 
     /** Call only for a serialized clientbound chunk, before the length field is prepended. */
-    public static void encode(Channel channel, ByteBuf packet, int skyLayers, int blockLayers, boolean compact) {
+    public static void encode(Channel channel, ByteBuf packet, int skyLayers, int blockLayers, Format format) {
         ChunkCache cache = channel.attr(KEY).get();
         if (cache != null && cache.manifest != null && eligible(packet.readableBytes())) {
             long started = System.nanoTime();
-            ChunkLayout layout = ChunkLayout.parse(packet, skyLayers, blockLayers, compact);
+            ChunkLayout layout = ChunkLayout.parse(packet, skyLayers, blockLayers, format);
             if (layout == null) {
                 return;
             }

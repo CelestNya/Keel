@@ -8,7 +8,9 @@ import io.netty.util.AttributeKey;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
+//? if >=1.20.2 {
 import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
+//?}
 
 /** Isolate disk snapshots by virtual host, resolved endpoint, game version and player. */
 public final class ChunkLogin {
@@ -22,20 +24,30 @@ public final class ChunkLogin {
             return;
         }
         if (packet instanceof ClientIntentionPacket intent) {
+            //? if <1.20.2 {
+            /*channel.attr(SCOPE).set(intent.getProtocolVersion() + "/" + intent.getHostName().length() + "/"
+                    + intent.getHostName() + "/" + intent.getPort() + "/" + channel.remoteAddress());
+            *///?} else {
             channel.attr(SCOPE).set(intent.protocolVersion() + "/" + intent.hostName().length() + "/"
                     + intent.hostName() + "/" + intent.port() + "/" + channel.remoteAddress());
+            //?}
         } else if (packet instanceof ServerboundHelloPacket hello) {
             String host = channel.attr(SCOPE).get();
             if (host != null) {
                 channel.attr(SCOPE).set(host + "/" + hello.profileId() + "/" + hello.name());
             }
-        } else if (packet instanceof ServerboundLoginAcknowledgedPacket) {
-            String scope = channel.attr(SCOPE).getAndSet(null);
-            if (scope != null) {
-                PayloadCache cache = PayloadCache.of(channel);
-                if (cache != null) cache.start(channel, KeelMod.chunkDirectory(), scope, KeelMod.config().publicChannels());
-                if (KeelMod.config().persistentChunks()) ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
-            }
+        }
+        //? if >=1.20.2 {
+        if (packet instanceof ServerboundLoginAcknowledgedPacket) start(channel);
+        //?}
+    }
+
+    public static void start(Channel channel) {
+        String scope = channel.attr(SCOPE).getAndSet(null);
+        if (scope != null) {
+            PayloadCache cache = PayloadCache.of(channel);
+            if (cache != null) cache.start(channel, KeelMod.chunkDirectory(), scope, KeelMod.config().publicChannels());
+            if (KeelMod.config().persistentChunks()) ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
         }
     }
 }

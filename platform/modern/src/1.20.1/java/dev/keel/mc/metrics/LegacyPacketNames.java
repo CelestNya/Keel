@@ -1,0 +1,40 @@
+package dev.keel.mc.metrics;
+
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.*;
+import net.minecraft.network.protocol.login.ClientboundGameProfilePacket;
+
+/** Protocol 763 predates PacketType. Use class literals so names survive both production remappers. */
+final class LegacyPacketNames {
+    private LegacyPacketNames() {}
+
+    private static final ClassValue<String> NAMES = new ClassValue<>() {
+        @Override protected String computeValue(Class<?> type) {
+            // The HUD starts accounting for vanilla zlib at login success.
+            if (type == ClientboundGameProfilePacket.class) return "game_profile";
+            if (type == ClientboundLevelChunkWithLightPacket.class) return "level_chunk_with_light";
+            if (type == ClientboundLightUpdatePacket.class) return "light_update";
+            if (type == ClientboundBlockEntityDataPacket.class) return "block_entity_data";
+            if (type == ClientboundBlockUpdatePacket.class) return "block_update";
+            if (type == ClientboundSectionBlocksUpdatePacket.class) return "section_blocks_update";
+            if (type == ClientboundCustomPayloadPacket.class || type == ServerboundCustomPayloadPacket.class) return "custom_payload";
+            if (type == ClientboundMoveEntityPacket.Pos.class) return "move_entity_pos";
+            if (type == ClientboundMoveEntityPacket.PosRot.class) return "move_entity_pos_rot";
+            if (type == ClientboundMoveEntityPacket.Rot.class) return "move_entity_rot";
+            if (type == ClientboundSetEntityMotionPacket.class) return "set_entity_motion";
+            if (type == ClientboundRotateHeadPacket.class) return "rotate_head";
+            if (type == ClientboundTeleportEntityPacket.class) return "teleport_entity";
+            if (type == ClientboundSetEntityDataPacket.class) return "set_entity_data";
+            if (type == ServerboundInteractPacket.class) return "interact";
+            if (type == ServerboundPlayerActionPacket.class) return "player_action";
+            if (type == ServerboundContainerClickPacket.class) return "container_click";
+            if (type == ServerboundUseItemPacket.class) return "use_item";
+            if (type == ServerboundUseItemOnPacket.class) return "use_item_on";
+            return type.getSimpleName();
+        }
+    };
+
+    static String of(Packet<?> packet) {
+        return NAMES.get(packet.getClass());
+    }
+}

@@ -22,7 +22,11 @@ abstract class ServerLoginMixin {
     @Shadow @Final Connection connection;
     @Unique private CompletableFuture<Void> keel$query;
 
+    //? if <1.20.2 {
+    /*@Inject(method = "handleAcceptedLogin", at = @At("HEAD"), cancellable = true)
+    *///?} else {
     @Inject(method = "verifyLoginAndFinishConnectionSetup", at = @At("HEAD"), cancellable = true)
+    //?}
     private void keel$negotiate(CallbackInfo ci) {
         var channel = ((ConnectionAccessor) connection).keel$channel();
         if (connection.isMemoryConnection() || !TcpLogin.enabled(channel, KeelMod.config())) return;
@@ -30,9 +34,22 @@ abstract class ServerLoginMixin {
         if (!keel$query.isDone()) ci.cancel();
     }
 
+    //? if >=26.4 {
+    /*// The setup packet and both login option transitions read this setting separately.
+    @ModifyExpressionValue(method = {"verifyLoginAndFinishConnectionSetup", "loginFinishedPacketEnableOptions"},
+            at = @At(value = "INVOKE", target = "Ljava/util/OptionalInt;isPresent()Z", remap = false), require = 2)
+    private boolean keel$sendCompression(boolean enabled) {
+        return enabled && !KeelSession.active(((ConnectionAccessor) connection).keel$channel());
+    }
+    *///?} else {
+    //? if <1.20.2 {
+    /*@ModifyExpressionValue(method = "handleAcceptedLogin", at = @At(value = "INVOKE",
+    *///?} else {
     @ModifyExpressionValue(method = "verifyLoginAndFinishConnectionSetup", at = @At(value = "INVOKE",
+    //?}
             target = "Lnet/minecraft/server/MinecraftServer;getCompressionThreshold()I", ordinal = 0))
     private int keel$compressionThreshold(int threshold) {
         return KeelSession.active(((ConnectionAccessor) connection).keel$channel()) ? -1 : threshold;
     }
+    //?}
 }

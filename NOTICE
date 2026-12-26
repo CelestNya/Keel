@@ -11,3 +11,6 @@ native/Cargo.lock.
 
 The mod bundles XZ for Java (https://tukaani.org/xz/java.html), by the XZ
 for Java authors and contributors, under the BSD Zero Clause License (0BSD).
+
+Forge builds and NeoForge 1.20.1 include MixinExtras for Forge, MIT License,
+Copyright (c) 2022-present LlamaLad7. See LICENSE_MixinExtras in the nested jar.

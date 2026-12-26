@@ -50,7 +50,7 @@ Lost reports delay reclamation until a later report or window eviction.
 ## TCP login upgrade
 
 TCP starts as vanilla, including authentication and any login encryption.
-On protocols 767 and 777 the server asks once during login verification,
+On protocols 763, 767, 777 and 778 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
 
@@ -68,6 +68,12 @@ the vanilla compression threshold or install zlib on this path. Login ciphers
 stay outside the Keel codec throughout. After switching, malformed records
 close the connection; never reinterpret them as vanilla data. No QUIC
 preface, recovery, adaptive level or UDP metrics apply to TCP.
+
+Protocol 778 announces compression separately from applying the login options.
+An active Keel session suppresses both the threshold and the compression flag.
+The encryption flag follows Minecraft's normal exchange: the client enables
+inbound encryption, sends the options acknowledgement, then enables outbound
+encryption. A declining peer retains Minecraft's normal compression settings.
 
 ## Handshake
 
@@ -301,7 +307,7 @@ detects inconsistent reconstruction. It provides no authentication.
 ### Heightmap prediction
 
 With bits 0 and 2 negotiated, `count & 0xc000` selects ordinary literals
-(`0x0000`), predicted 1.21.1 (`0x8000`) or predicted 26.3 (`0xc000`). Reject
+(`0x0000`), predicted NBT (`0x8000`) or predicted numeric maps (`0xc000`). Reject
 `0x4000`, combinations with the compact revisit flag, and prediction without
 negotiation. The low 13 bits hold the part count (1–512).
 
@@ -311,10 +317,10 @@ at most 4096 bytes. It contains exactly the packet ID VarInt, chunk x and z
 length to fit the rest of the reconstructed packet. Use nonnegative VarInts
 of at most five bytes and validate every count against the available bytes.
 
-- **1.21.1:** An unnamed NBT compound (10) of long arrays (12), each with
+- **1.20.1 and 1.21.1:** An NBT compound (10) of long arrays (12), each with
   a u16 name length, name bytes, i32 word count and big-endian words. End
-  with tag zero.
-- **26.3:** A VarInt map count followed by numeric ID VarInts, each followed
+  with tag zero. Only 1.20.1 includes an empty root name (two zero bytes after tag 10).
+- **26.3 and 26.4:** A VarInt map count followed by numeric ID VarInts, each followed
   by a VarInt word count and big-endian words.
 
 Require at least one 37-word array. Transform every such array and preserve

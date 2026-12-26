@@ -80,7 +80,7 @@ class TerrainPredictionTest {
         ByteBuf encode(byte[] original, boolean compact) {
             ByteBuf packet = Unpooled.directBuffer().writeShort(123).skipBytes(2).writeBytes(original);
             try {
-                ChunkLayout layout = ChunkLayout.parse(packet, 1, 0, compact);
+                ChunkLayout layout = ChunkLayout.parse(packet, 1, 0, compact ? ChunkCache.Format.COMPACT : ChunkCache.Format.NBT);
                 assertNotNull(layout);
                 encoder.encode(packet, layout, sent);
                 assertEquals(123, packet.getShort(0));
@@ -114,6 +114,19 @@ class TerrainPredictionTest {
         @Override
         public void close() {
             client.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void protocol763PreservesEmptyNbtRootNameDuringPredictionAndReuse() {
+        byte[] unnamed = packet(false, 3, -4, 37, 37);
+        byte[] legacy = new byte[unnamed.length + 2];
+        System.arraycopy(unnamed, 0, legacy, 0, 10);
+        System.arraycopy(unnamed, 10, legacy, 12, unnamed.length - 10);
+        try (Session session = new Session(true, true)) {
+            byte[] first = session.exchange(legacy, false);
+            assertNotEquals(0, first[COUNT] & (ChunkHeader.HEIGHTMAP >>> 8));
+            assertTrue(session.exchange(legacy, false).length < first.length);
         }
     }
 
