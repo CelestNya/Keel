@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/keel.png" width="128" height="128" alt="Keel">
+
 # Keel
 
 **QUIC transport for Minecraft multiplayer.**
