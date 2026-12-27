@@ -16,6 +16,7 @@ including Fabric 26.2 (protocol 776). NeoForge support is experimental.
 
 ### Chunk delivery and diagnostics
 
+- Fixed [Keel TCP chunk pacing](docs/benchmarks/README.md#tcp-only-hosting) on high-latency connections in 1.21.1, 26.2, 26.3 and 26.4. The server now accounts for the login round trip when interpreting batch acknowledgements.
 - Allowed [low-latency BBR groups](docs/benchmarks/multiplayer.md) to keep their initial terrain rate while mean server tick time stays below 35 ms.
 - Added persistent terrain caching and nearby chunk priority. Versions with chunk batch acknowledgements also support pacing, flight prediction and deferred delivery.
 - Added a traffic HUD, F3 diagnostics, recovery indicators, server commands and opt-in packet traces. Forge 1.7.10 shortcuts support LWJGL3ify.

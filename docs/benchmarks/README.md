@@ -2,13 +2,13 @@
 
 [Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#性能实测) · [How to measure your server](../measurement.md)
 
-![Keel on Minecraft 1.21.1. Downlink fell 96.97% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 89.9% and load time fell 41.7%.](highlights.svg)
+![Keel on Minecraft 1.21.1. Downlink fell 96.97% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 90.4% and load time fell 65.7%.](highlights.svg)
 
 The chart compares vanilla networking with QUIC, Keel's first choice on a
 default installation. Each pair starts at zero and uses its own scale.
 The base comparison uses two live sessions. The 2 Mbps results use a
 simulated 80 ms round trip, a returning Keel client and nine runs per mode.
-The TCP-only test below has its own vanilla control.
+The TCP and QUIC tests share the same vanilla control.
 
 | Question | Measurements | Comparison |
 |---|---|---|
@@ -20,9 +20,9 @@ The TCP-only test below has its own vanilla control.
 | How does Keel handle poor connections? | [Simulated links](#fabric-1211-simulated-links) and [Java 8 outages](p16.md#java-8-outage-recheck) | Traffic, latency and recovery |
 | What happens on older Forge versions? | [GT New Horizons](p16.md#gt-new-horizons-284) and [Java 8 sessions](p16.md#live-java-8-sessions) | Login, terrain reuse and TCP compatibility |
 
-The tests on this page predate the terrain and compact upload changes.
-The linked reports identify their own builds. Live runs include differences
-in game activity. Replays hold the packet input fixed.
+The ATM10, entity and Java 8 tests predate the terrain and compact upload
+changes. The simulated links below use the TCP pacing fix. Live runs include
+differences in game activity. Replays hold the packet input fixed.
 
 ## All the Mods 10
 
@@ -124,47 +124,104 @@ window boundary. These figures compare encodings of a single recording.
 
 ## Fabric 1.21.1: simulated links
 
-On a separate test world, a headless client loaded 249 chunks at view distance 7
-and simulation distance 4. Each link used a 256 KiB queue per direction with no
-added jitter or random loss. Each cell is the median of nine runs per mode.
-The client requested nine chunks per tick. Load time runs from the first player
-position packet to decoding chunk 249. Play ping measures in-game round trips during loading.
+**At 2 Mbit/s and 80 ms RTT, a returning QUIC player received 249 chunks
+in 1.82 s instead of 5.31 s.** During that load, P95 in-game ping fell from
+1,917 to 184 ms. On a first visit, with no disk hits, Keel still reduced
+bidirectional traffic by 41.2% and loaded the terrain in 3.00 s.
 
-| Link / base RTT | Vanilla load | QUIC, empty cache | QUIC, returning player | Play ping P95 (vanilla / empty / returning) |
-|---|---:|---:|---:|---:|
-| 2 Mbit/s / 80 ms | 4,660 ms | 3,613 ms | 2,719 ms | 1,629 / 180 / 164 ms |
-| 5 Mbit/s / 120 ms | 2,126 ms | 1,775 ms | 1,780 ms | 616 / 195 / 194 ms |
-| 20 Mbit/s / 50 ms | 1,476 ms | 1,565 ms | 1,607 ms | 100 / 100 / 95 ms |
-| 100 Mbit/s / 10 ms | 1,463 ms | 1,545 ms | 1,533 ms | 68 / 64 / 43 ms |
+| Load time (ms) | Vanilla | QUIC first | QUIC return | Keel TCP first | Keel TCP return |
+|---|---:|---:|---:|---:|---:|
+| 2 Mbit/s / 80 ms | 5,313 | 2,996 | 1,822 | 3,079 | 2,010 |
+| 5 Mbit/s / 120 ms | 2,267 | 1,732 | 1,654 | 1,624 | 1,611 |
+| 20 Mbit/s / 50 ms | 1,485 | 1,425 | 1,572 | 1,473 | 1,435 |
+| 100 Mbit/s / 10 ms | 1,419 | 1,416 | 1,530 | 1,419 | 1,467 |
 
-Across [36 loads per mode](vanilla-1.21.1.csv), **both directions combined** used
-41,343,499 stream bytes on vanilla TCP, 28,891,809 on cold QUIC (−30.12%) and
-22,163,001 on warm QUIC (−46.39%). On the two faster links, cold QUIC took
-82–89 ms longer despite moving fewer bytes. The simulator paces TCP reads and
-cannot reproduce TCP loss recovery. The probe excludes rendering.
+| Play ping P95 (ms) | Vanilla | QUIC first | QUIC return | Keel TCP first | Keel TCP return |
+|---|---:|---:|---:|---:|---:|
+| 2 Mbit/s / 80 ms | 1,917 | 243 | 184 | 298 | 231 |
+| 5 Mbit/s / 120 ms | 714 | 175 | 154 | 177 | 143 |
+| 20 Mbit/s / 50 ms | 94 | 69 | 124 | 81 | 78 |
+| 100 Mbit/s / 10 ms | 62 | 35 | 42 | 53 | 59 |
+
+| Stream bytes | Vanilla | QUIC first | QUIC return | Keel TCP first | Keel TCP return |
+|---|---:|---:|---:|---:|---:|
+| 2 Mbit/s / 80 ms | 1,156,009 | 680,176 | 260,546 | 680,809 | 265,690 |
+| 5 Mbit/s / 120 ms | 1,154,034 | 678,479 | 260,459 | 678,082 | 265,133 |
+| 20 Mbit/s / 50 ms | 1,153,671 | 678,131 | 265,862 | 678,050 | 266,022 |
+| 100 Mbit/s / 10 ms | 1,153,969 | 678,069 | 261,441 | 678,003 | 265,205 |
+
+Across all 36 loads per mode, vanilla used 41,544,656 stream bytes.
+QUIC used **41.18% less** on first visits and **77.26% less** on returns.
+Keel TCP saved 41.17% and 76.98% respectively. The totals include
+both directions, login, application framing and any cache manifest.
+They exclude transport overhead and retransmissions. Uploads can grow
+on a return visit because the client advertises cached terrain. On fast
+links, fewer bytes do not always mean a faster load.
 
 ### TCP-only hosting
 
-On the 2 Mbit/s link a returning player loaded the same 249 chunks in
-**1.67 s instead of 4.59 s**, a 63.6% reduction. The stream used **77.0%
-fewer bytes**. Even the first visit cut load time by 41.2%.
+The old TCP pacing rule treated a smoothed batch acknowledgement over
+100 ms as pressure even on a quiet, distant connection. The [updated
+scheduler](../architecture.md#batch-pacing) accounts for the login round
+trip and keeps a tighter limit while the queue drains. The control is
+`a917cf0`. Both columns use Keel TCP with the same compression settings.
 
-A separate test used the same Keel server for every login. The vanilla client
-declined the TCP upgrade. All runs delivered the same 249 chunks (8,376,369
-decoded bytes with matching coordinates and checksums). Each row shows the
-median of three logins. Stream totals include both directions and any cache manifest.
+| Link | Cache | Load before → after (ms) | Play ping P95 before → after (ms) |
+|---|---|---:|---:|
+| 2 Mbit/s / 80 ms | First | 3,079 → 3,079 | 315 → 298 |
+| 2 Mbit/s / 80 ms | Return | 2,815 → 2,010 | 187 → 231 |
+| 5 Mbit/s / 120 ms | First | 2,871 → 1,624 | 155 → 177 |
+| 5 Mbit/s / 120 ms | Return | 2,913 → 1,611 | 140 → 143 |
+| 20 Mbit/s / 50 ms | First | 1,470 → 1,473 | 81 → 81 |
+| 20 Mbit/s / 50 ms | Return | 1,467 → 1,435 | 77 → 78 |
+| 100 Mbit/s / 10 ms | First | 1,411 → 1,419 | 52 → 53 |
+| 100 Mbit/s / 10 ms | Return | 1,421 → 1,467 | 48 → 59 |
 
-| Link / base RTT | Transport | Stream bytes | Load time | Play ping P95 |
-|---|---|---:|---:|---:|
-| 2 Mbit/s / 80 ms | Vanilla TCP | 1,150,160 | 4,585 ms | 1,624 ms |
-| 2 Mbit/s / 80 ms | Keel TCP, empty cache | 676,567 | 2,698 ms | 477 ms |
-| 2 Mbit/s / 80 ms | Keel TCP, returning player | 264,359 | 1,667 ms | 200 ms |
-| 100 Mbit/s / 10 ms | Vanilla TCP | 1,149,392 | 1,350 ms | 14 ms |
-| 100 Mbit/s / 10 ms | Keel TCP, empty cache | 676,322 | 1,351 ms | 24 ms |
-| 100 Mbit/s / 10 ms | Keel TCP, returning player | 264,196 | 1,440 ms | 14 ms |
+At 5 Mbit/s, return visits finished **44.7% sooner**. At 2 Mbit/s they
+finished **28.6% sooner**, but P95 ping during loading rose by 44 ms.
+At 100 Mbit/s the return visit took 46 ms longer.
 
-Compare rows within each test. The TCP-only and QUIC trials used different chunk
-samples and server setups.
+During player actions TCP retains the absolute 100 ms threshold. A separate
+[40-run interaction check](tcp-actions-1.21.1.csv) sent a stop-digging
+action every second ping without changing the world. Each cell is the
+median of five runs per build, link and cache state (seeds 41–45).
+
+| Link | Cache | Action ACK P95 before → after (ms) | Load before → after (ms) |
+|---|---|---:|---:|
+| 2 Mbit/s / 80 ms | First | 155 → 155 | 6,028 → 6,030 |
+| 2 Mbit/s / 80 ms | Return | 148 → 140 | 4,798 → 5,004 |
+| 5 Mbit/s / 120 ms | First | 185 → 184 | 6,023 → 6,013 |
+| 5 Mbit/s / 120 ms | Return | 185 → 185 | 6,092 → 6,065 |
+
+### Test setup and raw results
+
+[All 252 main runs](links-1.21.1.csv) cover seven groups at four link
+settings, with nine runs per cell. The CSV labels the build with TCP
+round-trip compensation as `fixed` and the control as `a917cf0`. The
+[earlier 108 runs](vanilla-1.21.1.csv) used a different build and were
+excluded from these calculations.
+
+- Windows x64, Ryzen 9 9950X, JDK 21, Fabric Loader 0.17.3. The vanilla
+  group had no Keel on the server. Each group ran a dedicated loopback
+  server and a separate headless client. Groups ran concurrently.
+  The last measurements overlapped a local build. Small timing differences
+  can reflect host scheduling.
+- Copies of one pregenerated world, seed 74103, creative player at
+  (4048.5, 140, 4096.5), view distance 7, simulation distance 4,
+  compression threshold 256. Every run decoded 249 distinct chunks at
+  the same coordinates. Live contents varied slightly as the world ticked.
+- One warmup per group. Only returning clients persisted terrain across
+  logins, starting with that warmup. Each client requested nine chunks
+  per tick. Each group cycled through the four links for seeds 11–19.
+- [Simulator and probe](../measurement.md#weak-network-simulator).
+  Fresh proxy per login, 256 KiB queue per direction, half the base RTT
+  as one-way delay, symmetric bandwidth, no added jitter or random loss.
+  The proxy exposed only the tested transport. TCP read pacing cannot
+  model TCP loss recovery.
+- Load time starts at the first player position packet and ends at
+  chunk 249. It excludes negotiation and rendering. The probe sent play
+  pings every 100 ms and waited for outstanding replies. Tables report
+  column medians, including the median of per-run P95s.
 
 ### Entity and light updates
 

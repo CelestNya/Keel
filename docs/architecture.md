@@ -355,12 +355,22 @@ quota and backpressure. A player looking back may see distant gaps.
 
 #### Batch pacing
 
-`BatchFeedback` tracks the last 16 batch starts. Three consecutive pressure
-samples (mean tick time at least 45 ms or an outstanding batch with smoothed
-ACK time over the path baseline by 100 ms) trim the existing quota to at
-most eight chunks, then four under prolonged pressure. During interactions,
-pressure caps batches at two. The sender suppresses adaptive high compression
-during sustained pressure or interactions. Packet order and game ACKs are unchanged.
+`BatchFeedback` tracks the last 16 batch starts. Pressure builds when mean
+tick time reaches 45 ms or batches are outstanding and the smoothed ACK
+time exceeds the threshold. The pressure counter rises by one per busy tick,
+falls by two per clear tick and resets after a scheduling gap. At three it
+caps batches at eight chunks and at six it caps them at four. During
+interactions, pressure caps batches at two. The sender suppresses adaptive
+high compression during sustained pressure or interactions.
+
+QUIC allows 100 ms above the minimum path RTT. Keel TCP estimates the
+unloaded round trip from the login query, capped at 350 ms so that even
+a slow login leaves room below the 500 ms ACK sample ceiling. During
+ordinary loading it allows 100 ms above this estimate. Once the four-chunk
+cap applies, the margin falls to 20 ms until the queue drains. The threshold
+never drops below 100 ms. TCP uses the original absolute 100 ms threshold
+during the interaction hold or if the query timing is missing.
+See the [TCP measurements](benchmarks/README.md#tcp-only-hosting).
 
 `ChunkPacer` caps vanilla's selection count before pending chunks are
 removed. It estimates bytes per tick as the current congestion window

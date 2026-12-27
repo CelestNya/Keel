@@ -2,6 +2,8 @@ package dev.keel.core.chunk;
 
 /** Ordered vanilla batch ACKs include client processing, network and server tick alignment. */
 public final class BatchFeedback {
+    private static final long ACK_MARGIN_MICROS = 100_000;
+    private static final int HEAVY_PRESSURE = 6;
     private final long[] starts = new long[16];
     private int read;
     private int pending;
@@ -84,16 +86,32 @@ public final class BatchFeedback {
 
     /** React only to sustained pressure. Never grow the network or vanilla quota. */
     public int limit(int tick, int limit, int waiting, long tickNanos, long baseMicros, boolean interacting) {
+        return applyLimit(tick, limit, waiting, tickNanos, baseMicros + ACK_MARGIN_MICROS, interacting);
+    }
+
+    /** Use the unloaded TCP login exchange as an RTT estimate. */
+    public int limitTcp(int tick, int limit, int waiting, long tickNanos, long queryNanos, boolean interacting) {
+        // Keep the stricter absolute delay budget while player actions share the stream.
+        if (interacting || queryNanos <= 0) return limit(tick, limit, waiting, tickNanos, 0, interacting);
+        // Leave headroom below the 500 ms sample ceiling even if login stalled.
+        long baseMicros = Math.min(350_000, queryNanos / 1000);
+        // Once the four-chunk cap is active, let the queue drain before opening it again.
+        boolean draining = tick - lastTick == 1 && busyTicks >= HEAVY_PRESSURE;
+        long threshold = Math.max(ACK_MARGIN_MICROS, baseMicros + (draining ? 20_000 : ACK_MARGIN_MICROS));
+        return applyLimit(tick, limit, waiting, tickNanos, threshold, false);
+    }
+
+    private int applyLimit(int tick, int limit, int waiting, long tickNanos, long threshold, boolean interacting) {
         backlog = waiting;
         if (tick - lastTick != 1) busyTicks = 0;
         lastTick = tick;
-        boolean stressed = pending > 0 && ackMicros > baseMicros + 100_000;
+        boolean stressed = pending > 0 && ackMicros > threshold;
         if (tickNanos >= 45_000_000 || stressed) busyTicks = Math.min(8, busyTicks + 1);
         else busyTicks = Math.max(0, busyTicks - 2);
         int cap = limit;
         if (busyTicks >= 3) {
             int safe = demand > 0 ? Math.max(2, (int) Math.ceil(demand * 0.75)) : 6;
-            cap = Math.min(cap, Math.min(safe, busyTicks >= 6 ? 4 : 8));
+            cap = Math.min(cap, Math.min(safe, busyTicks >= HEAVY_PRESSURE ? 4 : 8));
         }
         if (interacting && (stressed || busyTicks >= 3)) cap = Math.min(cap, 2);
         if (cap < limit || cap == 0) throttled++;

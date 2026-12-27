@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
-/** Rank pending Keel chunks; only QUIC provides congestion window and RTT samples. */
+/** Rank pending Keel chunks and pace batches against the active transport. */
 @Mixin(PlayerChunkSender.class)
 abstract class PlayerChunkSenderMixin implements TrackedSender {
     @Shadow @Final private LongSet pendingChunks;
@@ -117,24 +117,25 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
         boolean interacting = KeelMod.config().interactionAware() && metrics != null
                 && metrics.interacting(KeelMod.config().interactionHoldMillis());
         if (quic == null) {
+            long queryNanos = metrics == null ? 0 : metrics.tcpQueryNanos();
             if (keel$tcp == null) {
-                keel$tcp = new TcpChunkPacer(metrics == null ? 0 : metrics.tcpQueryNanos(),
-                        KeelMod.config().targetQueueMillis());
+                keel$tcp = new TcpChunkPacer(queryNanos, KeelMod.config().targetQueueMillis());
             }
-            keel$limit = keel$tcp.limit(unacknowledgedBatches, interacting);
+            int limit = keel$tcp.limit(unacknowledgedBatches, interacting);
+            keel$limit = keel$feedback.limitTcp(keel$tick, limit, pendingChunks.size(), tickNanos, queryNanos, interacting);
         } else {
             if (keel$pacer == null) {
                 var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
                 keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, KeelMod.config().targetQueueMillis());
             }
-            keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
+            int limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
                     stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
                     interacting, stats.queuedBytes(), stats.udpBytesSent(), tickNanos);
+            keel$limit = keel$feedback.limit(keel$tick, limit, pendingChunks.size(), tickNanos,
+                    stats == null ? 0 : stats.minRttMicros(), interacting);
+            quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited()
+                    && keel$feedback.allowExpensiveCompression() && !interacting);
         }
-        keel$limit = keel$feedback.limit(keel$tick, keel$limit, pendingChunks.size(), tickNanos,
-                stats == null ? 0 : stats.minRttMicros(), interacting);
-        if (quic != null) quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited()
-                && keel$feedback.allowExpensiveCompression() && !interacting);
         if (keel$limit == 0) {
             ci.cancel();
             return;

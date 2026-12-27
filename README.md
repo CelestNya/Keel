@@ -16,12 +16,12 @@ Keel compresses packets together, reuses terrain you've visited and sends nearby
 
 **Keel used about 1/33 of the vanilla download at an ATM10 industrial base.** Both clients received 84,600 block entity updates in 90 seconds. Vanilla downloaded 25.82 MiB and Keel downloaded just 0.78 MiB.
 
-![Vanilla versus Keel defaults. ATM10 downlink fell from 293.77 to 8.90 KiB/s. At 2 Mbps with cached terrain, P95 ping fell from 1,629 to 164 ms during loading and 249 chunks loaded in 2.72 instead of 4.66 seconds.](docs/benchmarks/highlights.svg)
+![Vanilla versus Keel defaults. ATM10 downlink fell from 293.77 to 8.90 KiB/s. At 2 Mbps with cached terrain, P95 ping fell from 1,917 to 184 ms during loading and 249 chunks loaded in 1.82 instead of 5.31 seconds.](docs/benchmarks/highlights.svg)
 
-These Minecraft 1.21.1 tests used QUIC, the connection Keel tries first by default. The [industrial base](#bandwidth-in-all-the-mods-10) comparison used two live sessions. The [simulated link](docs/benchmarks/README.md#fabric-1211-simulated-links) results are medians of nine runs per mode at 2 Mbps and 80 ms round-trip time. The returning Keel client had cached terrain.
+The [ATM10 base](#bandwidth-in-all-the-mods-10) figures come from two earlier live sessions. The [new Fabric 1.21.1 tests](docs/benchmarks/README.md#fabric-1211-simulated-links) simulated 2 Mbps with an 80 ms round trip. The chart shows medians of nine runs per mode with cached terrain over QUIC, Keel's default first choice.
 
-- **First visit.** Even with an empty cache, P95 in-game ping during loading fell from 1,629 to **180 ms** on the same slow link.
-- **TCP-only tunnel.** In a [separate TCP test](docs/benchmarks/README.md#tcp-only-hosting) at 2 Mbps and 80 ms RTT, reloading 249 chunks took **1.67 s** instead of 4.59 s and used **77.0% fewer bytes** in both directions combined.
+- **First visit.** Loading 249 chunks used **41.2% fewer bytes** in both directions combined and took **3.00 s** instead of 5.31 s. A return visit saved **77.5%** of the vanilla traffic.
+- **TCP-only tunnel.** On the [same link](docs/benchmarks/README.md#tcp-only-hosting), reloading those chunks took **2.01 s** and used **77.0% fewer bytes** than vanilla.
 - **32 simultaneous joins.** With 249 chunks per player, total traffic fell from 47.52 MiB to **26.19 MiB** and the server used **55.7% less CPU time** during login and loading.
 
 [Server load](#multiplayer-performance) · [All tests and data](docs/benchmarks/README.md) · [Measure your server](docs/measurement.md)
@@ -105,7 +105,7 @@ On copies of the same Fabric 1.21.1 world, 32 clients each received the same 249
 | Mean server tick during loading | 5.94 ms | 7.36 ms | +1.4 ms |
 | Server working set while online | 1,947.8 MiB | 2,131.9 MiB | +184.1 MiB |
 
-Headless clients ran on loopback in a separate process. Keel used default settings over QUIC. Each row averages two runs per mode after warmup. CPU time adds up work across server threads. Tick time measures the game loop. **All 420 sampled Keel ticks stayed under 50 ms** during loading and movement. The longest took 12.55 ms. We sampled the process working set after movement with everyone still connected. See [8, 16 and 32 players with per-run data](docs/benchmarks/multiplayer.md#transport-comparison).
+This test used `668ee74` with headless clients on loopback in a separate process. Keel used default settings over QUIC. Each row averages two runs per mode after warmup. CPU time adds up work across server threads. Tick time measures the game loop. **All 420 sampled Keel ticks stayed under 50 ms** during loading and movement. The longest took 12.55 ms. We sampled the process working set after movement with everyone still connected. See [8, 16 and 32 players with per-run data](docs/benchmarks/multiplayer.md#transport-comparison).
 
 ### More benchmarks
 
