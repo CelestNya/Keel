@@ -42,7 +42,7 @@ public final class KeelCommand {
         dispatcher.register(Commands.literal("keel")
                 //? if >=26.4 {
                 /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
-                *///?} else if >=26.3 {
+                *///?} else if >=26.2 {
                 /*.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 *///?} else {
                 .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -60,7 +60,7 @@ public final class KeelCommand {
                 .then(Commands.literal("trace")
                         //? if >=26.4 {
                         /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_OWNERS))
-                        *///?} else if >=26.3 {
+                        *///?} else if >=26.2 {
                         /*.requires(Commands.hasPermission(Commands.LEVEL_OWNERS))
                         *///?} else {
                         .requires(source -> source.hasPermission(Commands.LEVEL_OWNERS))
@@ -253,7 +253,7 @@ public final class KeelCommand {
         return String.valueOf(connection.getRemoteAddress());
         *///?} else {
         if (listener instanceof ServerCommonPacketListenerImpl) {
-            //? if >=26.3 {
+            //? if >=26.2 {
             /*return ((ServerCommonPacketListenerImpl) listener).getOwner().name();
             *///?} else {
             return ((ServerCommonPacketListenerImpl) listener).getOwner().getName();

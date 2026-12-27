@@ -61,6 +61,9 @@ abstract class PacketEncoderMixin {
             *///?} else if >=26.3 {
             /*var light = chunk.lightData();
             ChunkCache.encode(ctx.channel(), out, light.skyUpdates().size(), light.blockUpdates().size(), ChunkCache.Format.COMPACT);
+            *///?} else if >=26.2 {
+            /*var light = chunk.getLightData();
+            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), ChunkCache.Format.COMPACT);
             *///?} else if <1.20.2 {
             /*var light = chunk.getLightData();
             ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), ChunkCache.Format.NAMED_NBT);

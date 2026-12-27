@@ -11,7 +11,7 @@ import dev.keel.netty.TrafficTable;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-//? if >=26.3 {
+//? if >=26.2 {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Util;
 *///?} else {
@@ -24,14 +24,14 @@ import net.minecraft.locale.Language;
 /** Personal and operator-only server stream comparisons. UDP includes transport overhead and stays separate. */
 public final class TrafficOverlay {
     public static final KeyMapping TOGGLE = new KeyMapping("key.keel.traffic", InputConstants.KEY_K,
-            //? if >=26.3 {
+            //? if >=26.2 {
             /*KeyMapping.Category.DEBUG);
             *///?} else {
             KeyMapping.CATEGORY_MISC);
             //?}
 
     public static final KeyMapping DIRECT = new KeyMapping("key.keel.direct", InputConstants.KEY_BACKSLASH,
-            //? if >=26.3 {
+            //? if >=26.2 {
             /*KeyMapping.Category.MISC);
             *///?} else {
             KeyMapping.CATEGORY_MISC);
@@ -53,7 +53,7 @@ public final class TrafficOverlay {
         return key.equals(translated) ? FALLBACK.get(Minecraft.getInstance().options.languageCode, key, args) : translated;
     }
 
-    //? if >=26.3 {
+    //? if >=26.2 {
     /*public void render(GuiGraphicsExtractor graphics) {
         Minecraft game = Minecraft.getInstance();
         boolean hidden = game.gui.hud.isHidden() || game.gui.screen() != null;
@@ -100,7 +100,7 @@ public final class TrafficOverlay {
         }
         float scale = table.scale(graphics.guiWidth(), graphics.guiHeight());
         if (scale <= 0) return;
-        //? if >=26.3 {
+        //? if >=26.2 {
         /*graphics.nextStratum();
         graphics.pose().pushMatrix().scale(scale, scale);
         *///?} else {
@@ -116,14 +116,14 @@ public final class TrafficOverlay {
                 if (text.isEmpty()) continue;
                 int x = row.x(i);
                 int color = row.color(i);
-                //? if >=26.3 {
+                //? if >=26.2 {
                 /*graphics.text(font, text, x, y, color, false);
                 *///?} else {
                 graphics.drawString(font, text, x, y, color, false);
                 //?}
             }
         }
-        //? if >=26.3 {
+        //? if >=26.2 {
         /*graphics.pose().popMatrix();
         *///?} else {
         graphics.pose().popPose();

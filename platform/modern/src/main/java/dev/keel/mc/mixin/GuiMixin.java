@@ -5,7 +5,7 @@ import dev.keel.mc.client.TrafficOverlay;
 //? if >=1.21 {
 import net.minecraft.client.DeltaTracker;
 //?}
-//? if >=26.3 {
+//? if >=26.2 {
 /*import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 *///?} else {
@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-//? if >=26.3 {
+//? if >=26.2 {
 /*@Mixin(Hud.class)
 *///?} else if <1.20.2 && !fabric {
 /*@Mixin(targets = "net.minecraftforge.client.gui.overlay.ForgeGui", remap = false)
@@ -32,7 +32,7 @@ abstract class GuiMixin {
     //? if >=26.4 {
     /*@Inject(method = "extractRenderState", at = @At("TAIL"))
     private void keel$renderOverlays(GuiGraphicsExtractor graphics, CallbackInfo ci) {
-    *///?} else if >=26.3 {
+    *///?} else if >=26.2 {
     /*@Inject(method = "extractRenderState", at = @At("TAIL"))
     private void keel$renderOverlays(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
     *///?} else if <1.20.2 && !fabric {

@@ -162,7 +162,7 @@ the next sender. Active senders always have separate buffers.
 `ChunkLayout` scans a view of the encoded packet. It skips the heightmap
 long arrays and walks the block-state and biome palettes of each vertical
 section. It preserves 1.20.1's trailing zero padding. With fixed-size arrays,
-the biome palette covers 64 cells per section on 26.3 and 4,096 on 26.4.
+the biome palette covers 64 cells per section on 26.2 and 26.3 and 4,096 on 26.4.
 It groups adjacent tiny sections. The platform supplies sky and
 block light array counts, allowing the parser to locate the two lists from
 the end without interpreting block entities. Each light layer starts a fresh

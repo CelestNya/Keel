@@ -51,7 +51,7 @@ Lost reports delay reclamation until a later report or window eviction.
 
 TCP starts as vanilla, including authentication and any login encryption.
 Protocols 5, 338 and 340 lack login queries and always use vanilla framing on TCP.
-On protocols 754, 763, 767, 777 and 778 the server asks once during login verification,
+On protocols 754, 763, 767, 776, 777 and 778 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
 
@@ -397,7 +397,7 @@ of at most five bytes and validate every count against the available bytes.
   with tag zero. 1.16.5 and 1.20.1 include an empty root name (two zero bytes after tag 10).
   For 1.16.5 the first literal also includes the flag, mask and optional biome array
   described in [Java 8 packet layouts](#java-8-packet-layouts).
-- **26.3 and 26.4:** A VarInt map count followed by numeric ID VarInts, each followed
+- **26.2, 26.3 and 26.4:** A VarInt map count followed by numeric ID VarInts, each followed
   by a VarInt word count and big-endian words.
 
 Require at least one 37-word array. Transform every such array and preserve

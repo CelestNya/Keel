@@ -26,7 +26,7 @@ abstract class ChunkMapMixin {
         if (metrics == null) return;
         var feedback = metrics.trackBatches();
         ((TrackedSender) player.connection.chunkSender).keel$track(feedback);
-        //? if >=26.3 {
+        //? if >=26.2 {
         /*feedback.requested(pos.pack(), System.nanoTime());
         *///?} else {
         feedback.requested(pos.toLong(), System.nanoTime());

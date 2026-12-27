@@ -46,7 +46,7 @@ abstract class PacketDecoderMixin {
             var spawn = packet instanceof ClientboundLoginPacket login ? login.commonPlayerSpawnInfo()
                     : packet instanceof ClientboundRespawnPacket respawn ? respawn.commonPlayerSpawnInfo() : null;
             if (spawn != null) {
-                //? if >=26.3 {
+                //? if >=26.2 {
                 /*ChunkCache.dimension(ctx.channel(), spawn.dimension().identifier().toString());
                 *///?} else {
                 ChunkCache.dimension(ctx.channel(), spawn.dimension().location().toString());

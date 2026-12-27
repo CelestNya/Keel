@@ -48,7 +48,7 @@ abstract class PlayerListMixin implements ServerTraffic.Source {
         for (var player : list.getPlayers()) {
             var connection = ((ServerListenerAccessor) player.connection).keel$connection();
             if (connection.isMemoryConnection()) continue;
-            //? if >=26.3 {
+            //? if >=26.2 {
             /*boolean op = list.isOp(player.nameAndId());
             *///?} else {
             boolean op = list.isOp(player.getGameProfile());

@@ -3,19 +3,23 @@
 ## 0.1.0 — Unreleased
 
 Keel adds QUIC and enhanced TCP to Minecraft: Java Edition. See the
-[installation table](README.md#installation) for all 14 Minecraft and loader combinations.
+[installation table](README.md#installation) for all 15 Minecraft and loader combinations.
 
 The Java 8 builds support QUIC with streaming Zstd on Forge 1.7.10, 1.12.1,
 1.12.2 and 1.16.5 and Fabric 1.16.5. Both 1.16.5 builds support enhanced TCP.
 All five support terrain snapshots, packet transforms, nearby chunk priority,
 traffic overlays, diagnostics, traces and vanilla TCP fallback.
 
+### Fabric 26.2
+
+- Added Minecraft 26.2 (protocol 776) with Fabric Loader 0.20.1 or newer and Java 25.
+
 ### P1.6
 
 - Fixed an intermittent Forge 1.7.10 login timeout on TCP and QUIC. The server now publishes remote connections after channel activation.
 - Added terrain negotiation to Forge TCP on 1.7.10 and 1.12.x. Both sides must enable TCP and the terrain cache.
 - Added optional 1.7.10 bulk terrain layers, including the wide layout used by GT New Horizons. The client preserves inflated bytes, coordinates and masks. The local zlib stream can differ.
-- Reduced per-connection dictionary storage across all 14 targets. See [A/B measurements and CPU trade-offs](docs/benchmarks/p16.md).
+- Reduced per-connection dictionary storage across the 14 original targets. See [A/B measurements and CPU trade-offs](docs/benchmarks/p16.md).
 
 ### Features
 

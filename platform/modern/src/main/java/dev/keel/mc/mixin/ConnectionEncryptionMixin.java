@@ -15,7 +15,7 @@ import javax.crypto.Cipher;
 @Mixin(Connection.class)
 abstract class ConnectionEncryptionMixin {
     @Shadow private Channel channel;
-    //? if <26.3 {
+    //? if <26.2 {
     @Shadow private boolean encrypted;
     //?}
 
@@ -41,7 +41,7 @@ abstract class ConnectionEncryptionMixin {
     private void keel$encryptFrames(Cipher decrypt, Cipher encrypt, CallbackInfo ci) {
         if (channel instanceof QuicChannel quic) {
             quic.enableEncryption(decrypt, encrypt);
-            //? if <26.3 {
+            //? if <26.2 {
             encrypted = true;
             //?}
             ci.cancel();

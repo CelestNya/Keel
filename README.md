@@ -38,6 +38,7 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 | 1.21.1 | Fabric Loader ≥ 0.15.0 | 21 | `+1.21.1-fabric.jar` |
 | 1.21.1 | Forge 52.1.22 or newer 52.x | 21 | `+1.21.1-forge.jar` |
 | 1.21.1 | NeoForge ≥ 21.1.215 and < 21.2 (experimental) | 21 | `+1.21.1-neoforge.jar` |
+| 26.2 | Fabric Loader ≥ 0.20.1 | 25 | `+26.2-fabric.jar` |
 | 26.3 | Fabric Loader ≥ 0.20.1 | 25 | `+26.3-fabric.jar` |
 | 26.4 | Fabric Loader ≥ 0.20.1 | 25 | `+26.4-fabric.jar` |
 | 26.4 | NeoForge 26.4.0.34-beta (experimental) | 25 | `+26.4-neoforge.jar` |
@@ -52,7 +53,7 @@ Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#run
 
 Java 8 builds default to Zstd level 6 with a 1 MiB window. Existing settings are preserved. If you tested an earlier build, check `chunkCache.enabled` and `compression.play` on both sides.
 
-**[P1.6 measurements](docs/benchmarks/p16.md) · Unreleased.** Replaying the same packets against the previous build reduced downlink stream bytes by 36.85% on Forge 1.7.10 and 2.47% on GT New Horizons 2.8.4. Bulk terrain encoding trades extra CPU time for bandwidth. All 14 targets used smaller dictionary arrays. The measurements cover these recordings only.
+**[P1.6 measurements](docs/benchmarks/p16.md) · Unreleased.** Replaying the same packets against the previous build reduced downlink stream bytes by 36.85% on Forge 1.7.10 and 2.47% on GT New Horizons 2.8.4. Bulk terrain encoding trades extra CPU time for bandwidth. All 14 targets in the comparison used smaller dictionary arrays. Fabric 26.2 was added after that comparison. The measurements cover these recordings only.
 
 On 1.7.10 a server tick could remove a connection before Netty finished opening it. Keel now registers it after activation. This fixed a login timeout reproduced on both QUIC and TCP in GT New Horizons.
 

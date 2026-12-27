@@ -93,7 +93,7 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
         });
     }
 
-    //? if >=26.3 {
+    //? if >=26.2 {
     /*@Inject(method = {"stop", "stopTcpServerListener"}, at = @At("TAIL"))
     *///?} else {
     @Inject(method = "stop", at = @At("TAIL"))
