@@ -4,17 +4,31 @@
 
 # Keel
 
-**Network compression and connection recovery for Minecraft: Java Edition.**
+**Use less bandwidth and load terrain faster on slow connections in Minecraft: Java Edition.**
 
-[Installation](#installation) · [Releases](https://github.com/TechCat-Team/Keel/releases) · [Version support](#version-and-protocol-support) · [Configuration](docs/configuration.md) · [Benchmarks](docs/benchmarks/README.md) · [简体中文](README.zh-CN.md)
+[Benchmarks](#benchmarks) · [Installation](#installation) · [Releases](https://github.com/TechCat-Team/Keel/releases) · [Version support](#version-and-protocol-support) · [Configuration](docs/configuration.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
-Keel compresses traffic between Minecraft Java Edition clients and servers. It reuses terrain when players revisit an area and sends nearby chunks first. QUIC can also restore a session after a short outage. View distance and game rules stay the same.
+Keel compresses packets together, reuses terrain you've visited and sends nearby chunks first. View distance and game rules stay the same. On QUIC, Keel can also restore your session after a short outage.
 
-**Development branch.** This page describes the current source tree. Check the release notes for features available in a published build.
+## Benchmarks
+
+**Keel used about 1/33 of the vanilla download at an ATM10 industrial base.** Both clients received 84,600 block entity updates in 90 seconds. Vanilla downloaded 25.82 MiB and Keel downloaded just 0.78 MiB.
+
+![Vanilla versus Keel defaults. ATM10 downlink fell from 293.77 to 8.90 KiB/s. At 2 Mbps with cached terrain, P95 ping fell from 1,629 to 164 ms during loading and 249 chunks loaded in 2.72 instead of 4.66 seconds.](docs/benchmarks/highlights.svg)
+
+These Minecraft 1.21.1 tests used QUIC, the connection Keel tries first by default. The [industrial base](#bandwidth-in-all-the-mods-10) comparison used two live sessions. The [simulated link](docs/benchmarks/README.md#fabric-1211-simulated-links) results are medians of nine runs per mode at 2 Mbps and 80 ms round-trip time. The returning Keel client had cached terrain.
+
+- **First visit.** Even with an empty cache, P95 in-game ping during loading fell from 1,629 to **180 ms** on the same slow link.
+- **TCP-only tunnel.** In a [separate TCP test](docs/benchmarks/README.md#tcp-only-hosting) at 2 Mbps and 80 ms RTT, reloading 249 chunks took **1.67 s** instead of 4.59 s and used **77.0% fewer bytes** in both directions combined.
+- **32 simultaneous joins.** With 249 chunks per player, total traffic fell from 47.52 MiB to **26.19 MiB** and the server used **55.7% less CPU time** during login and loading.
+
+[Server load](#multiplayer-performance) · [All tests and data](docs/benchmarks/README.md) · [Measure your server](docs/measurement.md)
 
 ## Installation
+
+**Development branch.** This page describes the current source tree. Check the release notes for features available in a published build.
 
 1. Choose the [JAR for your game and loader](#version-and-protocol-support). Install the same Keel version in `mods/` on both the client and server. For LAN play, install it on the host and each guest who wants to use Keel.
 2. Keep the game's TCP port open. For QUIC, also allow UDP on the same port (usually `25565`) in the firewall and port forwarding rules. A TCP-only tunnel can still carry Keel TCP.
@@ -63,7 +77,7 @@ The server table shows how many remote players use Keel, bandwidth, bytes receiv
 
 ## Bandwidth in All the Mods 10
 
-At an ATM10 5.3 industrial base, two live runs averaged **293.77 KiB/s with vanilla and 8.90 KiB/s with Keel** over 90 seconds of steady operation. Repeated machine updates compress particularly well. Exploring new terrain produces a different mix of packets.
+Machines at an ATM10 5.3 base send similar updates over and over. Vanilla compresses each packet separately. Keel reuses patterns across packets. Even in a new world with fewer repeats, Keel cut the recorded download nearly in half.
 
 | Scenario | Method | Vanilla Zlib | Keel | Reduction |
 |---|---|---:|---:|---:|
@@ -79,9 +93,24 @@ At an ATM10 5.3 industrial base, two live runs averaged **293.77 KiB/s with vani
 
 Tests used Minecraft 1.21.1 and NeoForge 21.1.215 with view and simulation distances of 10. Downlink measurements include application framing and exclude transport overhead. See [test conditions and simulated network results](docs/benchmarks/README.md).
 
+## Multiplayer performance
+
+On copies of the same Fabric 1.21.1 world, 32 clients each received the same 249 chunks with no client disk cache. Across **7,968 chunk deliveries**, Keel transferred **21.33 MiB less** with a load time difference of just 17 ms.
+
+| 32 concurrent players | Vanilla | Keel default | Change |
+|---|---:|---:|---:|
+| Bidirectional traffic | 47.52 MiB | 26.19 MiB | **−44.9%** |
+| Server CPU time during join | 6.89 s | 3.05 s | **−55.7%** |
+| Time until everyone loaded | 1.478 s | 1.495 s | +17 ms |
+| Mean server tick during loading | 5.94 ms | 7.36 ms | +1.4 ms |
+| Server working set while online | 1,947.8 MiB | 2,131.9 MiB | +184.1 MiB |
+
+Headless clients ran on loopback in a separate process. Keel used default settings over QUIC. Each row averages two runs per mode after warmup. CPU time adds up work across server threads. Tick time measures the game loop. **All 420 sampled Keel ticks stayed under 50 ms** during loading and movement. The longest took 12.55 ms. We sampled the process working set after movement with everyone still connected. See [8, 16 and 32 players with per-run data](docs/benchmarks/multiplayer.md#transport-comparison).
+
 ### More benchmarks
 
-- In a [32-player Fabric 1.21.1 test](docs/benchmarks/multiplayer.md), Keel loaded terrain over QUIC in 1.54 s on loopback, down from 1.84 s. Mean tick time rose from 6.49 to 7.29 ms. Keel drops this extra allowance when mean tick time reaches 35 ms.
+- After a [10-second simulated UDP outage](docs/benchmarks/p16.md#java-8-outage-recheck), all five Java 8 builds resumed the same QUIC session and completed a teleport without another login.
+- In a [32-player Fabric 1.21.1 test](docs/benchmarks/multiplayer.md#concurrent-quic-joins), Keel's updated QUIC scheduler cut load time from 1.84 s to 1.54 s on loopback. Mean tick time rose from 6.49 to 7.29 ms. Keel drops this extra allowance when mean tick time reaches 35 ms.
 - [Compact uploads](docs/benchmarks/uplink.md) reduced upload bytes by 32.0–56.2% compared with previous Keel framing in eight same-packet replays across four versions.
 - Across 16 recordings, [terrain optimizations](docs/benchmarks/p16.md) reduced encoding time by 13.4–24.0% and decoding time by 16.2–21.5%. Sender dictionary arrays used 24.5–40 KiB less per connection.
 

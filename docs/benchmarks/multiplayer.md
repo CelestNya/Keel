@@ -1,6 +1,92 @@
-# Concurrent joins and compression memory
+# Multiplayer performance and memory
 
 [More benchmarks](README.md) · [Settings](../configuration.md) · [Chunk scheduling](../architecture.md#scheduling)
+
+## Transport comparison
+
+**32 players received 7,968 chunk deliveries in about 1.5 seconds on each
+transport.** Both Keel modes cut application traffic by about 45% on the
+same local world. Each player received the same 249 distinct chunk coordinates
+without using a disk cache.
+
+At 32 players, Keel TCP used **18.2% less server CPU time during join**
+than Keel QUIC and its online working set was **88.7 MiB smaller**.
+During the nine seconds of movement, QUIC used less CPU time
+(2.26 vs 3.38 seconds). Neither mode reached the 50 ms tick budget
+in the sampled load or movement intervals. These measurements cover
+one local server per transport, with two runs at each player count.
+
+### Simultaneous joins
+
+| Players | Connection | Stream (MiB) | Load (s) | Join CPU (s) | Mean MSPT | P95 MSPT |
+|---:|---|---:|---:|---:|---:|---:|
+| 8 | Vanilla | 11.83 | 1.415 | 1.87 | 2.52 | 4.88 |
+| 8 | Keel QUIC | 6.53 | 1.416 | 1.20 | 2.76 | 3.96 |
+| 8 | Keel TCP | 6.53 | 1.414 | 0.91 | 2.78 | 4.15 |
+| 16 | Vanilla | 23.70 | 1.436 | 3.10 | 3.30 | 6.63 |
+| 16 | Keel QUIC | 13.08 | 1.445 | 1.46 | 4.11 | 7.50 |
+| 16 | Keel TCP | 13.08 | 1.435 | 1.59 | 4.08 | 7.46 |
+| 32 | Vanilla | 47.52 | 1.478 | 6.89 | 5.94 | 9.23 |
+| 32 | Keel QUIC | 26.19 | 1.495 | 3.05 | 7.36 | 11.62 |
+| 32 | Keel TCP | 26.20 | 1.478 | 2.50 | 6.81 | 10.74 |
+
+At 32 players, join CPU time fell **55.7% with QUIC** and **63.7% with
+Keel TCP** relative to vanilla. Both had higher mean tick times during
+loading. The busiest sampled tick across all 18 runs took 12.55 ms.
+
+The load clock starts when all clients acknowledge configuration together.
+It stops after the last client receives its chunks and pending ping replies.
+Each client records both directions of its application stream through its own
+completion, including framing and excluding transport headers, acknowledgements
+and retransmissions. CPU seconds include login and add up time across server
+threads. MSPT measures the duration of a server tick during loading.
+
+### Movement and memory
+
+| Players | Connection | Mean MSPT | P95 MSPT | CPU (s) | Working set (MiB) | Heap (MiB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 8 | Vanilla | 1.01 | 1.77 | 0.48 | 1,923.6 | 229.4 |
+| 8 | Keel QUIC | 0.97 | 1.56 | 0.84 | 2,076.8 | 243.0 |
+| 8 | Keel TCP | 1.01 | 1.55 | 1.82 | 1,971.1 | 243.2 |
+| 16 | Vanilla | 1.62 | 2.11 | 0.90 | 1,943.0 | 240.7 |
+| 16 | Keel QUIC | 1.61 | 2.24 | 0.66 | 2,098.2 | 260.4 |
+| 16 | Keel TCP | 1.68 | 2.19 | 2.12 | 1,994.2 | 256.5 |
+| 32 | Vanilla | 3.61 | 4.53 | 3.05 | 1,947.8 | 249.4 |
+| 32 | Keel QUIC | 3.52 | 4.38 | 2.26 | 2,131.9 | 269.7 |
+| 32 | Keel TCP | 3.71 | 4.55 | 3.38 | 2,043.2 | 267.8 |
+
+After loading, everyone flew in circles inside one chunk at 20 movement
+updates per second. We allowed two seconds to settle, timed nine seconds
+without more terrain, then requested a full GC while everyone stayed
+connected. The Windows working set includes resident heap pages and native
+memory. Process totals also reflect JVM warmup, caches and allocation history.
+Their differences cannot establish a fixed memory cost per player.
+
+### Test setup and data
+
+[Download all 18 measured rounds](multiplayer-1.21.1.csv). Each row records
+one group of players. Divide `stream_bytes` by 1,048,576 for MiB. Average
+the two rows for a given transport and player count, including the two
+per-run P95s. Reductions use unrounded means and the matching vanilla control.
+
+- Minecraft 1.21.1, Fabric Loader 0.17.3, Windows x64, Ryzen 9 9950X, JDK 21,
+  G1, 2–5 GiB server heap and eight processors visible to the server JVM.
+- Three fresh server processes ran in order. The first had no Keel and used
+  the vanilla 256-byte Zlib threshold. The next two used `668ee74` with
+  default server settings. Headless clients in a separate process selected
+  QUIC and then Keel TCP directly to isolate the two transports.
+- Each server started from a copy of the same pregenerated world, with view
+  distance 7, simulation distance 4, mob spawning off and random ticks off.
+  Each client requested nine chunks per tick. Coordinates matched across runs.
+  Live chunk contents varied slightly as the world ticked.
+- Each server warmed up with 16 players, then ran 8, 16, 32, 32, 16 and 8.
+  The CSV retains the original round numbers starting at 2. JMX sampled
+  changes in the tick time array every 300 ms. GC requests were outside
+  the timed intervals.
+
+These short loopback trials measure login and local movement. CPU and memory
+can vary between JVMs. For slower networks see the
+[simulated links](README.md#fabric-1211-simulated-links).
 
 ## Concurrent QUIC joins
 
@@ -11,12 +97,15 @@ simulation distance 4. Mob spawning and random ticks were off. Clients
 ran in a separate process using the headless protocol probe. No client
 disk cache, rendering or public network was involved.
 
-We compared commit `6641ff8`, the earlier low-RTT experiment rebased
-onto it, and the same experiment with a 35 ms server tick guard. All
-builds used BBR, Zstd level 3 and a 4 MiB window. We started six fresh
+[All 42 measured rounds](scheduler-1.21.1.csv) cover normal load, tick
+pressure and recovery. This separate experiment used QUIC throughout.
+We compared the baseline (`6641ff8`), the low-RTT experiment (`rtt_only`)
+and the same experiment with a 35 ms server tick guard (`668ee74`).
+All builds used BBR, Zstd level 3 and a 4 MiB window. We started six fresh
 servers. The first three ran the baseline, RTT only and guarded builds.
-The next three ran the guarded, baseline and RTT only builds. After one 16-player warmup, each server ran three simultaneous
-32-player joins under normal conditions, three with synthetic tick
+The next three ran the guarded, baseline and RTT only builds. After one
+16-player warmup, each server ran three simultaneous 32-player joins
+under normal conditions, three with synthetic tick
 pressure, then one after pressure was removed. Each client requested
 nine chunks per tick. All received 249 distinct chunks with matching
 coordinates, with no client disk cache.

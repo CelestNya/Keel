@@ -1,18 +1,28 @@
 # Network benchmarks
 
-[Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#atm10-流量实测) · [How to measure your server](../measurement.md)
+[Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#性能实测) · [How to measure your server](../measurement.md)
+
+![Keel on Minecraft 1.21.1. Downlink fell 96.97% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 89.9% and load time fell 41.7%.](highlights.svg)
+
+The chart compares vanilla networking with QUIC, Keel's first choice on a
+default installation. Each pair starts at zero and uses its own scale.
+The base comparison uses two live sessions. The 2 Mbps results use a
+simulated 80 ms round trip, a returning Keel client and nine runs per mode.
+The TCP-only test below has its own vanilla control.
 
 | Question | Measurements | Comparison |
 |---|---|---|
-| How do concurrent joins affect tick time and memory? | [32-player tests](multiplayer.md) | BBR startup and Zstd windows on Fabric 1.21.1 |
+| What does a server gain and what does it cost? | [8, 16 and 32 players](multiplayer.md#transport-comparison) | Vanilla, Keel QUIC and Keel TCP traffic, load time, CPU, MSPT and memory |
+| How does Keel handle busy ticks? | [32-player scheduler tests](multiplayer.md#concurrent-quic-joins) | QUIC startup with and without simulated tick pressure |
 | How much data does a modpack send? | [All the Mods 10](#all-the-mods-10) | Vanilla and Keel at an industrial base and in a new world |
 | How much do small uploads cost? | [Compact uplink](uplink.md) | Original and compact Keel framing on identical packets |
 | How long does terrain processing take, and how much memory does the index use? | [Terrain replay](p16.md#follow-up-on-all-15-targets) | Codec timings and sender dictionary arrays across 15 builds and GTNH |
 | How does Keel handle poor connections? | [Simulated links](#fabric-1211-simulated-links) and [Java 8 outages](p16.md#java-8-outage-recheck) | Traffic, latency and recovery |
 | What happens on older Forge versions? | [GT New Horizons](p16.md#gt-new-horizons-284) and [Java 8 sessions](p16.md#live-java-8-sessions) | Login, terrain reuse and TCP compatibility |
 
-The results below predate the terrain and compact upload changes. Live runs
-include differences in game activity. Replays hold the packet input fixed.
+The tests on this page predate the terrain and compact upload changes.
+The linked reports identify their own builds. Live runs include differences
+in game activity. Replays hold the packet input fixed.
 
 ## All the Mods 10
 
@@ -134,6 +144,10 @@ Across [36 loads per mode](vanilla-1.21.1.csv), **both directions combined** use
 cannot reproduce TCP loss recovery. The probe excludes rendering.
 
 ### TCP-only hosting
+
+On the 2 Mbit/s link a returning player loaded the same 249 chunks in
+**1.67 s instead of 4.59 s**, a 63.6% reduction. The stream used **77.0%
+fewer bytes**. Even the first visit cut load time by 41.2%.
 
 A separate test used the same Keel server for every login. The vanilla client
 declined the TCP upgrade. All runs delivered the same 249 chunks (8,376,369
