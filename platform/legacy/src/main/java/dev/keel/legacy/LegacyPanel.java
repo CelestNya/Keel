@@ -17,7 +17,7 @@ final class LegacyPanel implements TrafficTable.Labels {
     private final Object settings;
     private final Field language;
     private final TrafficLabels fallback = new TrafficLabels();
-    //? if <1.13 {
+    //? if launchwrapper {
     /*private final Constructor<?> resolution;
     private final Field displayWidth, displayHeight, guiScale;
     private int lastWidth, lastHeight, lastScale;
@@ -33,7 +33,7 @@ final class LegacyPanel implements TrafficTable.Labels {
     LegacyPanel(Object settings) throws ReflectiveOperationException {
         this.settings = settings;
         MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-        //? if <1.13 {
+        //? if launchwrapper {
         /*Class<?> game = Class.forName("net.minecraft.client.Minecraft");
         Class<?> size = Class.forName("net.minecraft.client.gui.ScaledResolution");
         displayWidth = game.getField("field_71443_c");
@@ -42,20 +42,20 @@ final class LegacyPanel implements TrafficTable.Labels {
         width = size.getMethod("func_78326_a");
         height = size.getMethod("func_78328_b");
         *///?}
-        //? if <1.8 {
+        //? if cpwfml {
         /*resolution = size.getConstructor(game, int.class, int.class);
         Class<?> gl = Class.forName("org.lwjgl.opengl.GL11");
         push = gl.getMethod("glPushMatrix");
         scale = gl.getMethod("glScalef", float.class, float.class, float.class);
         pop = gl.getMethod("glPopMatrix");
-        *///?} else if <1.13 {
+        *///?} else if launchwrapper {
         /*resolution = size.getConstructor(game);
         Class<?> gl = Class.forName("net.minecraft.client.renderer.GlStateManager");
         push = gl.getMethod("func_179094_E");
         scale = gl.getMethod("func_179152_a", float.class, float.class, float.class);
         pop = gl.getMethod("func_179121_F");
         *///?}
-        //? if <1.13 {
+        //? if launchwrapper {
         /*Class<?> font = Class.forName("net.minecraft.client.gui.FontRenderer");
         measure = font.getMethod("func_78256_a", String.class);
         draw = lookup.unreflect(font.getMethod("func_78276_b", String.class, int.class, int.class, int.class))
@@ -127,7 +127,7 @@ final class LegacyPanel implements TrafficTable.Labels {
     }
 
     private void rectangle(Object stack, int x, int y, int right, int bottom, int color) throws Throwable {
-        //? if <1.13 {
+        //? if launchwrapper {
         /*fill.invokeExact(x, y, right, bottom, color);
         *///?} else {
         fill.invokeExact(stack, x, y, right, bottom, color);
@@ -135,7 +135,7 @@ final class LegacyPanel implements TrafficTable.Labels {
     }
 
     private void text(Object stack, Object font, String value, int x, int y, int color) throws Throwable {
-        //? if <1.13 {
+        //? if launchwrapper {
         /*draw.invoke(font, value, x, y, color);
         *///?} else {
         draw.invoke(font, stack, value, (float) x, (float) y, color);
@@ -145,7 +145,7 @@ final class LegacyPanel implements TrafficTable.Labels {
     void render(Object game, Object font, Object stack, TrafficTable table,
                 boolean notice, boolean recovering) throws ReflectiveOperationException {
         if (table != null && font != measuredFont) measure(font, table);
-        //? if <1.13 {
+        //? if launchwrapper {
         /*int w = displayWidth.getInt(game), h = displayHeight.getInt(game), factor = guiScale.getInt(settings);
         if (dimensions == null || w != lastWidth || h != lastHeight || factor != lastScale) {
             lastWidth = w;

@@ -14,7 +14,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.chat.Component;
-//? if <1.20.2 {
+//? if !configuration {
 /*import net.minecraft.server.network.ServerGamePacketListenerImpl;
 *///?} else {
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
@@ -121,7 +121,7 @@ public final class KeelCommand {
     private static int report(CommandSourceStack source, boolean chunks, boolean performance) {
         var live = connections(source);
         reply(source, String.format(Locale.ROOT, "Keel: %d live, server mean %.2f ms/tick", live.size(),
-                //? if <1.20.2 {
+                //? if !configuration {
                 /*source.getServer().getAverageTickTime()));
                 *///?} else {
                 source.getServer().getAverageTickTimeNanos() / 1e6));
@@ -248,7 +248,7 @@ public final class KeelCommand {
 
     private static String name(Connection connection) {
         PacketListener listener = connection.getPacketListener();
-        //? if <1.20.2 {
+        //? if !configuration {
         /*if (listener instanceof ServerGamePacketListenerImpl game) return game.player.getGameProfile().getName();
         return String.valueOf(connection.getRemoteAddress());
         *///?} else {

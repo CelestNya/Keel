@@ -1,6 +1,6 @@
 package dev.keel.legacy.launchwrapper;
 
-//? if <1.8 {
+//? if cpwfml {
 /*import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
 *///?} else {
 import net.minecraftforge.fml.relauncher.IFMLLoadingPlugin;

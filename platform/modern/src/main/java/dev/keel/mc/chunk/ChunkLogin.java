@@ -8,7 +8,7 @@ import io.netty.util.AttributeKey;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
-//? if >=1.20.2 {
+//? if configuration {
 import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
 //?}
 
@@ -24,7 +24,7 @@ public final class ChunkLogin {
             return;
         }
         if (packet instanceof ClientIntentionPacket intent) {
-            //? if <1.20.2 {
+            //? if !configuration {
             /*channel.attr(SCOPE).set(intent.getProtocolVersion() + "/" + intent.getHostName().length() + "/"
                     + intent.getHostName() + "/" + intent.getPort() + "/" + channel.remoteAddress());
             *///?} else {
@@ -37,7 +37,7 @@ public final class ChunkLogin {
                 channel.attr(SCOPE).set(host + "/" + hello.profileId() + "/" + hello.name());
             }
         }
-        //? if >=1.20.2 {
+        //? if configuration {
         if (packet instanceof ServerboundLoginAcknowledgedPacket) start(channel);
         //?}
     }

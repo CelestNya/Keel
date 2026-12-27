@@ -29,22 +29,14 @@ public final class StreamTotals {
         if (!(channel.remoteAddress() instanceof InetSocketAddress) || of(channel) != null) return;
         boolean server = channel instanceof QuicChannel ? ((QuicChannel) channel).serverSide() : channel.parent() != null;
         ConnectionMetrics metrics = ConnectionMetrics.install(channel, server, true);
-        //? if <1.13 {
-        /*metrics.legacyPayloads();
-        *///?}
         LegacyPackets packets = new LegacyPackets(metrics);
-        //? if <1.13 {
-        /*packets.negotiation = dev.keel.netty.ForgeTerrain.start(channel, server, LegacyNetwork.settings());
+        //? if launchwrapper {
+        /*metrics.legacyPayloads();
+        packets.negotiation = dev.keel.netty.ForgeTerrain.start(channel, server, LegacyNetwork.settings());
         *///?}
         channel.attr(KEY).set(packets);
         if (server) servers.add(packets);
-        //? if <1.8 {
-        /*ChunkCache.format(channel, ChunkCache.Format.ANVIL);
-        *///?} else if <1.13 {
-        /*ChunkCache.format(channel, ChunkCache.Format.PALETTED);
-        *///?} else {
-        ChunkCache.format(channel, ChunkCache.Format.HEIGHTMAPS);
-        //?}
+        ChunkCache.format(channel, LegacyPackets.TERRAIN);
         ChunkCache.install(channel, server, "splitter");
         PlayCompression.install(channel, server, "splitter");
         dev.keel.netty.TrafficFeed.install(channel, server);

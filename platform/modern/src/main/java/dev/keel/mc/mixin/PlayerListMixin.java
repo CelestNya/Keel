@@ -29,7 +29,7 @@ abstract class PlayerListMixin implements ServerTraffic.Source {
 
     @Inject(method = "placeNewPlayer", at = @At("HEAD"))
     private void keel$join(Connection connection, ServerPlayer player,
-                           //? if >=1.20.2 {
+                           //? if configuration {
                            net.minecraft.server.network.CommonListenerCookie cookie,
                            //?}
                            CallbackInfo ci) {

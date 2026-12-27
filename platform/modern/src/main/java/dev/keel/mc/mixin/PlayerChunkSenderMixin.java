@@ -59,7 +59,7 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
             target = "Lit/unimi/dsi/fastutil/longs/LongSet;add(J)Z", remap = false))
     private boolean keel$ready(boolean added, LevelChunk chunk) {
         if (added && (keel$flight != null || keel$feedback != null)) {
-            //? if >=26.2 {
+            //? if recordpos {
             /*long pos = chunk.getPos().pack();
             *///?} else {
             long pos = chunk.getPos().toLong();
@@ -144,7 +144,7 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
             keel$view = tracking::contains;
         }
         var view = player.getLookAngle();
-        //? if >=26.2 {
+        //? if recordpos {
         /*keel$priority = keel$motion.priority(center.x(), center.z(), view.x, view.z,
         *///?} else {
         keel$priority = keel$motion.priority(center.x, center.z, view.x, view.z,
@@ -183,7 +183,7 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
             long now = System.nanoTime();
             keel$feedback.sent(now);
             for (var chunk : result.getReturnValue()) {
-                //? if >=26.2 {
+                //? if recordpos {
                 /*keel$feedback.selected(chunk.getPos().pack(), now);
                 *///?} else {
                 keel$feedback.selected(chunk.getPos().toLong(), now);
@@ -219,7 +219,7 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
     private Comparator<LevelChunk> keel$order(Comparator<LevelChunk> original) {
         var priority = keel$priority;
         return priority == null ? original : Comparator.comparingDouble(chunk ->
-                //? if >=26.2 {
+                //? if recordpos {
                 /*priority.score(chunk.getPos().x(), chunk.getPos().z()));
                 *///?} else {
                 priority.score(chunk.getPos().x, chunk.getPos().z));

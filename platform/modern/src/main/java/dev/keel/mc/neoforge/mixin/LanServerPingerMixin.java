@@ -1,6 +1,6 @@
 package dev.keel.mc.neoforge.mixin;
 
-//? if neoforge && >=1.21 {
+//? if moddev {
 /*import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;

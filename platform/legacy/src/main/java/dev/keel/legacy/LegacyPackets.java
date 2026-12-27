@@ -19,6 +19,14 @@ import java.util.List;
 
 /** Event-loop packet hooks. Identify packets by the loader's class name, independent of FML ID changes. */
 public final class LegacyPackets {
+    //? if terrain_anvil {
+    /*static final ChunkCache.Format TERRAIN = ChunkCache.Format.ANVIL;
+    *///?} else if terrain_paletted {
+    /*static final ChunkCache.Format TERRAIN = ChunkCache.Format.PALETTED;
+    *///?} else {
+    static final ChunkCache.Format TERRAIN = ChunkCache.Format.HEIGHTMAPS;
+    //?}
+
     private static final ClassValue<String> TYPES = new ClassValue<String>() {
         @Override protected String computeValue(Class<?> type) {
             String name = type.getName();
@@ -59,7 +67,7 @@ public final class LegacyPackets {
     volatile ChunkStats chunks;
     volatile String player = "login";
     private String scope;
-    //? if <1.13 {
+    //? if launchwrapper {
     /*dev.keel.netty.ForgeTerrain negotiation;
 
     private void negotiate(Channel channel, String type, ByteBuf data, boolean outbound) {
@@ -91,7 +99,7 @@ public final class LegacyPackets {
         int index = state.start;
         int length = in.readerIndex() - index;
         state.metrics.packetReceived(type, in, index, length);
-        //? if <1.13 {
+        //? if launchwrapper {
         /*if (state.negotiation != null) state.negotiate(channel, type, in.slice(index, length), false);
         *///?}
         if (state.metrics.server()) {
@@ -111,7 +119,7 @@ public final class LegacyPackets {
         if (state == null || !out.isReadable()) return;
         String type = TYPES.get(packet.getClass());
         state.metrics.packetSent(type, out, out.readerIndex(), out.readableBytes());
-        //? if <1.13 {
+        //? if launchwrapper {
         /*state.negotiate(channel, type, out, true);
         *///?}
         if (!state.metrics.server()) {
@@ -125,13 +133,7 @@ public final class LegacyPackets {
         }
         ChunkCache.Format format = null;
         if ("level_chunk_with_light".equals(type)) {
-            //? if <1.8 {
-            /*format = ChunkCache.Format.ANVIL;
-            *///?} else if <1.13 {
-            /*format = ChunkCache.Format.PALETTED;
-            *///?} else {
-            format = ChunkCache.Format.HEIGHTMAPS;
-            //?}
+            format = TERRAIN;
         } else if ("bulk_chunk".equals(type)) format = ChunkCache.Format.BULK;
         else if ("light_update".equals(type)) format = ChunkCache.Format.LIGHT_MASKS;
         if (format != null) {
@@ -202,7 +204,7 @@ public final class LegacyPackets {
             if (config.persistentChunks()) ChunkCache.startPersistence(channel, LegacyNetwork.terrain, scope);
         }
         if (chunks == null || !config.persistentChunks()) return;
-        //? if <1.13 {
+        //? if launchwrapper {
         /*readInt(data);
         if (login) data.skipBytes(5);
         int dimension = login && "S01PacketJoinGame".equals(packet.getClass().getSimpleName())

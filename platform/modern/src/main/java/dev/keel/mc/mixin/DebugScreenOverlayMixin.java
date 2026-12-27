@@ -4,7 +4,7 @@ import dev.keel.mc.client.KeelDebugInfo;
 import net.minecraft.client.gui.components.DebugScreenOverlay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-//? if >=26.2 {
+//? if extracthud {
 /*import org.spongepowered.asm.mixin.injection.ModifyArg;
 *///?} else {
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -31,7 +31,7 @@ abstract class DebugScreenOverlayMixin {
         KeelDebugInfo.append(lines);
         return lines;
     }
-    *///?} else if >=26.2 {
+    *///?} else if extracthud {
     /*@ModifyArg(method = "extractRenderState", index = 1, at = @At(value = "INVOKE", ordinal = 0,
             target = "Lnet/minecraft/client/gui/components/DebugScreenOverlay;extractLines(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Ljava/util/List;Z)V"))
     private List<String> keel$appendNetwork(List<String> lines) {

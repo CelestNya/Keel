@@ -1,7 +1,7 @@
 package dev.keel.mc.client;
 
 import net.minecraft.client.Minecraft;
-//? if >=26.2 {
+//? if extracthud {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Util;
 *///?} else {
@@ -14,7 +14,7 @@ public final class RecoveryOverlay {
     private String message;
     private boolean retrying;
 
-    //? if >=26.2 {
+    //? if extracthud {
     /*public void render(GuiGraphicsExtractor graphics) {
         Minecraft game = Minecraft.getInstance();
         boolean hidden = game.gui.hud.isHidden();
@@ -37,7 +37,7 @@ public final class RecoveryOverlay {
         int top = graphics.guiHeight() - 87;
         graphics.fill(center - halfWidth, top, center + halfWidth, top + 15, 0xB0000000);
         int color = recovering ? 0xFFFFCC66 : 0xFF80E6AC;
-        //? if >=26.2 {
+        //? if extracthud {
         /*graphics.centeredText(game.font, message, center, top + 3, color);
         *///?} else {
         graphics.drawCenteredString(game.font, message, center, top + 3, color);

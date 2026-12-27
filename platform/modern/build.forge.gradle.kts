@@ -1,10 +1,13 @@
+import keel.gameFor
+
 // Forge 52 uses Mojang names. Both 47.x loaders use Mojang classes with SRG members.
 plugins {
     id("keel.minecraft")
 }
 
 val minecraft = sc.current.version
-val srg = minecraft == "1.20.1"
+val mappingsVersion = gameFor(name).mcp
+val srg = mappingsVersion != null
 val fork = project.name.endsWith("-neoforge")
 apply(plugin = "net.fabricmc.fabric-loom-remap")
 val loom = extensions.getByType<net.fabricmc.loom.api.LoomGradleExtensionAPI>()
@@ -21,9 +24,9 @@ repositories {
     }
 }
 
-val extras by configurations.creating { isTransitive = false }
-val mcp by configurations.creating { isTransitive = false }
-val tools by configurations.creating
+val extras = configurations.create("extras") { isTransitive = false }
+val mcp = configurations.create("mcp") { isTransitive = false }
+val tools = configurations.create("tools")
 dependencies {
     add("minecraft", "com.mojang:minecraft:$minecraft")
     add("mappings", loom.officialMojangMappings())
@@ -43,7 +46,7 @@ dependencies {
     compileOnly("io.github.llamalad7:mixinextras-common:0.5.0") { isTransitive = false }
     extras("io.github.llamalad7:mixinextras-forge:0.5.0")
     if (srg) {
-        mcp("de.oceanlabs.mcp:mcp_config:1.20.1-20230612.114412@zip")
+        mcp("de.oceanlabs.mcp:mcp_config:$mappingsVersion@zip")
         tools("net.fabricmc:tiny-remapper:0.15.0")
         tools("net.fabricmc:mapping-io:0.8.0")
     }
@@ -61,7 +64,7 @@ tasks.jar {
     }
 }
 if (srg) {
-    val remapForge by tasks.registering(JavaExec::class) {
+    val remapForge = tasks.register<JavaExec>("remapForge") {
         val tool = rootProject.file("build-logic/tools/RemapForge.java")
         val input = tasks.jar.flatMap { it.archiveFile }
         val output = layout.buildDirectory.file("libs/keel-${project.version}.jar")

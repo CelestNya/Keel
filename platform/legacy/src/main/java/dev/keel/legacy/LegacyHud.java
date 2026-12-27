@@ -37,7 +37,7 @@ public final class LegacyHud {
                 *///?} else {
                 integrated = game.getClass().getMethod("func_71401_C");
                 published = integrated.getReturnType().getMethod("func_71344_c");
-                //? if <1.8 {
+                //? if cpwfml {
                 /*playerList = integrated.getReturnType().getMethod("func_71203_ab");
                 *///?} else {
                 playerList = integrated.getReturnType().getMethod("func_184103_al");
@@ -54,7 +54,7 @@ public final class LegacyHud {
             return null;
         }
     }
-    //? if <1.8 {
+    //? if cpwfml {
     /*private final Method f3Down;
     private boolean comboHeld;
     *///?}
@@ -94,7 +94,7 @@ public final class LegacyHud {
         pressed = binding.getMethod("func_151470_d");
         click = binding.getMethod("func_151468_f");
         //?}
-        //? if <1.8 {
+        //? if cpwfml {
         /*// LWJGL3ify rewrites game bytecode, but not reflective names. Its system-loader
         // compatibility shim has a different Display with no GLFW window.
         ClassLoader loader = game.getClass().getClassLoader();
@@ -112,7 +112,7 @@ public final class LegacyHud {
         }
         f3Down = keyboard;
         *///?}
-        //? if <1.13 {
+        //? if launchwrapper {
         /*boolean old = true;
         key = binding.getMethod("func_151463_i");
         *///?} else if fabric {
@@ -139,7 +139,7 @@ public final class LegacyHud {
         if (handled || hud == null || failed) return handled;
         try {
             if (hud.screen.get(hud.game) != null || hud.hidden.getBoolean(hud.options)) return false;
-            //? if <1.13 {
+            //? if launchwrapper {
             /*if (code == 0 || code != (int) hud.key.invoke(hud.combo)) return false;
             *///?} else {
             if (!(boolean) hud.key.invoke(hud.combo, code, scan)) return false;
@@ -152,7 +152,7 @@ public final class LegacyHud {
         }
     }
 
-    //? if <1.8 {
+    //? if cpwfml {
     /*public static void appendIfDebug(List<String> left) throws IllegalAccessException {
         if (instance != null && instance.debug.getBoolean(instance.options)) appendDebug(left);
     }
@@ -184,7 +184,7 @@ public final class LegacyHud {
         while ((boolean) click.invoke(direct)) clicked = true;
         if ((clicked || down) && !held && screen.get(game) == null) visible = !visible;
         held = down;
-        //? if <1.8 {
+        //? if cpwfml {
         /*// 1.7 toggles F3 on press and has no debug-key dispatcher.
         boolean comboClick = false;
         while ((boolean) click.invoke(combo)) comboClick = true;

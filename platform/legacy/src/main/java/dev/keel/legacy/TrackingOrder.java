@@ -40,7 +40,7 @@ public final class TrackingOrder {
     }
 
     private TrackingOrder(Object player) throws ReflectiveOperationException {
-        //? if <1.13 {
+        //? if launchwrapper {
         /*double px = (double) LegacyNetwork.field(player, "field_70165_t");
         double pz = (double) LegacyNetwork.field(player, "field_70161_v");
         *///?} else if fabric {

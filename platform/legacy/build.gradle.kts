@@ -1,13 +1,12 @@
+import keel.gameFor
+
 plugins { id("keel.minecraft") }
 
 val minecraft = sc.current.version
 val fabric = name.endsWith("-fabric")
-val launchWrapper = minecraft != "1.16.5"
-val netty = when (minecraft) {
-    "1.7.10" -> "4.0.10"
-    "1.16.5" -> "4.1.25"
-    else -> "4.1.9"
-}
+val game = gameFor(name)
+val launchWrapper = game.launchWrapper
+val netty = requireNotNull(game.netty)
 
 repositories {
     mavenCentral()
@@ -36,7 +35,7 @@ dependencies {
         testImplementation("io.netty:netty-all:$netty.Final@jar")
         testRuntimeOnly("org.apache.logging.log4j:log4j-api:2.19.0@jar")
     } else if (fabric) {
-        compileOnly("net.fabricmc:fabric-loader:0.17.3@jar")
+        compileOnly("net.fabricmc:fabric-loader:${property("deps.fabric_loader")}@jar")
         compileOnly("net.fabricmc:sponge-mixin:0.16.5+mixin.0.8.7@jar")
     } else {
         compileOnly("org.spongepowered:mixin:0.8.4@jar")
@@ -66,7 +65,7 @@ val legacyVersions = tasks.register<Sync>("legacyVersions") {
 tasks.processResources {
     if (launchWrapper) {
         from(rootProject.tasks.named("generateHudLabels")) { into("assets/keel/lang") }
-        if (minecraft != "1.7.10") from(project.parent!!.file("src/launchwrapper/pack.mcmeta"))
+        if (!game.cpwFml) from(project.parent!!.file("src/launchwrapper/pack.mcmeta"))
     } else from(rootProject.file("platform/modern/src/main/resources/assets/keel/lang")) {
         into("assets/keel/lang")
     }
@@ -89,7 +88,7 @@ tasks.jar {
     ) else if (!fabric) manifest.attributes("MixinConfigs" to "keel.legacy.mixins.json")
 }
 
-if (minecraft == "1.7.10") tasks.jar {
+if (game.cpwFml) tasks.jar {
     rename("en_us.lang", "en_US.lang")
     rename("zh_cn.lang", "zh_CN.lang")
 }

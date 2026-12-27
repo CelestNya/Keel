@@ -31,9 +31,13 @@ Each controller sets its active version in `platform/<controller>/stonecutter.gr
 
 ## Loader builds
 
-Register each Minecraft and loader pair in `settings.gradle.kts` and pin its
-dependencies under the controller's `versions/` directory. Stonecutter preprocesses
-`src/main`; the convention plugin adds the loader entrypoint and resources.
+Register game versions, loaders and shared capabilities in
+[`Targets.kt`](build-logic/src/main/kotlin/keel/Targets.kt). Settings and both
+Stonecutter controllers read this table. Keep loader dependencies and version
+ranges in `platform/<controller>/versions/<minecraft>-<loader>/gradle.properties`.
+Use the existing Stonecutter constants for shared API differences. Keep
+one-off method changes local to the affected mixin. Stonecutter preprocesses
+`src/main` and the convention plugin adds the loader entrypoint and resources.
 Minecraft 1.20.1 also uses `src/1.20.1` for packet names and chunk tracking.
 
 - Java 8 targets use `platform/legacy`. Test the finished production JARs on the

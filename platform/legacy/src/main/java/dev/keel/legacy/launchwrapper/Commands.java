@@ -21,7 +21,7 @@ public final class Commands implements InvocationHandler {
         this.server = server;
         Class<?> sender = Class.forName("net.minecraft.command.ICommandSender");
         allowed = sender.getMethod("func_70003_b", int.class, String.class);
-        //? if <1.8 {
+        //? if cpwfml {
         /*text = Class.forName("net.minecraft.util.ChatComponentText");
         message = sender.getMethod("func_145747_a", Class.forName("net.minecraft.util.IChatComponent"));
         *///?} else {

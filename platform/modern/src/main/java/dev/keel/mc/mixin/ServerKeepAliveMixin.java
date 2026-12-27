@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /** Keep the normal challenge cadence, but allow a QUIC reply to span recovery. */
-//? if <1.20.2 {
+//? if !configuration {
 /*@Mixin(net.minecraft.server.network.ServerGamePacketListenerImpl.class)
 *///?} else {
 @Mixin(net.minecraft.server.network.ServerCommonPacketListenerImpl.class)
@@ -19,7 +19,7 @@ abstract class ServerKeepAliveMixin {
     @Shadow private boolean keepAlivePending;
 
     // Chain with timeout modifiers such as Connectivity's, preserving longer deadlines.
-    //? if <1.20.2 {
+    //? if !configuration {
     /*@ModifyExpressionValue(method = "tick", at = @At(value = "CONSTANT", args = "longValue=15000"))
     *///?} else {
     @ModifyExpressionValue(method = "keepConnectionAlive", at = @At(value = "CONSTANT", args = "longValue=15000"))

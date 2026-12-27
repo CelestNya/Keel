@@ -1,10 +1,12 @@
+import keel.gameFor
+
 // Build script applied to every `<minecraft>-fabric` Stonecutter node.
 plugins {
     id("keel.minecraft")
 }
 
 val minecraft = sc.current.version
-val unobfuscated = sc.current.parsed >= "26.1"
+val unobfuscated = gameFor(name).unobfuscated
 apply(plugin = if (unobfuscated) "net.fabricmc.fabric-loom" else "net.fabricmc.fabric-loom-remap")
 val loom = extensions.getByType<net.fabricmc.loom.api.LoomGradleExtensionAPI>()
 

@@ -1,7 +1,7 @@
 package dev.keel.legacy.launchwrapper;
 
 import dev.keel.legacy.LegacyNetwork;
-//? if <1.8 {
+//? if cpwfml {
 /*import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 *///?} else {

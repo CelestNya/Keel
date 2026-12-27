@@ -61,7 +61,7 @@ public final class LegacyNetwork {
 
     public static KeelConfig settings() { return config; }
 
-    //? if <1.13 {
+    //? if launchwrapper {
     /*public static io.netty.channel.ChannelPipeline installCipher(io.netty.channel.ChannelPipeline pipeline,
             String before, String name, ChannelHandler handler, javax.crypto.Cipher cipher) {
         if (!(pipeline.channel() instanceof QuicChannel)) return pipeline.addBefore(before, name, handler);
@@ -111,7 +111,7 @@ public final class LegacyNetwork {
     public static ChannelFuture bind(ServerBootstrap tcp) {
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
         KeelConfig settings = config;
-        //? if >=1.16 {
+        //? if !launchwrapper {
         if (settings != null && settings.tcpEnabled() && settings.chunkCacheEnabled() && settings.chunkDeltas()) {
             new TerrainHistory().attach(bound.channel());
         }
@@ -120,7 +120,7 @@ public final class LegacyNetwork {
                 || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
         int udpPort = settings.quicPort() == 0 ? local.getPort() : settings.quicPort();
-        //? if <1.8 {
+        //? if netty40 {
         /*EventLoopGroup loops = tcp.childGroup();
         ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
         if (handler == null) return bound;
@@ -157,7 +157,7 @@ public final class LegacyNetwork {
     public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port) {
         KeelConfig settings = config;
         if (settings == null) return tcp.connect(host, port);
-        //? if <1.8 {
+        //? if netty40 {
         /*ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");
         if (handler == null) return tcp.connect(host, port);
         return FallbackConnector.connect(tcp, host, port, settings, handler);
@@ -166,7 +166,7 @@ public final class LegacyNetwork {
         //?}
     }
 
-    //? if <1.8 {
+    //? if netty40 {
     /*private static final io.netty.util.AttributeKey<Runnable> REGISTRATION =
             dev.keel.netty.NettyTransport.key("keel:pending_registration");
 

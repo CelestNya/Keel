@@ -1,3 +1,5 @@
+import keel.gameFor
+
 // Shared packaging for Stonecutter projects named <minecraft>-<loader>.
 plugins {
     java
@@ -5,13 +7,14 @@ plugins {
 
 val target = project.name
 val loader = target.substringAfterLast('-')
-val legacy = target.startsWith("1.20.1-")
-val platform = if (legacy && loader == "neoforge") "forge" else loader
+val game = gameFor(target)
+val trackingOrder = game.controller == "modern" && !game.configuration
+val platform = game.platform(loader)
 val loaderSources = project.parent!!.layout.projectDirectory.dir("src/$platform")
 val modId = property("mod.id").toString()
 val modVersion = property("mod.version").toString()
-val javaVersion = property("deps.java").toString().toInt()
-val netty40 = target == "1.7.10-forge"
+val javaVersion = game.java
+val netty40 = game.netty40
 
 group = property("mod.group").toString()
 version = "$modVersion+$target"
@@ -20,7 +23,7 @@ base.archivesName = modId
 // Stonecutter supplies src/main. Only add the selected loader's entrypoint and resources.
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
-    if (legacy) {
+    if (trackingOrder) {
         java.exclude("**/PlayerChunkSenderMixin.java", "**/ChunkMapMixin.java")
         java.srcDir(project.parent!!.layout.projectDirectory.dir("src/1.20.1/java"))
     }
@@ -38,7 +41,7 @@ tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
 
-val metadata = mapOf(
+val metadata = mutableMapOf(
     "id" to modId,
     "name" to property("mod.name"),
     "author" to property("mod.author"),
@@ -50,10 +53,11 @@ val metadata = mapOf(
     "minecraft" to property("deps.minecraft_range"),
     "loader" to property("deps.loader_range"),
     "java" to javaVersion,
-    "fml" to if (legacy) 47 else 52,
-    "packFormat" to if (legacy) 15 else 34,
-    "chunkMixins" to if (legacy) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
+    "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
 )
+
+game.fml?.let { metadata["fml"] = it }
+game.packFormat?.let { metadata["packFormat"] = it }
 
 tasks.processResources {
     from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }

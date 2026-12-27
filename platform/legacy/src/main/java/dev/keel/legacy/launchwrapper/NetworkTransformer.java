@@ -24,7 +24,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
         if (bytes != null && ("net.minecraft.server.management.ServerConfigurationManager".equals(mapped)
                 || "net.minecraft.server.management.PlayerList".equals(mapped))) return playerList(bytes);
         boolean server = "net.minecraft.network.NetworkSystem".equals(mapped);
-        //? if <1.8 {
+        //? if cpwfml {
         /*boolean remote = "net.minecraft.network.NetworkSystem$1".equals(mapped);
         *///?} else {
         boolean remote = false;
@@ -50,7 +50,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
             @Override public MethodVisitor visitMethod(int access, String method, String desc,
                                                        String signature, String[] exceptions) {
                 MethodVisitor original = super.visitMethod(access, method, desc, signature, exceptions);
-                //? if <1.8 {
+                //? if cpwfml {
                 /*if (remote && method.equals("initChannel") && desc.equals("(Lio/netty/channel/Channel;)V")) {
                     return new MethodVisitor(ASM5, original) {
                         @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
@@ -77,7 +77,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                         }
                     };
                 }
-                //? if <1.8 {
+                //? if cpwfml {
                 /*if (hudText && method.equals("renderHUDText")) {
                     return new MethodVisitor(ASM5, original) {
                         @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
@@ -212,7 +212,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                             super.visitVarInsn(ALOAD, 1);
                             super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/StreamTotals", "install", desc, false);
                         }
-                        //? if <1.8 {
+                        //? if cpwfml {
                         /*@Override public void visitInsn(int op) {
                             if (op == RETURN) {
                                 super.visitVarInsn(ALOAD, 1);

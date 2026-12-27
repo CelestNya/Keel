@@ -19,7 +19,7 @@ import java.util.concurrent.CompletableFuture;
 /** Suppress the vanilla compression packet and its zlib setup callback together. */
 @Mixin(ServerLoginPacketListenerImpl.class)
 abstract class ServerLoginMixin
-        //? if fabric && <26.4 {
+        //? if fabric && !loginoptions {
         implements dev.keel.mc.fabric.LoginGate
         //?}
 {
@@ -27,7 +27,7 @@ abstract class ServerLoginMixin
     @Shadow @Final Connection connection;
     @Unique private CompletableFuture<Void> keel$query;
 
-    //? if <1.20.2 {
+    //? if !configuration {
     /*@Inject(method = "handleAcceptedLogin", at = @At("HEAD"), cancellable = true)
     *///?} else {
     @Inject(method = "verifyLoginAndFinishConnectionSetup", at = @At("HEAD"), cancellable = true)
@@ -46,7 +46,7 @@ abstract class ServerLoginMixin
         return keel$query.isDone();
     }
 
-    //? if >=26.4 {
+    //? if loginoptions {
     /*// The setup packet and both login option transitions read this setting separately.
     @ModifyExpressionValue(method = {"verifyLoginAndFinishConnectionSetup", "loginFinishedPacketEnableOptions"},
             at = @At(value = "INVOKE", target = "Ljava/util/OptionalInt;isPresent()Z", remap = false), require = 2)
@@ -54,7 +54,7 @@ abstract class ServerLoginMixin
         return enabled && !KeelSession.active(((ConnectionAccessor) connection).keel$channel());
     }
     *///?} else {
-    //? if <1.20.2 {
+    //? if !configuration {
     /*@ModifyExpressionValue(method = "handleAcceptedLogin", at = @At(value = "INVOKE",
     *///?} else {
     @ModifyExpressionValue(method = "verifyLoginAndFinishConnectionSetup", at = @At(value = "INVOKE",
