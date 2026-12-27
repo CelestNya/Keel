@@ -18,8 +18,15 @@ rootProject.name = "keel"
 include(":native", ":java:core", ":java:netty")
 
 // Minecraft-facing code: one Stonecutter node per "<minecraft>-<loader>" pair.
-include(":platform:modern")
+include(":platform:modern", ":platform:legacy")
 stonecutter {
+    create(":platform:legacy") {
+        for (mc in listOf("1.7.10", "1.12.1", "1.12.2", "1.16.5")) {
+            version("$mc-forge", mc)
+        }
+        version("1.16.5-fabric", "1.16.5")
+        vcsVersion = "1.16.5-forge"
+    }
     create(":platform:modern") {
         fun target(minecraft: String, vararg loaders: String) = loaders.forEach {
             // NeoForge 47 still uses Forge's package names, metadata and SRG mappings.

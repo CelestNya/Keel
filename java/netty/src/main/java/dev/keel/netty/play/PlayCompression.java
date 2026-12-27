@@ -2,6 +2,7 @@ package dev.keel.netty.play;
 
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.KeelSession;
+import dev.keel.netty.NettyTransport;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
@@ -13,7 +14,7 @@ public final class PlayCompression {
     static final int ESCAPE = 0xe1;
     static final int DEFINE = 0xe2;
     static final int PAYLOAD = 0xe3;
-    private static final AttributeKey<PlayCompression> KEY = AttributeKey.valueOf("keel:play");
+    private static final AttributeKey<PlayCompression> KEY = NettyTransport.key("keel:play");
 
     private EntityCodec entities;
     private LightCodec lights;

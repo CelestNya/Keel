@@ -18,7 +18,7 @@ tasks.register<Sync>("collectModJars") {
     doFirst {
         check(mode.get() != "host") { "Use -Pkeel.natives=release to build the distribution jars." }
     }
-    for (node in project(":platform:modern").subprojects) {
+    for (node in project(":platform:modern").subprojects + project(":platform:legacy").subprojects) {
         dependsOn("${node.path}:build")
         from(node.layout.buildDirectory.dir("libs")) {
             include("keel-${project.property("mod.version")}+${node.name}.jar")

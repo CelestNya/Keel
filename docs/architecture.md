@@ -8,7 +8,7 @@ loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │ platform/      Stonecutter nodes per <minecraft>-<loader>            │
-│                entrypoints + mixins that only delegate               │
+│                entrypoints, mixins and LaunchWrapper hooks           │
 ├──────────────────────────────────────────────────────────────────────┤
 │ java/netty     Netty integration (Java 8, Netty API from Minecraft)  │
 │                QuicChannel · FallbackConnector · ConnectionMetrics   │
@@ -19,6 +19,22 @@ loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 │ keel-core      protocol · codec · sans-IO session · QUIC             │
 └──────────────────────────────────────────────────────────────────────┘
 ```
+
+## Java 8 targets
+
+Forge 1.7.10 and 1.12.x use an FML core plugin. On 1.16.5, Fabric and Forge
+use production-name mixins. All reuse Minecraft's initializers, loader handshakes
+and login ciphers. `KeelConfig.streamOnly()` removes chunk and play capabilities
+before negotiation. These builds allocate no terrain dictionary or shared delta
+history and leave packet encoding, chunk scheduling and dispatch to Minecraft.
+They default to Zstd level 6 with a 1 MiB window in each direction. See the
+[Java 8 measurements](benchmarks/README.md#java-8-login-and-teleport) for context sizes.
+
+Minecraft supplies Netty. On 4.0.10, `NettyTransport` accounts for writes on
+enqueue, drains one buffer at a time and fires the registration event for the
+late initializer. `FallbackConnector` releases a pending QUIC channel before
+starting TCP because this Netty version cannot clone a bootstrap onto a chosen
+event loop. On Netty 4.1, the candidates share an event loop and can race.
 
 ## QUIC data path
 
@@ -44,7 +60,7 @@ A flush with more than 16 MiB pending in Netty closes the channel. The
 packet-based loss threshold is 12 to tolerate reordering under jitter.
 
 On QUIC the server skips the login compression packet, so neither side installs
-vanilla zlib. Netty consolidates up to 32 flushes, draining at read completion,
+vanilla zlib. Netty 4.1 consolidates up to 32 flushes, draining at read completion,
 on the next event-loop task outside reads, on lost writability or on close.
 QuicChannel gathers flushed writes up to 256 KiB,
 passing larger buffers individually. It hands encoded frames to the transport
@@ -405,7 +421,7 @@ Other bindings and integrated servers keep their normal multicast behavior.
 
 **Client.** The client sends its Keel hello immediately. The combined QUIC and
 Keel handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
-After `connect.tcpDelayMillis` (default 250 ms), or immediately on QUIC
+On Netty 4.1, after `connect.tcpDelayMillis` (default 250 ms), or immediately on QUIC
 failure, the client starts TCP with a temporary handler. Both candidates use
 one event loop. TCP can claim the game initializer at channel activation and
 QUIC can claim it after validating the Keel reply. The winner closes the
@@ -502,4 +518,5 @@ to load, Minecraft can still use vanilla TCP.
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |
 | `platform/modern`            | Fabric, Forge and NeoForge entrypoints, mixins and resources |
+| `platform/legacy`            | Java 8 Forge and Fabric entrypoints, LaunchWrapper transformers and 1.16.5 mixins |
 | `build-logic`                | Gradle convention plugins |

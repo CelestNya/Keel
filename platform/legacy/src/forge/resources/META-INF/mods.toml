@@ -1,0 +1,16 @@
+modLoader="javafml"
+loaderVersion="${loader}"
+license="${license}"
+[[mods]]
+modId="${id}"
+version="${modVersion}"
+displayName="${name}"
+logoFile="assets/keel/icon.png"
+authors="${author}"
+description='''${description}'''
+[[dependencies.keel]]
+modId="minecraft"
+mandatory=true
+versionRange="${minecraft}"
+ordering="NONE"
+side="BOTH"

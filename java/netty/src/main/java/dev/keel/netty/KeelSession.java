@@ -8,7 +8,7 @@ import io.netty.util.AttributeKey;
 
 /** The negotiated application codec is independent of the underlying stream. */
 public final class KeelSession {
-    private static final AttributeKey<Integer> FEATURES = AttributeKey.valueOf("keel:features");
+    private static final AttributeKey<Integer> FEATURES = NettyTransport.key("keel:features");
 
     private KeelSession() {}
 

@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class ConnectionMetrics {
     /** Name of the counting handler, installed first in the pipeline. */
     public static final String HANDLER_NAME = "keel_metrics";
-    private static final AttributeKey<ConnectionMetrics> KEY = AttributeKey.valueOf("keel:metrics");
+    private static final AttributeKey<ConnectionMetrics> KEY = NettyTransport.key("keel:metrics");
     private static final AtomicInteger TRACE_SEQUENCE = new AtomicInteger();
     private static volatile TraceSettings autoTrace;
     /** Per-type totals of closed connections on each side. */

@@ -20,6 +20,15 @@ import java.util.Set;
 public final class KeelConfig {
     /** Configuration with every option at its default value. */
     public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
+    public static final KeelConfig STREAM_DEFAULTS = streamDefaults();
+
+    private static KeelConfig streamDefaults() {
+        Properties properties = new Properties();
+        // Older protocols send untransformed chunks. A smaller window offsets the level 6 workspace.
+        properties.setProperty("compression.level", "6");
+        properties.setProperty("compression.windowLog", "20");
+        return new KeelConfig(properties).streamOnly();
+    }
 
     private final boolean quicEnabled;
     private final boolean tcpEnabled;
@@ -87,7 +96,16 @@ public final class KeelConfig {
 
     /** Loads {@code file}, writing a file with defaults first if it does not exist. */
     public static KeelConfig load(Path file) throws IOException {
-        Properties properties = new Properties();
+        return load(file, DEFAULTS);
+    }
+
+    /** Keep explicit compression settings when upgrading an existing Java 8 installation. */
+    public static KeelConfig loadStreamOnly(Path file) throws IOException {
+        return load(file, STREAM_DEFAULTS).streamOnly();
+    }
+
+    private static KeelConfig load(Path file, KeelConfig defaults) throws IOException {
+        Properties properties = defaults.toProperties();
         if (Files.exists(file)) {
             try (InputStream in = Files.newInputStream(file)) {
                 properties.load(in);
@@ -95,9 +113,17 @@ public final class KeelConfig {
         } else {
             Files.createDirectories(file.getParent());
             try (OutputStream out = Files.newOutputStream(file)) {
-                DEFAULTS.toProperties().store(out, "Keel configuration");
+                properties.store(out, "Keel configuration");
             }
         }
+        return new KeelConfig(properties);
+    }
+
+    /** For protocols that support stream compression but have different packet layouts. */
+    public KeelConfig streamOnly() {
+        Properties properties = toProperties();
+        properties.setProperty("chunkCache.enabled", "false");
+        properties.setProperty("compression.play", "false");
         return new KeelConfig(properties);
     }
 

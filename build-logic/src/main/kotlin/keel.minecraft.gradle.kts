@@ -11,6 +11,7 @@ val loaderSources = project.parent!!.layout.projectDirectory.dir("src/$platform"
 val modId = property("mod.id").toString()
 val modVersion = property("mod.version").toString()
 val javaVersion = property("deps.java").toString().toInt()
+val netty40 = target == "1.7.10-forge"
 
 group = property("mod.group").toString()
 version = "$modVersion+$target"
@@ -57,7 +58,7 @@ val metadata = mapOf(
 tasks.processResources {
     from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }
     inputs.properties(metadata)
-    filesMatching(listOf("fabric.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "pack.mcmeta", "*.mixins.json")) {
+    filesMatching(listOf("fabric.mod.json", "mcmod.info", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "pack.mcmeta", "*.mixins.json")) {
         expand(metadata)
     }
 }
@@ -66,9 +67,15 @@ tasks.processResources {
 val bundled = configurations.register("bundled") { isTransitive = false }
 
 dependencies {
-    implementation(project(":java:netty"))
+    if (netty40) {
+        implementation(project(":java:core"))
+        implementation(project(path = ":java:netty", configuration = "netty40Elements"))
+        bundled(project(path = ":java:netty", configuration = "netty40Elements"))
+    } else {
+        implementation(project(":java:netty"))
+        bundled(project(":java:netty"))
+    }
     bundled(project(path = ":java:core", configuration = "shadowRuntimeElements"))
-    bundled(project(":java:netty"))
 }
 
 tasks.jar {

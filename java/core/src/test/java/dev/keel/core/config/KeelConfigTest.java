@@ -12,6 +12,36 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KeelConfigTest {
+    @Test void legacyStreamDefaultsApplyOnlyToMissingSettings(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        KeelConfig legacy = KeelConfig.loadStreamOnly(file);
+        assertEquals(6, legacy.compressionLevel());
+        assertEquals(20, legacy.compressionWindowLog());
+        assertFalse(legacy.chunkCacheEnabled() || legacy.playCompression());
+        assertEquals(20, KeelConfig.load(file).compressionWindowLog());
+        Files.write(file, java.util.Arrays.asList("compression.level=3", "chunkCache.enabled=true"));
+        assertEquals(3, KeelConfig.loadStreamOnly(file).compressionLevel());
+        assertEquals(20, KeelConfig.loadStreamOnly(file).compressionWindowLog());
+        assertFalse(KeelConfig.loadStreamOnly(file).chunkCacheEnabled());
+        assertEquals(22, KeelConfig.load(file).compressionWindowLog());
+        assertTrue(KeelConfig.load(file).chunkCacheEnabled());
+    }
+
+    @Test void streamOnlyKeepsTransportSettingsWithoutAdvertisingModernCodecs(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        Files.write(file, java.util.Arrays.asList("compression.adaptive=true", "quic.port=30123",
+                "compression.level=5", "tcp.enabled=false", "payloadCache.channels=example:tags"));
+        KeelConfig source = KeelConfig.load(file);
+        KeelConfig legacy = source.streamOnly();
+        assertTrue(source.playCompression() && source.chunkCacheEnabled());
+        assertFalse(legacy.playCompression() || legacy.chunkCacheEnabled() || legacy.chunkDeltas());
+        assertFalse(legacy.regionalOffers() || legacy.adaptiveCompression() || legacy.heightmaps());
+        assertFalse(legacy.tcpEnabled());
+        assertEquals(30123, legacy.quicPort());
+        assertEquals(5, legacy.compressionLevel());
+        assertTrue(KeelConfig.load(file).chunkCacheEnabled());
+    }
+
     @Test void publicChannelsAreExplicitAndNewTransformsRespectMasterSwitches(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
         KeelConfig defaults = KeelConfig.load(file);

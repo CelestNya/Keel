@@ -1,5 +1,6 @@
 package dev.keel.netty.play;
 
+import dev.keel.netty.NettyTransport;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.PayloadChannel;
@@ -27,7 +28,7 @@ import java.util.zip.CRC32;
 
 /** Negotiated references to public custom payload blocks already verified and pinned by the client. */
 public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
-    private static final AttributeKey<PayloadCache> KEY = AttributeKey.valueOf("keel:public_payloads");
+    private static final AttributeKey<PayloadCache> KEY = NettyTransport.key("keel:public_payloads");
     private static final int BLOCK = TerrainStore.MAX_BYTES;
     private static final int LIMIT = 128;
     private static final int MAX_PACKET = 1 << 20;

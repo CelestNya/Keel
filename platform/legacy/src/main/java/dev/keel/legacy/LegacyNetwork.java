@@ -1,0 +1,163 @@
+package dev.keel.legacy;
+
+import dev.keel.core.config.KeelConfig;
+import dev.keel.core.log.KeelLog;
+import dev.keel.core.log.LogLevel;
+import dev.keel.core.nativeio.NativeLibrary;
+import dev.keel.core.nativeio.QuicServer;
+import dev.keel.core.server.QuicListeners;
+import dev.keel.netty.FallbackConnector;
+import dev.keel.netty.KeelSession;
+import dev.keel.netty.QuicChannel;
+import io.netty.bootstrap.Bootstrap;
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.EventLoopGroup;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+
+/** Keep the game's channel initializers, FML handshake and login ciphers on both transports. */
+public final class LegacyNetwork {
+    private static volatile KeelConfig config;
+
+    private LegacyNetwork() {}
+
+    public static void initialize(Path game) {
+        Logger log = LogManager.getLogger("Keel");
+        KeelLog.install((level, source, message, error) -> {
+            String line = source.equals("keel") ? message : "[" + source + "] " + message;
+            switch (level) {
+                case ERROR: log.error(line, error); break;
+                case WARN: log.warn(line, error); break;
+                case INFO: log.info(line, error); break;
+                case DEBUG: log.debug(line, error); break;
+                default: log.trace(line, error); break;
+            }
+        }, log.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
+        KeelConfig settings = KeelConfig.STREAM_DEFAULTS;
+        try {
+            settings = KeelConfig.loadStreamOnly(game.resolve("config/keel.properties"));
+        } catch (IOException error) {
+            KeelLog.error("Could not read Keel configuration, using defaults", error);
+        }
+        NativeLibrary.load(game.resolve(".keel/natives"));
+        config = settings;
+    }
+
+    public static KeelConfig settings() { return config; }
+
+    //? if <1.13 {
+    /*public static io.netty.channel.ChannelPipeline installCipher(io.netty.channel.ChannelPipeline pipeline,
+            String before, String name, ChannelHandler handler, javax.crypto.Cipher cipher) {
+        if (!(pipeline.channel() instanceof QuicChannel)) return pipeline.addBefore(before, name, handler);
+        QuicChannel quic = (QuicChannel) pipeline.channel();
+        if (name.equals("decrypt")) quic.enableInboundEncryption(cipher);
+        else if (name.equals("encrypt")) quic.enableOutboundEncryption(cipher);
+        else throw new IllegalStateException("Unexpected Minecraft cipher handler: " + name);
+        return pipeline;
+    }
+    *///?}
+
+    //? if fabric {
+    /*private static final String MANAGER = "field_14158";
+    private static final String CHANNEL = "field_11651";
+    *///?} else {
+    private static final String MANAGER = "field_147333_a";
+    private static final String CHANNEL = "field_150746_k";
+    //?}
+
+    /** Resolve the two production fields once per login, before vanilla sets up compression. */
+    public static Channel loginChannel(Object login) {
+        try {
+            Object manager = field(login, MANAGER);
+            return (Channel) field(manager, CHANNEL);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Cannot resolve the Minecraft login channel", error);
+        }
+    }
+
+    private static Object field(Object instance, String name) throws ReflectiveOperationException {
+        for (Class<?> owner = instance.getClass(); owner != null; owner = owner.getSuperclass()) {
+            try {
+                java.lang.reflect.Field field = owner.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(instance);
+            } catch (NoSuchFieldException ignored) {
+                // A mod may subclass the vanilla network manager.
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    public static int threshold(int vanilla, Object login) {
+        return KeelSession.active(loginChannel(login)) ? -1 : vanilla;
+    }
+
+    public static ChannelFuture bind(ServerBootstrap tcp) {
+        ChannelFuture bound = tcp.bind().syncUninterruptibly();
+        KeelConfig settings = config;
+        if (settings == null || !settings.quicEnabled() || !NativeLibrary.isAvailable()
+                || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
+        InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
+        int udpPort = settings.quicPort() == 0 ? local.getPort() : settings.quicPort();
+        //? if <1.8 {
+        /*EventLoopGroup loops = tcp.childGroup();
+        ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
+        if (handler == null) return bound;
+        *///?} else {
+        EventLoopGroup loops = tcp.config().childGroup();
+        ChannelHandler handler = tcp.config().childHandler();
+        //?}
+        QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
+                new InetSocketAddress(local.getAddress(), udpPort), handler, settings);
+        // ModLauncher 8 loads event classes through the context loader. Netty may lazily
+        // start its first worker from a JNI callback with a null context loader.
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        QuicServer server = QuicListeners.open(settings, local.getAddress(), local.getPort(), (peer, host, port) -> {
+            Thread thread = Thread.currentThread();
+            ClassLoader previous = thread.getContextClassLoader();
+            if (previous != null || loader == null) return acceptor.accept(peer, host, port);
+            thread.setContextClassLoader(loader);
+            try {
+                return acceptor.accept(peer, host, port);
+            } finally {
+                thread.setContextClassLoader(previous);
+            }
+        });
+        if (server != null) bound.channel().closeFuture().addListener(done -> server.close());
+        return bound;
+    }
+
+    public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port) {
+        KeelConfig settings = config;
+        if (settings == null) return tcp.connect(host, port);
+        //? if <1.8 {
+        /*ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");
+        if (handler == null) return tcp.connect(host, port);
+        return FallbackConnector.connect(tcp, host, port, settings, handler);
+        *///?} else {
+        return FallbackConnector.connect(tcp, host, port, settings);
+        //?}
+    }
+
+    //? if <1.8 {
+    /*// Netty 4.0.10 exposes setters only. Leave the bootstrap untouched if a mod replaces Netty.
+    private static ChannelHandler handler(Object bootstrap, Class<?> owner, String name) {
+        try {
+            java.lang.reflect.Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return (ChannelHandler) field.get(bootstrap);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            KeelLog.warn("Could not get the Netty initializer, using TCP: " + error);
+            return null;
+        }
+    }
+    *///?}
+}

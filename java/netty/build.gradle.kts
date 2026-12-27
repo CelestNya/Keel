@@ -8,13 +8,57 @@ description = "Netty integration: QUIC channels, the session codec and transport
 
 dependencies {
     api(project(":java:core"))
-    // Provided by Minecraft at runtime; compiled against the oldest 4.1 we support.
+    // Provided by Minecraft at runtime. Test the earlier 4.1 releases separately.
     compileOnly(libs.netty.transport)
     compileOnly(libs.netty.codec)
     compileOnly(libs.netty.handler)
     testImplementation(libs.netty.transport)
     testImplementation(libs.netty.codec)
     testImplementation(libs.netty.handler)
+}
+
+// 1.7.10 needs different Netty method descriptors. Compile the same QUIC channel
+// against its exact game library and omit login queries introduced in Minecraft 1.13.
+val netty40 by sourceSets.creating
+tasks.named<JavaCompile>(netty40.compileJavaTaskName) {
+    source(fileTree("src/main/java") {
+        exclude("**/NettyTransport.java", "**/FallbackConnector.java", "**/TcpLogin.java", "**/TcpStream.java")
+    })
+}
+dependencies {
+    add(netty40.implementationConfigurationName, project(":java:core"))
+    add(netty40.compileOnlyConfigurationName, "io.netty:netty-all:4.0.10.Final@jar")
+}
+val netty40Jar by tasks.registering(Jar::class) {
+    archiveClassifier = "netty40"
+    from(netty40.output)
+}
+configurations.consumable("netty40Elements") { outgoing.artifact(netty40Jar) }
+
+// Use Minecraft's actual libraries in separate test JVMs. Never add them to the mod jar.
+val legacyTest by sourceSets.creating
+configurations[legacyTest.implementationConfigurationName].extendsFrom(configurations.implementation.get())
+dependencies {
+    add(legacyTest.implementationConfigurationName, netty40.output)
+    add(legacyTest.implementationConfigurationName, "io.netty:netty-all:4.0.10.Final@jar")
+    add(legacyTest.implementationConfigurationName, platform(libs.junit.bom))
+    add(legacyTest.implementationConfigurationName, libs.junit.jupiter)
+    add(legacyTest.runtimeOnlyConfigurationName, libs.junit.launcher)
+}
+val testNetty40 by tasks.registering(Test::class) {
+    testClassesDirs = legacyTest.output.classesDirs
+    classpath = legacyTest.runtimeClasspath
+}
+tasks.check { dependsOn(testNetty40) }
+
+for (version in listOf("4.1.9", "4.1.25")) {
+    val gameNetty = configurations.detachedConfiguration(dependencies.create("io.netty:netty-all:$version.Final@jar"))
+    val verify = tasks.register<Test>("testNetty${version.replace(".", "")}") {
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath.filter { !it.name.startsWith("netty-") } + gameNetty
+        systemProperty("keel.fixtures", rootProject.file("native/crates/keel-tools/tests/fixtures"))
+    }
+    tasks.check { dependsOn(verify) }
 }
 
 // TraceWriterTest compares its output with the fixture read by keel-tools' Rust tests.

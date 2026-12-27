@@ -20,7 +20,6 @@ import io.netty.channel.DefaultChannelConfig;
 import io.netty.channel.DefaultChannelPromise;
 import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopGroup;
-import io.netty.handler.flush.FlushConsolidationHandler;
 
 import javax.crypto.Cipher;
 import javax.crypto.ShortBufferException;
@@ -43,7 +42,6 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private static final ChannelMetadata METADATA = new ChannelMetadata(false);
     private static final int GATHER_LIMIT = 256 << 10;
     private static final int WRITE_LIMIT = 16 << 20;
-    private static final int QUIC_WRITABILITY = 1;
     private static final int READ_LIMIT = 16 << 20;
     private final ChannelConfig config = new DefaultChannelConfig(this);
     private final EventLoop loop;
@@ -258,8 +256,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             KeelSession.activate(this, capabilities);
             // Merge adjacent flushes until read-complete or the next event-loop task.
             // Netty also flushes on close, loss of writability or the 32nd request.
-            pipeline().addFirst("keel_flush", new FlushConsolidationHandler(32, true));
-            pipeline().addLast(initializer);
+            NettyTransport.initialize(this, initializer, WRITE_LIMIT);
             if (!open) {
                 return;
             }
@@ -306,7 +303,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
 
     @Override
     protected void doWrite(ChannelOutboundBuffer out) throws Exception {
-        if (out.totalPendingWriteBytes() > WRITE_LIMIT) {
+        if (NettyTransport.overLimit(out, WRITE_LIMIT)) {
             throw new IOException("QUIC outbound queue full");
         }
         while (!writePaused && out.current() != null) {
@@ -326,15 +323,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 int limit = Math.max(length, GATHER_LIMIT);
                 ByteBuf batch = alloc().directBuffer(Math.max(length, 4096), limit);
                 try {
-                    out.forEachFlushedMessage(message -> {
-                        ByteBuf part = (ByteBuf) message;
-                        if (part.readableBytes() > batch.maxWritableBytes()
-                                || (classify && isTerrainRecord(part) != terrain)) {
-                            return false;
-                        }
-                        batch.writeBytes(part, part.readerIndex(), part.readableBytes());
-                        return true;
-                    });
+                    NettyTransport.gather(out, batch, classify, terrain);
                     length = batch.readableBytes();
                     encode(batch.nioBuffer(), length, terrain);
                 } finally {
@@ -342,9 +331,9 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 }
             }
             if (writePaused) {
-                out.setUserDefinedWritability(QUIC_WRITABILITY, false);
+                NettyTransport.writable(out, false);
             }
-            out.removeBytes(length);
+            NettyTransport.remove(out, length);
         }
     }
 
@@ -466,7 +455,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             // flush() would also promote writes for which the application never flushed.
             flush0();
             if (open && !writePaused && outboundBuffer() != null) {
-                outboundBuffer().setUserDefinedWritability(QUIC_WRITABILITY, true);
+                NettyTransport.writable(outboundBuffer(), true);
             }
         }
 

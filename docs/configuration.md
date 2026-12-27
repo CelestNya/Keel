@@ -6,6 +6,13 @@ Keel creates `config/keel.properties` on first launch. Each client and server ha
 own file. Edit the existing keys, save and restart the affected game or server.
 The defaults work for a direct connection with TCP and UDP on the game port.
 
+**Java 8 builds:** New configurations use `compression.level=6` and
+`compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
+`tcp.enabled` applies only to 1.16.5 in this group. On 1.7.10, `connect.tcpDelayMillis`
+ends a pending QUIC attempt before starting TCP. Packet transforms, terrain and
+payload caches, chunk scheduling and tracing stay disabled regardless of their
+values in the shared file. See [Java 8 diagnostics](measurement.md#java-8-builds).
+
 ## Common setups
 
 | Goal | Settings |
@@ -40,8 +47,8 @@ you have [measured a representative session](measurement.md#checking-the-hud-est
 
 | Key | Default | Effect |
 |---|---|---|
-| `compression.level` | `3` | Outgoing Zstd level, −7 to 19. Higher levels generally cost more CPU. |
-| `compression.windowLog` | `22` | Outgoing Zstd history window as a power of two in bytes, 10–27. The default gives 4 MiB. |
+| `compression.level` | `3` (Java 8: `6`) | Outgoing Zstd level, −7 to 19. Higher levels generally cost more CPU. |
+| `compression.windowLog` | `22` (Java 8: `20`) | Outgoing Zstd history window as a power of two in bytes, 10–27. Defaults to 4 MiB on modern targets and 1 MiB on Java 8. |
 | `compression.maxPeerWindowLog` | `24` | Largest peer window accepted, 10–27. Default 16 MiB. A larger requested window prevents negotiation. |
 | `compression.play` | `true` | Lossless entity movement, rotation, velocity, teleport, standalone light and repeated mod channel header encoding. |
 | `compression.adaptive` | `false` | Allow Zstd level 6 on selected bandwidth-limited QUIC terrain batches. Requires both peers to opt in, chunk caching, server pacing and server level 3. Uses extra CPU and memory. |

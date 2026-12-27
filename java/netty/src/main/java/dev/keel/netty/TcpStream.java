@@ -86,7 +86,16 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
 
         Encoder(Channel channel, NativeSession session) {
             this.session = session;
-            queue = new CoalescingBufferQueue(channel, 8, true);
+            queue = newQueue(channel);
+        }
+
+        private static CoalescingBufferQueue newQueue(Channel channel) {
+            try {
+                return new CoalescingBufferQueue(channel, 8, true);
+            } catch (NoSuchMethodError olderNetty) {
+                // Minecraft 1.12 ships 4.1.9, before pending-byte accounting was added.
+                return new CoalescingBufferQueue(channel, 8);
+            }
         }
 
         @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {

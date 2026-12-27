@@ -1,5 +1,6 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.netty.NettyTransport;
 import dev.keel.netty.chunk.codec.PaletteCodec;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
@@ -15,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * the peer can resolve the selected bytes before sending a patch.
  */
 public final class TerrainHistory {
-    private static final AttributeKey<TerrainHistory> KEY = AttributeKey.valueOf("keel:terrain_history");
+    private static final AttributeKey<TerrainHistory> KEY = NettyTransport.key("keel:terrain_history");
     private static final int BUCKETS = 1024;
     private static final int WAYS = 8;
     private final AtomicReferenceArray<Version[]> buckets = new AtomicReferenceArray<>(BUCKETS);

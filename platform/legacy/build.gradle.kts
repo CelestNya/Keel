@@ -1,0 +1,74 @@
+plugins { id("keel.minecraft") }
+
+val minecraft = sc.current.version
+val fabric = name.endsWith("-fabric")
+val launchWrapper = minecraft != "1.16.5"
+val netty = when (minecraft) {
+    "1.7.10" -> "4.0.10"
+    "1.16.5" -> "4.1.25"
+    else -> "4.1.9"
+}
+
+repositories {
+    mavenCentral()
+    maven("https://maven.minecraftforge.net/") {
+        content { includeGroup("net.minecraftforge"); includeGroup("org.spongepowered") }
+        metadataSources { artifact() }
+    }
+    maven("https://libraries.minecraft.net/") { content { includeGroup("net.minecraft") } }
+    maven("https://maven.fabricmc.net/") { content { includeGroup("net.fabricmc") } }
+}
+
+// The targets use production class names. No game classes or loader dependencies are bundled.
+dependencies {
+    compileOnly("io.netty:netty-all:$netty.Final@jar")
+    compileOnly("org.apache.logging.log4j:log4j-api:2.19.0@jar")
+    if (!fabric) compileOnly("net.minecraftforge:forge:${property("deps.forge")}:universal@jar")
+    if (launchWrapper) {
+        compileOnly("net.minecraft:launchwrapper:1.12@jar")
+        compileOnly("org.ow2.asm:asm-all:5.0.3@jar")
+        testImplementation(platform(libs.junit.bom))
+        testImplementation(libs.junit.jupiter)
+        testRuntimeOnly(libs.junit.launcher)
+        testImplementation("net.minecraft:launchwrapper:1.12@jar")
+        testImplementation("org.ow2.asm:asm-all:5.0.3@jar")
+        testImplementation("io.netty:netty-all:$netty.Final@jar")
+        testRuntimeOnly("org.apache.logging.log4j:log4j-api:2.19.0@jar")
+    } else if (fabric) {
+        compileOnly("net.fabricmc:fabric-loader:0.17.3@jar")
+        compileOnly("net.fabricmc:sponge-mixin:0.16.5+mixin.0.8.7@jar")
+    } else {
+        compileOnly("org.spongepowered:mixin:0.8.4@jar")
+        compileOnly("org.apache.commons:commons-lang3:3.8.1@jar")
+    }
+}
+
+if (launchWrapper) {
+    sourceSets.test { java.srcDir(project.parent!!.file("src/launchwrapper/test")) }
+    tasks.test { useJUnitPlatform() }
+}
+
+// FML reads these annotations before it has loaded the mod metadata.
+val legacyVersions = tasks.register<Sync>("legacyVersions") {
+    val values = mapOf("minecraft" to minecraft, "modVersion" to project.property("mod.version"))
+    inputs.properties(values)
+    from(project.parent!!.file("src/launchwrapper/templates")) { expand(values) }
+    into(layout.buildDirectory.dir("generated/legacyVersions"))
+}
+
+sourceSets.main {
+    if (launchWrapper) {
+        java.srcDir(legacyVersions)
+        java.exclude("**/mixin/**", "**/KeelForge.java", "**/LoginInitializer.java")
+        resources.exclude("*.mixins.json", "META-INF/mods.toml", "pack.mcmeta")
+        resources.srcDir(project.parent!!.file("src/launchwrapper/resources"))
+    } else java.exclude("**/launchwrapper/**")
+}
+
+tasks.jar {
+    if (launchWrapper) manifest.attributes(
+        "FMLCorePlugin" to "dev.keel.legacy.launchwrapper.KeelPlugin",
+        "FMLCorePluginContainsFMLMod" to "true",
+        "Implementation-Version" to project.version.toString(),
+    ) else if (!fabric) manifest.attributes("MixinConfigs" to "keel.legacy.mixins.json")
+}

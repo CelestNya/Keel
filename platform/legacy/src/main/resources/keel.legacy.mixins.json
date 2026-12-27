@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.keel.legacy.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": ["ConnectionMixin", "ListenerMixin", "LoginMixin"],
+  "client": ["ConnectMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

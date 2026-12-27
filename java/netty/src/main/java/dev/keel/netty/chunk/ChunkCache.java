@@ -2,6 +2,7 @@ package dev.keel.netty.chunk;
 
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.KeelSession;
+import dev.keel.netty.NettyTransport;
 import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
@@ -27,7 +28,7 @@ public final class ChunkCache {
     static final int HEADER = 5 + 2 * Integer.BYTES + Short.BYTES;
     static final int TOKEN_BYTES = Short.BYTES + Integer.BYTES;
     static final int REVISIT = 0x2000;
-    private static final AttributeKey<ChunkCache> KEY = AttributeKey.valueOf("keel:chunk_cache");
+    private static final AttributeKey<ChunkCache> KEY = NettyTransport.key("keel:chunk_cache");
 
     private final ChunkStats stats = new ChunkStats();
     private final boolean heightmaps;

@@ -153,3 +153,35 @@ The matched trials covered 1,600 ticks, 30,323 entity updates and 1,334 light up
 per setting, with no new chunks. Enabling play compression reduced the QUIC downlink
 stream from 306,876 to 237,718 bytes (22.54%) and downlink UDP payload from 379,248
 to 309,526 bytes (18.38%). Both clients used Keel throughout this test.
+
+## Java 8: login and teleport
+
+We ran graphical clients and dedicated servers on Windows 11 x64, Java 8u451,
+AMD Ryzen 9 9950X and 96 GB RAM. Each loader used independent copies of its
+saved world, seed `20261227`, view distance 4 and vanilla compression threshold
+256 bytes. The player joined at `(256.5, 63, 256.5)`. Four seconds after joining,
+the server issued `tp KeelTest 32 115 32`, then disconnected the player five
+seconds later. Each transport ran once per target on loopback with offline test
+identities. Both sides had Keel installed. The vanilla run disabled both transports
+in the client configuration. The Keel runs used Zstd level 6 with a 1 MiB window.
+
+| Minecraft and loader | Vanilla TCP | QUIC | Reduction | Keel TCP | Reduction |
+|---|---:|---:|---:|---:|---:|
+| 1.7.10 Forge 10.13.4.1614 | 311,226 | 291,458 | 6.35% | — | — |
+| 1.12.1 Forge 14.22.1.2485 | 288,663 | 274,199 | 5.01% | — | — |
+| 1.12.2 Forge 14.23.5.2864 | 307,231 | 294,731 | 4.07% | — | — |
+| 1.16.5 Fabric 0.17.3 | 556,684 | 522,322 | 6.17% | 524,777 | 5.73% |
+| 1.16.5 Forge 36.2.42 | 649,336 | 551,778 | 15.02% | 620,298 | 4.47% |
+
+These are downlink stream bytes from connection to disconnect, including framing
+and excluding transport overhead. Client and server totals agreed. Dynamic world
+updates and batching can vary across runs. This short route gives no estimate of
+long-session savings, CPU cost or performance on a lossy network. A server-list
+ping uses a separate connection and is excluded.
+
+**Codec memory.** On the same host, after compressing, flushing and decoding a
+64 KiB block in streaming mode, Zstd 1.6.0 reported 4,449,809 bytes for the
+encoder and 1,537,824 for the decoder (`ZSTD_sizeof_CCtx` and `ZSTD_sizeof_DCtx`).
+That is 5.71 MiB per endpoint for the two contexts. It excludes JVM memory, Netty
+buffers, QUIC state, replay storage and application buffers. The Java 8 builds
+do not allocate a terrain dictionary.

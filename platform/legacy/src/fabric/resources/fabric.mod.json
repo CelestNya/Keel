@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "${id}",
+  "version": "${version}",
+  "name": "${name}",
+  "description": "${description}",
+  "authors": ["${author}"],
+  "license": "${license}",
+  "icon": "assets/keel/icon.png",
+  "entrypoints": { "main": ["dev.keel.legacy.KeelFabric"] },
+  "mixins": ["keel.legacy.mixins.json"],
+  "depends": { "fabricloader": "${loader}", "minecraft": "${minecraft}", "java": ">=8" }
+}

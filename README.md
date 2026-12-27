@@ -10,8 +10,8 @@
 
 </div>
 
-Keel uses QUIC or enhanced TCP to compress traffic across packets and reuse terrain data when you revisit an area.
-While you explore, the server sends nearby chunks first and leaves room for actions
+Keel uses QUIC or enhanced TCP to compress traffic across packets. On supported versions from 1.20.1 onward,
+Keel also reuses terrain data when you revisit an area. The server sends nearby chunks first and leaves room for actions
 like placing blocks and opening containers. Your view distance and game rules stay the same.
 
 **293.77 → 8.90 KiB/s** · At an ATM10 industrial base, Keel used about **1/33** of the vanilla downlink data over [90 seconds of steady operation](#bandwidth-in-all-the-mods-10).
@@ -27,6 +27,11 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 
 | Minecraft | Loader | Java | JAR suffix |
 |---|---|---:|---|
+| 1.7.10 | Forge 10.13.4.1614 | 8 | `+1.7.10-forge.jar` |
+| 1.12.1 | Forge 14.22.1.2485 | 8 | `+1.12.1-forge.jar` |
+| 1.12.2 | Forge 14.23.5.2864 | 8 | `+1.12.2-forge.jar` |
+| 1.16.5 | Fabric Loader ≥ 0.17.3 | 8 | `+1.16.5-fabric.jar` |
+| 1.16.5 | Forge 36.2.42 | 8 | `+1.16.5-forge.jar` |
 | 1.20.1 | Fabric Loader ≥ 0.15.0 | 17 | `+1.20.1-fabric.jar` |
 | 1.20.1 | Forge 47.4.23 or newer 47.x | 17 | `+1.20.1-forge.jar` |
 | 1.20.1 | NeoForge 47.1.106 (experimental) | 17 | `+1.20.1-neoforge.jar` |
@@ -39,24 +44,28 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 
 1. Download the matching JAR from [Releases](https://github.com/TechCat-Team/Keel/releases) and put it in `mods/` on **both the client and server**. Use the same Keel version on both.
 2. Keep the normal TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in the server firewall and any port forwarding rules.
-3. Restart both sides and join as usual. Press **F3** in the world to check the active connection. Server operators can run `/keel stats`.
+3. Restart both sides and join as usual. On 1.20.1 and later, press **F3** in the world or run `/keel stats` as a server operator. On Java 8 builds, check the [game console or log](docs/measurement.md#java-8-builds).
 
 Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#runtime-requirements). No separate native download is needed.
+
+**Java 8 builds:** All five support streaming Zstd over QUIC. Both 1.16.5 builds also support enhanced TCP. Forge 1.7.10 and 1.12.x fall back to vanilla TCP. These builds leave packet layouts and chunk scheduling to Minecraft. They have no terrain cache, packet transforms, HUD, commands or trace recording. Check the `stream bytes` line after disconnecting for the transport and session totals.
+
+In a [short login and teleport test](docs/benchmarks/README.md#java-8-login-and-teleport), QUIC used 4.07%–15.02% fewer downlink stream bytes than vanilla TCP across the five Java 8 builds. Each route ran once per transport on loopback.
 
 On 1.20.1, Keel prioritizes nearby chunks in each tracking update. Pacing based on chunk batch acknowledgements and flight deferral require a newer supported game version.
 
 ## Which connection am I using?
 
-| In-game status | What to expect |
+| Connection | What to expect |
 |---|---|
-| **QUIC** | Streaming Zstd, chunk reuse and recovery after short outages. |
-| **Keel TCP** | Streaming Zstd and chunk reuse over the regular TCP port. Useful on TCP-only hosts. |
+| **QUIC** | Streaming Zstd over UDP and recovery after short outages. |
+| **Keel TCP** | Streaming Zstd over the regular TCP port. Useful on TCP-only hosts. |
 | **Vanilla TCP** | Normal Minecraft networking when either side lacks Keel or its native library, or both enhancements are disabled. |
 
-The client tries QUIC first. If it is still connecting after 250 ms, TCP starts in parallel.
-The first ready connection handles login. Other mods in your pack may still require matching installations.
+The client tries QUIC first. After 250 ms, TCP starts in parallel and the first ready connection handles login.
+On 1.7.10 the client closes the pending QUIC attempt before starting TCP. Other mods may still require matching installations.
 
-- **Traffic HUD:** Press `F3` + `K` or `\`. Rates show the last five seconds. The vanilla baseline is sampled and can read high during mod synchronization.
+- **Traffic HUD (1.20.1+):** Press `F3` + `K` or `\`. Rates show the last five seconds. The vanilla baseline is sampled and can read high during mod synchronization.
 - **Recovery:** QUIC can try to restore a session for up to 15 seconds after a timeout or reset. Your player remains in the world and can take damage. Quitting, kicks and server restarts end the session.
 - **Security:** Keep `online-mode=true` on public servers. Keel retains Minecraft login encryption. QUIC's temporary certificate does not establish server identity. [Security details](docs/protocol.md#security)
 

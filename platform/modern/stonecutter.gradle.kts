@@ -1,4 +1,4 @@
-// Stonecutter controller for the modern (1.14+) Minecraft platforms.
+// Stonecutter controller for the modern (1.20.1+) Minecraft platforms.
 plugins {
     id("dev.kikugie.stonecutter")
     alias(libs.plugins.fabric.loom) apply false

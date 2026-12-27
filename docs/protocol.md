@@ -50,7 +50,8 @@ Lost reports delay reclamation until a later report or window eviction.
 ## TCP login upgrade
 
 TCP starts as vanilla, including authentication and any login encryption.
-On protocols 763, 767, 777 and 778 the server asks once during login verification,
+Protocols 5, 338 and 340 lack login queries and always use vanilla framing on TCP.
+On protocols 754, 763, 767, 777 and 778 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
 
@@ -76,6 +77,10 @@ inbound encryption, sends the options acknowledgement, then enables outbound
 encryption. A declining peer retains Minecraft's normal compression settings.
 
 ## Handshake
+
+Minecraft protocols 5, 338, 340 and 754 offer zero optional feature bits. They
+carry the ordinary length-prefixed stream through the same Zstd codec. When
+Minecraft enables login encryption, its ciphers operate on the compressed frames.
 
 The client sends its hello first. The protocol permits optimistic data. On QUIC,
 the mod waits for an accepted reply before handing the channel to Minecraft
@@ -127,9 +132,9 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
 
 ### Batches and compression
 
-- A batch contains vanilla-framed stream bytes. Keel combines adjacent flushes
-  within the same event-loop turn or inbound read, up to 32 requests. A flush
-  may still produce several batches.
+- A batch contains vanilla-framed stream bytes. On Netty 4.1, Keel combines adjacent
+  flushes within the same event-loop turn or inbound read, up to 32 requests.
+  Netty 4.0 drains one buffer at a time. A flush may produce several batches.
 - Batches of at most 16 bytes use RAW. They bypass both zstd contexts, leaving
   the compression history for subsequent DATA frames unchanged.
 - The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.

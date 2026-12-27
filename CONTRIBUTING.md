@@ -10,12 +10,13 @@
 ```sh
 ./gradlew build                                      # host JNI library, Java tests and all mod JARs
 ./gradlew :platform:modern:26.3-fabric:build         # one Minecraft and loader target
+./gradlew :platform:legacy:1.12.2-forge:build       # Java 8 production JAR and login tests
 ./gradlew :platform:modern:1.21.1-fabric:runClient   # start a dev client
 ./gradlew :platform:modern:1.21.1-fabric:runServer   # start a dev server
 ```
 
 On Windows use `gradlew.bat`. Local builds include the host library only. Find the
-JARs in `platform/modern/versions/<minecraft>-<loader>/build/libs/`. For distribution,
+JARs in `platform/{modern,legacy}/versions/<minecraft>-<loader>/build/libs/`. For distribution,
 follow the [cross-platform build guide](docs/native-bundles.md#cross-compiling-on-macos).
 
 Run the Rust checks from `native/`:
@@ -26,17 +27,21 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo fmt --all --check
 ```
 
-The active Stonecutter version is set in `platform/modern/stonecutter.gradle.kts`.
+Each controller sets its active version in `platform/<controller>/stonecutter.gradle.kts`.
 
 ## Loader builds
 
 Register each Minecraft and loader pair in `settings.gradle.kts` and pin its
-dependencies under `platform/modern/versions/`. Stonecutter preprocesses
+dependencies under the controller's `versions/` directory. Stonecutter preprocesses
 `src/main`; the convention plugin adds the loader entrypoint and resources.
 Minecraft 1.20.1 also uses `src/1.20.1` for packet names and chunk tracking.
 
-- Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
-- Forge and NeoForge 47 use `build.forge.gradle.kts`. Loom supplies the mapped
+- Java 8 targets use `platform/legacy`. Test the finished production JARs on the
+  pinned loaders. Forge 1.7.10 and 1.12.x run LaunchWrapper transformations after
+  FML remapping. On 1.16.5 use intermediary names for Fabric and SRG for Forge.
+  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25 and 4.1.97.
+- Modern Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
+- Modern Forge and NeoForge 47 use `build.forge.gradle.kts`. Loom supplies the mapped
   Minecraft compile classpath. The loader supplies FML and Sponge Mixin, and
   JarJar embeds MixinExtras. Use `build` and test the resulting JAR in a real
   loader installation; Loom's development runs do not launch Forge.

@@ -2,6 +2,21 @@
 
 [Configuration](configuration.md) · [Benchmark results](benchmarks/README.md) · [Architecture](architecture.md)
 
+## Java 8 builds
+
+On 1.7.10, 1.12.1, 1.12.2 and 1.16.5, check the launcher or server console.
+Forge 1.7.10 also writes `logs/fml-client-latest.log`; Forge 1.12.2 and both
+1.16.5 builds write `logs/latest.log`. Some FML log filters omit mod messages.
+
+Look for `QUIC connected to` or `Keel TCP connected to` at login. A server-list
+ping can open a separate connection. After disconnecting, search for `stream bytes`
+to confirm the transport and the total bytes sent and received at that endpoint.
+The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
+16 KiB in both directions combined are omitted. The counters include framing
+and exclude transport overhead. No packet contents are recorded.
+
+The HUD, commands and packet traces below apply to supported versions from 1.20.1 onward.
+
 ## Live statistics
 
 Press **F3** after joining to check the active connection. Toggle the traffic HUD

@@ -1,0 +1,7 @@
+[
+  {
+    "modid": "${id}", "name": "${name}", "version": "${modVersion}",
+    "description": "${description}", "mcversion": "${minecraft}",
+    "url": "${sources}", "authorList": ["${author}"], "logoFile": "assets/keel/icon.png"
+  }
+]
