@@ -18,7 +18,12 @@ import java.util.concurrent.CompletableFuture;
 
 /** Suppress the vanilla compression packet and its zlib setup callback together. */
 @Mixin(ServerLoginPacketListenerImpl.class)
-abstract class ServerLoginMixin {
+abstract class ServerLoginMixin
+        //? if fabric && =26.2 {
+        /*implements dev.keel.mc.fabric.LoginGate
+        *///?}
+{
+
     @Shadow @Final Connection connection;
     @Unique private CompletableFuture<Void> keel$query;
 
@@ -28,10 +33,17 @@ abstract class ServerLoginMixin {
     @Inject(method = "verifyLoginAndFinishConnectionSetup", at = @At("HEAD"), cancellable = true)
     //?}
     private void keel$negotiate(CallbackInfo ci) {
+        if (!keel$loginReady()) ci.cancel();
+    }
+
+    // The Fabric login addon and vanilla verification must share the same answer,
+    // including a decline. Otherwise a second query could follow the zlib threshold.
+    @Unique
+    public boolean keel$loginReady() {
         var channel = ((ConnectionAccessor) connection).keel$channel();
-        if (connection.isMemoryConnection() || !TcpLogin.enabled(channel, KeelMod.config())) return;
+        if (connection.isMemoryConnection() || !TcpLogin.enabled(channel, KeelMod.config())) return true;
         if (keel$query == null) keel$query = TcpLogin.query(channel, KeelMod.config());
-        if (!keel$query.isDone()) ci.cancel();
+        return keel$query.isDone();
     }
 
     //? if >=26.4 {
