@@ -1,11 +1,11 @@
 # Minecraft versions and network support
 
-[Installation and loader versions](../README.md#installation) · [简体中文](../README.zh-CN.md#版本与协议支持) · [Configuration](configuration.md) · [Wire protocol](protocol.md)
+[Installation](../README.md#installation) · [Loader versions](../README.md#version-and-protocol-support) · [简体中文](../README.zh-CN.md#版本与协议支持) · [Configuration](configuration.md) · [Wire protocol](protocol.md)
 
-This page covers the unreleased development build. Match the JAR to the game
-and loader on each machine. The protocol column identifies Minecraft Java
-Edition packets. Keel's own protocol revision is 1. Keel provides no translation
-between game protocols or between mod loaders.
+Use a JAR ending in `+<minecraft>-<loader>.jar` for each machine. Match the
+game version and loader separately. The table lists Minecraft Java Edition
+protocol numbers. [Keel's wire protocol](protocol.md) is revision 1. Keel does
+not translate between game versions or loaders.
 
 ## Game protocols
 
@@ -27,10 +27,11 @@ library. A missing native library leaves vanilla TCP available.
 
 ## Transport features
 
-| Feature | QUIC over UDP | Keel TCP on 5, 338, 340 | Keel TCP on 754–778 listed above | Vanilla TCP |
+| Feature | QUIC over UDP | Forge TCP on 1.7.10 and 1.12.x | Keel TCP from 1.16.5 | Vanilla TCP |
 |---|---|---|---|---|
 | Negotiation | QUIC and Keel hello | Forge `REGISTER` | Minecraft login query and Keel hello | Minecraft login |
 | Compression | Streaming Zstd | Minecraft framing and original compression | Streaming Zstd | Minecraft defaults |
+| [Compact uplink](protocol.md#compact-uplink) | Yes | No | Yes | No |
 | Short-outage recovery | Up to 15 s after loss detection by default | No | No | No |
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
 | Entity updates and repeated mod channel headers | Yes | No | Yes | No |
@@ -40,6 +41,10 @@ library. A missing native library leaves vanilla TCP available.
 | Personal HUD on a Keel client | Measured and estimated | Measured and estimated | Measured and estimated | Measured only |
 | Remote OP table | Hello bit 10 | Separate HUD markers | Hello bit 10 | No |
 | Counted by the LAN host or a Keel server | Yes | Yes | Yes | Yes |
+
+Both ends must support a feature for Keel to enable it. Compact uploads
+require hello bit 12 on both peers. The client sends small updates immediately
+and falls back to the original framing with older peers.
 
 Keep TCP available for ordinary clients and fallback. Forward UDP on the same
 port for QUIC unless both peers set a separate `quic.port`. A TCP-only tunnel
@@ -86,7 +91,7 @@ server console granted and revoked OP. Each pass required the personal table
 before authorization, the added server section with OP, and its removal after
 revocation. The five Java 8 builds also required a second authorized snapshot.
 
-| Build | OP on QUIC | OP on Keel TCP | LAN host with Keel guest | LAN host with guest without Keel |
+| Build | OP on QUIC | OP on Keel TCP | LAN host, Keel guest | LAN host, vanilla TCP guest |
 |---|---|---|---|---|
 | 1.7.10 Forge | Pass | Pass | Pass | Pass |
 | 1.12.1 Forge | Pass | Pass | Pass | — |
@@ -108,7 +113,7 @@ A dash means the scenario was outside this test run.
 
 (1) On NeoForge 47.1.106 the early loading window failed twice in FML's memory
 display before login. Both transports passed with `earlyWindowControl=false`
-in the isolated client. The original setting was restored afterward.
+in the isolated client. This setting was specific to the test environment.
 
 The LAN test used real integrated servers and separate graphical clients.
 It bound a loopback endpoint and set Minecraft's published flag or port in
@@ -118,6 +123,6 @@ after disconnect. This exercised the host display without LAN discovery,
 the publication button or an external port mapping.
 
 All five Java 8 clients also stayed on the personal table when given OP over
-vanilla TCP. New clients paired with the preceding build's server on Forge
-1.7.10, Forge 1.12.2 and Fabric 1.16.5 joined over both QUIC and Keel TCP
-without displaying an unnegotiated server section.
+vanilla TCP. On Forge 1.7.10, Forge 1.12.2 and Fabric 1.16.5, clients also
+joined older servers that lacked the feed. Both QUIC and Keel TCP kept the
+personal table visible without adding a server section.

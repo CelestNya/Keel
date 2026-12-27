@@ -2,12 +2,16 @@
 
 [Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#atm10-流量实测) · [How to measure your server](../measurement.md)
 
-The largest savings came from machines sending similar updates repeatedly.
-On a new flight path, more of the data described terrain the client had never seen.
-The tests below separate those workloads and distinguish live traffic from offline replay.
+| Question | Measurements | Comparison |
+|---|---|---|
+| How much data does a modpack send? | [All the Mods 10](#all-the-mods-10) | Vanilla and Keel at an industrial base and in a new world |
+| How much do small uploads cost? | [Compact uplink](uplink.md) | Original and compact Keel framing on identical packets |
+| How long does terrain processing take, and how much memory does the index use? | [Terrain replay](p16.md#follow-up-on-all-15-targets) | Codec timings and sender dictionary arrays across 15 builds and GTNH |
+| How does Keel handle poor connections? | [Simulated links](#fabric-1211-simulated-links) and [Java 8 outages](p16.md#java-8-outage-recheck) | Traffic, latency and recovery |
+| What happens on older Forge versions? | [GT New Horizons](p16.md#gt-new-horizons-284) and [Java 8 sessions](p16.md#live-java-8-sessions) | Login, terrain reuse and TCP compatibility |
 
-See [P1.6 measurements](p16.md) for the 15-target replay, GT New Horizons
-login checks and Forge TCP terrain results. The measurements below predate P1.6.
+The results below predate the terrain and compact upload changes. Live runs
+include differences in game activity. Replays hold the packet input fixed.
 
 ## All the Mods 10
 
@@ -166,7 +170,7 @@ We ran graphical clients and dedicated servers on Windows 11 x64, Java 8u451,
 AMD Ryzen 9 9950X and 96 GB RAM. Each loader used independent copies of its
 saved world, seed `20261227`, view distance 4 and vanilla compression threshold
 256 bytes. The player joined at `(256.5, 63, 256.5)`. Four seconds after joining,
-the server issued `tp KeelTest 32 115 32`, then disconnected the player five
+the server issued `tp <player> 32 115 32`, then disconnected the player five
 seconds later. Each transport ran once per target on loopback with offline test
 identities. Both sides had Keel installed. The vanilla run disabled both enhancements
 in the client configuration. The Keel runs used Zstd level 6 with a 1 MiB window,
