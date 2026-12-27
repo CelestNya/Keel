@@ -394,9 +394,17 @@ acknowledgement stall. Gaps also clear accumulated credit.
 
 The local refill rate ranges from 2 to 512 KiB per tick. Smoothed RTT minus
 minimum RTT approximates extra delay, including jitter and serialization.
-Below 30 ms the rate can grow when a batch used at least 70% of its
-budget. Below 10 ms it can double. Above 45 ms it falls, with a larger
-cut above 75 ms. After a cut
+On a variable path the minimum can be a brief trough. The local budget
+discounts the largest recent fall from a decaying RTT peak, capped at
+one third of the minimum RTT or 50 ms, whichever is smaller. Both the
+peak and the allowance decay by 1 ms per tick and reset after a scheduling gap.
+Repeated small falls do not add up. Shared egress and interaction limits
+still use the full delay.
+
+Below 30 ms of adjusted delay the rate can grow when a batch used at least
+70% of its budget. Only raw delays under 18 ms permit a probe larger than
+3.5%, including doubling below 10 ms. Above 45 ms of adjusted delay the
+rate falls, with a larger cut above 75 ms. After a cut
 the scheduler waits one smoothed RTT for feedback. These thresholds
 limit how much terrain the game puts ahead of play packets. QUIC still
 controls retransmissions and all packet transmission.

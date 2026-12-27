@@ -49,4 +49,43 @@ class TerrainBudgetTest {
         }
         assertEquals(240, total);
     }
+
+    @Test
+    void recurringRttSwingsDoNotStarveAnOtherwiseClearPath() {
+        // The smoothed RTT never reaches the minimum observed by QUIC.
+        int count = 0;
+        int delivered = 0;
+        for (int tick = 0; tick < 160; tick++) {
+            long rtt = 175_000 + 3_000 * Math.abs(tick % 32 - 16);
+            count = Math.min(2, budget.limit(tick, count * 2880L, rtt, 145_000, 2880));
+            delivered += count;
+        }
+        assertTrue(delivered >= 300, "Expected close to two chunks per tick, got " + delivered);
+    }
+
+    @Test
+    void aFallingRttAllowsOnlyGentleProbesAndGapsForgetIt() {
+        int count = budget.limit(1, 0, 270_000, 150_000, 1024);
+        assertEquals(12, count);
+        // A 60 ms excess after a fall is neither a new queue nor a clear path.
+        assertEquals(12, budget.limit(2, count * 1024L, 210_000, 150_000, 1024));
+        assertEquals(12, budget.limit(10, 0, 210_000, 150_000, 1024));
+        assertEquals(10, budget.limit(11, 12 * 1024L, 210_000, 150_000, 1024));
+    }
+
+    @Test
+    void persistentQueueWinsOverEarlierJitterAndSmallOscillations() {
+        int count = budget.limit(1, 0, 300_000, 150_000, 1024);
+        for (int tick = 2; tick <= 160; tick++) {
+            long rtt = 210_000 + (tick % 2) * 4_000;
+            count = budget.limit(tick, count * 1024L, rtt, 150_000, 1024);
+        }
+        assertTrue(count <= 3);
+    }
+
+    @Test
+    void aLargeRttDropCannotHideADeepQueue() {
+        int count = budget.limit(1, 0, 700_000, 180_000, 1024);
+        assertEquals(9, budget.limit(2, count * 1024L, 320_000, 180_000, 1024));
+    }
 }
