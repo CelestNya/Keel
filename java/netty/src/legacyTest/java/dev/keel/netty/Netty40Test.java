@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.net.DatagramSocket;
@@ -28,6 +29,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -51,11 +55,15 @@ class Netty40Test {
     }
 
     private Channel connect(int port) throws Exception {
+        return connect(port, config);
+    }
+
+    private Channel connect(int port, KeelConfig settings) throws Exception {
         ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
             @Override protected void initChannel(Channel channel) { initialized.incrementAndGet(); }
         };
         Bootstrap tcp = new Bootstrap().group(loops).channel(NioSocketChannel.class).handler(init);
-        return FallbackConnector.connect(tcp, host, port, config, init).sync().channel();
+        return FallbackConnector.connect(tcp, host, port, settings, init).sync().channel();
     }
 
     private static EmbeddedChannel protocol5(boolean server) {
@@ -132,11 +140,14 @@ class Netty40Test {
         }
     }
 
-    @Test void silentUdpSelectsTheRealTcpSocketOnce() throws Exception {
+    @Test void silentUdpSelectsTheRealTcpSocketOnce(@TempDir Path directory) throws Exception {
         try (ServerSocket tcp = new ServerSocket(0, 1, host);
-             DatagramSocket udp = new DatagramSocket(tcp.getLocalPort(), host)) {
+             DatagramSocket udp = new DatagramSocket(0, host)) {
+            // An ephemeral TCP port may already be in use by an unrelated UDP socket.
+            Path file = directory.resolve("keel.properties");
+            Files.write(file, Collections.singletonList("quic.port=" + udp.getLocalPort()));
             tcp.setSoTimeout(3000);
-            Channel channel = connect(udp.getLocalPort());
+            Channel channel = connect(tcp.getLocalPort(), KeelConfig.loadLegacy(file));
             try (Socket peer = tcp.accept()) {
                 assertTrue(channel instanceof NioSocketChannel);
                 assertEquals(1, initialized.get());

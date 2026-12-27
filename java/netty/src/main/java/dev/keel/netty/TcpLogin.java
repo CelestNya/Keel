@@ -45,6 +45,12 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
         CompletableFuture<Void> waiting = new CompletableFuture<>();
         channel.eventLoop().execute(() -> {
             if (!channel.isActive()) return;
+            // Our query is already framed. A mod that installed vanilla compression
+            // first expects a data-length field, so stay on the existing TCP stream.
+            if (channel.pipeline().get("compress") != null || channel.pipeline().get("decompress") != null) {
+                waiting.complete(null);
+                return;
+            }
             try {
                 channel.pipeline().addAfter("splitter", NAME, new TcpLogin(config, waiting));
                 ByteBuf query = channel.alloc().buffer(16);

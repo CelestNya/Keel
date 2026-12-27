@@ -112,6 +112,14 @@ first compressed frame arrived together. A channel owns one native session.
 Pending write promises follow their compressed batches through Netty's
 coalescing queue. The queue drains at 256 KiB or flush without a timer.
 
+With Fabric Networking API on 1.20.1, 1.21.1, 26.2 and 26.3, the first
+query tick can enable zlib before Minecraft verifies login. The optional
+Fabric hook starts negotiation before this tick. Both login sites share
+one result, including a decline. An active Keel session skips the early
+compression packet and its callback. If a TCP pipeline already contains
+`compress` or `decompress` when the query task runs, it keeps the existing
+framing and sends no Keel query. Protocol 778 uses its own options exchange.
+
 ## Play compression
 
 `dev.keel.netty.play` operates between packet serialization and length
@@ -179,7 +187,10 @@ IDs. The server indexes candidates by CRC32 and compares exact bytes.
 The FIFO grows its slot array from 256 to 8192 entries. Live IDs form a
 contiguous interval from the oldest retained ID up to the next insertion,
 wrapping from 2,147,483,647 to 1. Range checks replace the full ID array.
-Senders keep 8192 bucket heads and grow previous-ID and key arrays with the slots.
+Senders keep 2048 bucket heads. Each slot stores a 32-bit key and the
+16-bit distance to its predecessor. Distances of 8192 or more can only
+refer to evicted slots. Zero ends the chain. Bucket heads reset at ID wrap,
+so a link never needs to cross that boundary.
 Chains run newest first. A stale ID ends the search because
 FIFO eviction invalidates all older entries. A 16-probe limit bounds work
 on collisions. A miss sends a literal; receivers need no hash index.
@@ -198,8 +209,11 @@ keep the literal unchanged. The two-byte prefix on a complete light layer
 selects low-nibble-first decoding. Standalone light updates are unaffected.
 
 Rust `codec::grid` models axis and diagonal matches and adapts to changing
-local distributions by halving counts. Light rows can repeat a previous row
-or predict a level one step from the brightest neighbour. Java handles
+local distributions by halving counts. Counts stay below 128, so a small
+constant reciprocal table and the high half of a product compute the exact
+same split as integer division. The format stays the same.
+Light rows can repeat a previous row or predict a level one step from the
+brightest neighbour. Java handles
 framing and the density check. Each `PaletteCodec` reuses an 8 KiB direct
 buffer split into separate input and output halves. One JNI call transforms
 the packed grid with fresh stack-local history and counters. A zero result

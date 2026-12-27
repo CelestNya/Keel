@@ -21,10 +21,13 @@ final class ChunkDictionary {
     // The decoder resolves IDs directly and never needs a hash table. On the
     // sender, a bucket starts with the newest ID and follows older live IDs.
     private static final int INITIAL = 256;
+    // Four live entries per bucket on average at capacity. The probe bound still
+    // limits collision work, and only the sender uses this index.
+    private static final int BUCKETS = SLOTS / 4;
 
     private static final class Index {
-        final int[] heads = new int[SLOTS];
-        int[] previous = new int[INITIAL];
+        final int[] heads = new int[BUCKETS];
+        short[] previous = new short[INITIAL];
         int[] keys = new int[INITIAL];
         final CRC32 hash = new CRC32();
     }
@@ -57,7 +60,7 @@ final class ChunkDictionary {
         index.hash.reset();
         index.hash.update(bytes);
         int key = (int) index.hash.getValue();
-        int bucket = (key ^ (key >>> 16)) & (SLOTS - 1);
+        int bucket = (key ^ (key >>> 16)) & (BUCKETS - 1);
         int id = index.heads[bucket];
         // FIFO eviction invalidates the entire older tail. No unlink or tombstones.
         // Cap collision work even for pathological input. A miss only costs a literal.
@@ -67,13 +70,17 @@ final class ChunkDictionary {
                 if (Arrays.equals(bytes, slots[slot])) return id;
                 break;
             }
-            id = index.previous[slot];
+            int distance = index.previous[slot];
+            if (distance == 0) break;
+            id -= distance;
         }
         if (insertOnMiss) {
             ensureSlot();
             int slot = next % SLOTS;
             index.keys[slot] = key;
-            index.previous[slot] = index.heads[bucket];
+            // Heads reset on ID wrap. Only distances within one FIFO can be live.
+            int distance = next - index.heads[bucket];
+            index.previous[slot] = (short) (distance < SLOTS ? distance : 0);
             index.heads[bucket] = next;
             acceptLiteral(bytes);
         }

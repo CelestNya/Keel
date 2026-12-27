@@ -107,7 +107,7 @@ class ChunkCodecTest {
     @Test
     void indexTracksCollidingSlotsAcrossFifoEvictions() {
         ChunkDictionary dictionary = new ChunkDictionary(true);
-        // Distinct CRC32 keys with the same folded bucket, 5583.
+        // Distinct CRC32 keys with the same folded bucket.
         byte[] older = {96, 3};
         byte[] newer = {0, 8};
         assertEquals(0, dictionary.intern(older));
@@ -121,6 +121,25 @@ class ChunkCodecTest {
         assertEquals(2, dictionary.lookup(newer));
         assertThrows(CorruptedFrameException.class, () -> dictionary.resolve(1));
         assertSame(newer, dictionary.resolve(2));
+    }
+
+    @Test
+    void relativeLinksReachTheOldestLiveSlotAndStopAtEviction() {
+        ChunkDictionary dictionary = new ChunkDictionary(false);
+        byte[] older = {96, 3};
+        byte[] newer = {0, 8};
+        dictionary.intern(older);
+        byte[] filler = {1};
+        for (int i = 2; i < ChunkDictionary.SLOTS; i++) dictionary.acceptLiteral(filler);
+        dictionary.intern(newer);
+        assertEquals(1, dictionary.lookup(older));
+        assertEquals(ChunkDictionary.SLOTS, dictionary.lookup(newer));
+        dictionary.acceptLiteral(filler);
+        assertEquals(0, dictionary.lookup(older));
+        for (int i = 0; i < 65536; i++) dictionary.acceptLiteral(filler);
+        assertEquals(0, dictionary.intern(older));
+        assertEquals(0, dictionary.lookup(newer));
+        assertSame(older, dictionary.resolve(dictionary.lookup(older)));
     }
 
     @Test

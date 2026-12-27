@@ -8,6 +8,29 @@ const GRADIENT: usize = DIAGONAL + 24;
 const REPEAT_ROW: usize = GRADIENT + 16;
 const TREE: usize = REPEAT_ROW + 1;
 
+// Counts are rescaled at 128. For n = width * zeros < 2^39 and 2 <= d < 128,
+// rounding 2^64 / d up adds less than 2^-25 to n / d. The next integer is
+// at least 1/d away, so the high half of the product is the exact quotient.
+const RECIPROCAL: [u64; 128] = {
+    let mut table = [0; 128];
+    let mut d = 2;
+    while d < table.len() {
+        table[d] = u64::MAX / d as u64 + 1;
+        d += 1;
+    }
+    table
+};
+
+#[inline(always)]
+fn scaled_width(width: u32, zeros: u8, total: u8) -> u32 {
+    let product = u64::from(width) * u64::from(zeros);
+    let reciprocal = RECIPROCAL[usize::from(total)];
+    // zeros < total, so the result is smaller than width (or zero).
+    #[allow(clippy::cast_possible_truncation)]
+    let result = ((u128::from(product) * u128::from(reciprocal)) >> 64) as u32;
+    result
+}
+
 // Specialize the same sequence of binary decisions for reading and writing.
 struct Coder<'a, const READ: bool> {
     low: u32,
@@ -23,11 +46,7 @@ impl<const READ: bool> Coder<'_, READ> {
     #[inline(always)]
     fn bit(&mut self, context: usize, value: bool) -> Option<bool> {
         let (zeros, total) = &mut self.counts[context];
-        let width = u64::from(self.high - self.low);
-        let delta = width * u64::from(*zeros) / u64::from(*total);
-        // The zero count is strictly smaller than the total, so the split fits.
-        #[allow(clippy::cast_possible_truncation)]
-        let split = self.low + delta as u32;
+        let split = self.low + scaled_width(self.high - self.low, *zeros, *total);
         let one = if READ { self.code > split } else { value };
         *total += 2;
         if one {
@@ -236,6 +255,25 @@ pub fn transform(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_matches_division_for_all_model_counts() {
+        for total in 2..128u8 {
+            for zeros in 1..total {
+                let check = |width: u32| {
+                    let expected = u64::from(width) * u64::from(zeros) / u64::from(total);
+                    assert_eq!(u64::from(scaled_width(width, zeros, total)), expected);
+                };
+                // Sweep every remainder at both ends of the 32-bit range.
+                for offset in 0..u32::from(total) {
+                    check(offset);
+                    check(u32::MAX - offset);
+                }
+                check(1 << 31);
+                check(0x1234_5678);
+            }
+        }
+    }
 
     #[test]
     fn grids_require_exact_lengths_and_canonical_termination() {

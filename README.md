@@ -53,7 +53,11 @@ Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#run
 
 Java 8 builds default to Zstd level 6 with a 1 MiB window. Existing settings are preserved. If you tested an earlier build, check `chunkCache.enabled` and `compression.play` on both sides.
 
-**[P1.6 measurements](docs/benchmarks/p16.md) · Unreleased.** Replaying the same packets against the previous build reduced downlink stream bytes by 36.85% on Forge 1.7.10 and 2.47% on GT New Horizons 2.8.4. Bulk terrain encoding trades extra CPU time for bandwidth. All 14 targets in the comparison used smaller dictionary arrays. Fabric 26.2 was added after that comparison. The measurements cover these recordings only.
+**[P1.6 measurements](docs/benchmarks/p16.md) · Unreleased.** Replaying the same packets against the previous build reduced downlink stream bytes by 36.85% on Forge 1.7.10 and 2.47% on GT New Horizons 2.8.4. Bulk terrain encoding trades extra CPU time for bandwidth. The measurements cover these recordings only.
+
+A [follow-up replay](docs/benchmarks/p16.md#follow-up-on-all-15-targets) against `453b50a` covered all 15 targets and GTNH. Terrain encoding took 13.4–24.0% less time and decoding took 16.2–21.5% less. Sender dictionary arrays used 24.5–40 KiB less per connection. Compressed stream bytes matched on each trace. These figures cover the terrain codec and index arrays only.
+
+All five Fabric 26.2 recordings produced matching streams with LAN Fix 2, `453b50a` and this test build. Terrain reuse cut downlink bytes by 0.87% and 1.09% on two GTNH TCP recordings with identical packet input per pair, excluding the registration marker and uplink offers.
 
 On 1.7.10 a server tick could remove a connection before Netty finished opening it. Keel now registers it after activation. This fixed a login timeout reproduced on both QUIC and TCP in GT New Horizons.
 

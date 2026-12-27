@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "dev.keel.mc.fabric.mixin",
   "compatibilityLevel": "JAVA_${java}",
-  "mixins": [${minecraft == '26.2' ? '"FabricLoginMixin"' : ''}],
+  "mixins": [${minecraft != '26.4' ? '"FabricLoginMixin"' : ''}],
   "client": ["ClientLanguageMixin"],
   "injectors": {
     "defaultRequire": 1

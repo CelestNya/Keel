@@ -16,6 +16,8 @@ traffic overlays, diagnostics, traces and vanilla TCP fallback.
 
 ### P1.6
 
+- Reduced grid coding time and sender index storage. The [15-target replay](docs/benchmarks/p16.md#follow-up-on-all-15-targets) reports both costs separately.
+- Extended the early login negotiation fix to Fabric API on 1.20.1, 1.21.1 and 26.3. If another mod has already installed vanilla packet compression, Keel skips its TCP upgrade query.
 - Fixed an intermittent Forge 1.7.10 login timeout on TCP and QUIC. The server now publishes remote connections after channel activation.
 - Added terrain negotiation to Forge TCP on 1.7.10 and 1.12.x. Both sides must enable TCP and the terrain cache.
 - Added optional 1.7.10 bulk terrain layers, including the wide layout used by GT New Horizons. The client preserves inflated bytes, coordinates and masks. The local zlib stream can differ.

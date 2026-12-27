@@ -18,7 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "net.fabricmc.fabric.impl.networking.server.ServerLoginNetworkAddon", remap = false)
 abstract class FabricLoginMixin {
-    @Shadow @Final private ServerLoginPacketListenerImpl listener;
+    // Fabric API before the unobfuscated releases uses the name "handler".
+    @Shadow(aliases = "handler") @Final private ServerLoginPacketListenerImpl listener;
     @Shadow @Final private Connection connection;
 
     @Inject(method = "queryTick", at = @At("HEAD"), cancellable = true)

@@ -6,7 +6,7 @@ The largest savings came from machines sending similar updates repeatedly.
 On a new flight path, more of the data described terrain the client had never seen.
 The tests below separate those workloads and distinguish live traffic from offline replay.
 
-See [P1.6 measurements](p16.md) for the latest 14-target replay, GT New Horizons
+See [P1.6 measurements](p16.md) for the 15-target replay, GT New Horizons
 login checks and Forge TCP terrain results. The measurements below predate P1.6.
 
 ## All the Mods 10

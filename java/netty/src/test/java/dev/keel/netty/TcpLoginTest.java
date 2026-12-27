@@ -71,6 +71,19 @@ class TcpLoginTest {
         });
     }
 
+    @Test void compressionInstalledBeforeTheQueryKeepsVanillaFraming() {
+        for (String name : new String[]{"compress", "decompress"}) {
+            CompletableFuture<Void> pending = TcpLogin.query(server, KeelConfig.DEFAULTS);
+            server.pipeline().addLast(name, new io.netty.channel.ChannelInboundHandlerAdapter());
+            server.runPendingTasks();
+            assertTrue(pending.isDone());
+            assertFalse(KeelSession.active(server));
+            assertNull(server.readOutbound());
+            assertTrue(server.isOpen());
+            server.pipeline().remove(name);
+        }
+    }
+
     private CompletableFuture<Void> query() {
         CompletableFuture<Void> waiting = TcpLogin.query(server, KeelConfig.DEFAULTS);
         server.runPendingTasks();
