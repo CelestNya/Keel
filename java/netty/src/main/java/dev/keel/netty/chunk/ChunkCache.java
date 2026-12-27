@@ -28,6 +28,7 @@ public final class ChunkCache {
     static final int HEADER = 5 + 2 * Integer.BYTES + Short.BYTES;
     static final int TOKEN_BYTES = Short.BYTES + Integer.BYTES;
     static final int REVISIT = 0x2000;
+    static final int LAYERS = 0x1000;
     private static final AttributeKey<ChunkCache> KEY = NettyTransport.key("keel:chunk_cache");
     private static final AttributeKey<Format> FORMAT = NettyTransport.key("keel:chunk_layout");
 
@@ -39,6 +40,7 @@ public final class ChunkCache {
     private final boolean heightmaps;
     private final boolean extended;
     private ChunkEncoder encoder;
+    private AnvilLayers layers;
     private TerrainManifest manifest;
     private TerrainSnapshot snapshot;
     private TerrainStore store;
@@ -75,6 +77,10 @@ public final class ChunkCache {
                 cache.store.save(cache.snapshot.entries());
             }
         });
+    }
+
+    static boolean supportsLayers(Channel channel) {
+        return format(channel) == Format.ANVIL && KeelSession.supports(channel, NativeSession.CAPABILITY_ANVIL_LAYERS);
     }
 
     /** Start disk I/O after login succeeds. A slow disk never holds up the game. */
@@ -120,8 +126,9 @@ public final class ChunkCache {
     }
 
     private void announce(Channel channel, List<TerrainRange> entries) {
-        // Already length-prefixed: bypass the prepender, but not TCP compression/encryption.
-        ChannelHandlerContext ctx = channel.pipeline().context("prepender");
+        // Forge TCP keeps vanilla packet compression. Feed it a complete, unframed record.
+        boolean compressed = channel.pipeline().get("compress") != null;
+        ChannelHandlerContext ctx = channel.pipeline().context(compressed ? "encoder" : "prepender");
         if (ctx == null) ctx = channel.pipeline().context(ChunkDecoder.class);
         if (ctx == null || !channel.isActive()) {
             return;
@@ -129,12 +136,15 @@ public final class ChunkCache {
         byte[] ids = TerrainManifest.identifiers(entries);
         int length = 5 + ids.length;
         ByteBuf frame = ctx.alloc().buffer(length + 3);
-        int value = length;
-        while (value >= 128) {
-            frame.writeByte(value | 128);
-            value >>>= 7;
+        if (!compressed) {
+            int value = length;
+            while (value >= 128) {
+                frame.writeByte(value | 128);
+                value >>>= 7;
+            }
+            frame.writeByte(value);
         }
-        frame.writeByte(value).writeInt(-1).writeByte(15);
+        frame.writeInt(-1).writeByte(15);
         frame.writeBytes(ids);
         stats.manifest(length);
         ctx.writeAndFlush(frame).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
@@ -145,10 +155,13 @@ public final class ChunkCache {
         ChunkCache cache = channel.attr(KEY).get();
         if (cache != null && cache.manifest != null && eligible(packet.readableBytes())) {
             long started = System.nanoTime();
-            ChunkLayout layout = ChunkLayout.parse(packet, skyLayers, blockLayers, format);
-            if (layout == null) {
-                return;
+            ChunkLayout layout = null;
+            if (format == Format.BULK && supportsLayers(channel)) {
+                if (cache.layers == null) cache.layers = new AnvilLayers();
+                layout = cache.layers.pack(packet);
             }
+            if (layout == null) layout = ChunkLayout.parse(packet, skyLayers, blockLayers, format);
+            if (layout == null) return;
             if (cache.encoder == null) {
                 cache.encoder = new ChunkEncoder(cache.manifest, TerrainHistory.of(channel), cache.heightmaps, cache.extended);
             }

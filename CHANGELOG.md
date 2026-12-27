@@ -10,6 +10,15 @@ The Java 8 builds support QUIC with streaming Zstd on Forge 1.7.10, 1.12.1,
 All five support terrain snapshots, packet transforms, nearby chunk priority,
 traffic overlays, diagnostics, traces and vanilla TCP fallback.
 
+### P1.6
+
+- Fixed an intermittent Forge 1.7.10 login timeout on TCP and QUIC. The server now publishes remote connections after channel activation.
+- Added terrain negotiation to Forge TCP on 1.7.10 and 1.12.x. Both sides must enable TCP and the terrain cache.
+- Added optional 1.7.10 bulk terrain layers, including the wide layout used by GT New Horizons. The client preserves inflated bytes, coordinates and masks. The local zlib stream can differ.
+- Reduced per-connection dictionary storage across all 14 targets. See [A/B measurements and CPU trade-offs](docs/benchmarks/p16.md).
+
+### Features
+
 - **Connections:** QUIC and TCP can connect in parallel on Netty 4.1 and later. Players without Keel can use vanilla TCP. QUIC supports route migration and session recovery after short outages.
 - **Compression:** Streaming Zstd reuses data across packets. Lossless encodings cover terrain, light, entity updates and repeated mod channel names.
 - **Terrain:** Clients can reuse cached terrain across visits. Servers prioritize nearby chunks. Versions with chunk batch acknowledgements also account for travel direction and pace loading during interactions.

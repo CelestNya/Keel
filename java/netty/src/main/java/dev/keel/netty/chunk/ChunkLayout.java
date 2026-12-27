@@ -18,6 +18,15 @@ final class ChunkLayout {
     private int count;
     private ChunkHeader header;
     private long legacyPosition;
+    boolean layers;
+
+    static ChunkLayout layers(long position, int header) {
+        ChunkLayout layout = new ChunkLayout();
+        layout.layers = true;
+        layout.legacyPosition = position;
+        layout.append(header, false);
+        return layout;
+    }
 
     long position() {
         return header == null ? legacyPosition : header.position;

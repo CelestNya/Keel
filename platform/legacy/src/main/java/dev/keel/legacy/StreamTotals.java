@@ -33,6 +33,9 @@ public final class StreamTotals {
         /*metrics.legacyPayloads();
         *///?}
         LegacyPackets packets = new LegacyPackets(metrics);
+        //? if <1.13 {
+        /*packets.negotiation = dev.keel.netty.ForgeTerrain.start(channel, server, LegacyNetwork.settings());
+        *///?}
         channel.attr(KEY).set(packets);
         if (server) servers.add(packets);
         //? if <1.8 {

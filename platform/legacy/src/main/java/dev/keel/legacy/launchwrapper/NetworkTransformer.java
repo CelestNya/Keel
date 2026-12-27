@@ -22,6 +22,11 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
 
     @Override public byte[] transform(String name, String mapped, byte[] bytes) {
         boolean server = "net.minecraft.network.NetworkSystem".equals(mapped);
+        //? if <1.8 {
+        /*boolean remote = "net.minecraft.network.NetworkSystem$1".equals(mapped);
+        *///?} else {
+        boolean remote = false;
+        //?}
         boolean client = "net.minecraft.network.NetworkManager".equals(mapped);
         boolean login = "net.minecraft.server.network.NetHandlerLoginServer".equals(mapped);
         boolean encoder = "net.minecraft.util.MessageSerializer".equals(mapped) || "net.minecraft.network.NettyPacketEncoder".equals(mapped);
@@ -35,7 +40,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
         boolean bulk = "net.minecraft.server.management.PlayerManager".equals(mapped);
         boolean shared = "net.minecraft.server.management.PlayerChunkMap".equals(mapped);
         boolean keepAlive = "net.minecraft.network.NetHandlerPlayServer".equals(mapped);
-        if (bytes == null || !(server || client || login || encoder || decoder || commands || gui || options
+        if (bytes == null || !(server || remote || client || login || encoder || decoder || commands || gui || options
                 || bulk || shared || keepAlive || debug || hudText || keyboard)) return bytes;
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
@@ -43,6 +48,22 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
             @Override public MethodVisitor visitMethod(int access, String method, String desc,
                                                        String signature, String[] exceptions) {
                 MethodVisitor original = super.visitMethod(access, method, desc, signature, exceptions);
+                //? if <1.8 {
+                /*if (remote && method.equals("initChannel") && desc.equals("(Lio/netty/channel/Channel;)V")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
+                            if (op == INVOKEINTERFACE && owner.equals("java/util/List") && call.equals("add")
+                                    && type.equals("(Ljava/lang/Object;)Z")) {
+                                super.visitVarInsn(ALOAD, 1);
+                                super.visitMethodInsn(INVOKESTATIC, HOOKS, "deferRegistration",
+                                        "(Ljava/util/List;Ljava/lang/Object;Lio/netty/channel/Channel;)Z", false);
+                                return;
+                            }
+                            super.visitMethodInsn(op, owner, call, type, itf);
+                        }
+                    };
+                }
+                *///?}
                 if (debug && method.equals("call") && desc.equals("()Ljava/util/List;")) {
                     return new MethodVisitor(ASM5, original) {
                         @Override public void visitInsn(int op) {
@@ -189,6 +210,15 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                             super.visitVarInsn(ALOAD, 1);
                             super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/StreamTotals", "install", desc, false);
                         }
+                        //? if <1.8 {
+                        /*@Override public void visitInsn(int op) {
+                            if (op == RETURN) {
+                                super.visitVarInsn(ALOAD, 1);
+                                super.visitMethodInsn(INVOKESTATIC, HOOKS, "finishRegistration", desc, false);
+                            }
+                            super.visitInsn(op);
+                        }
+                        *///?}
                     };
                 }
                 if (client && method.equals("func_150727_a") && desc.equals("(Ljavax/crypto/SecretKey;)V")) {

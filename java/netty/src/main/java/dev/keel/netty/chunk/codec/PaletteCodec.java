@@ -13,7 +13,12 @@ public final class PaletteCodec {
     public static final int LEGACY_GRID = 0x8000;
     private static final int CELLS = 4096;
     private static final int HEADER = 4;
-    private final NativeGrid grid = new NativeGrid();
+    private NativeGrid grid;
+
+    private NativeGrid grid() {
+        if (grid == null) grid = new NativeGrid();
+        return grid;
+    }
 
     /** Returns the exact number of packed bytes for supported widths, or zero. */
     public static int packedSize(int bits) {
@@ -45,7 +50,7 @@ public final class PaletteCodec {
         if (!predictable(input, offset, end, bits, mask)) {
             return section;
         }
-        grid.input(size).put(section, offset, size);
+        grid().input(size).put(section, offset, size);
         ByteBuffer result = grid.transform(bits, light, false);
         int compressed = result.remaining();
         if (compressed == 0) return section;
@@ -92,7 +97,7 @@ public final class PaletteCodec {
         }
         byte[] section = new byte[length];
         in.readBytes(section, 0, offset);
-        in.readBytes(grid.input(compressed));
+        in.readBytes(grid().input(compressed));
         ByteBuffer result = grid.transform(bits, light, true);
         if (result.remaining() != size) throw new CorruptedFrameException("Invalid palette stream");
         result.get(section, offset, size);

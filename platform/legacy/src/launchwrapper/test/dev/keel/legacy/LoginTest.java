@@ -28,6 +28,8 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -40,7 +42,23 @@ public class LoginTest {
         public Handler(Cipher cipher) {}
     }
 
-    public static class Manager {
+    public static class Remote {
+        public final List<Object> managers = new ArrayList<>();
+        public Object entry;
+
+        public void initChannel(Channel channel) {
+            managers.add(entry);
+        }
+    }
+
+    public static class Manager extends ChannelInboundHandlerAdapter {
+        public boolean reject;
+
+        @Override public void channelActive(ChannelHandlerContext ctx) {
+            if (reject) throw new IllegalStateException("Failed to initialize");
+            channel = ctx.channel();
+        }
+
         public Channel channel;
         public boolean encrypted;
 
@@ -62,13 +80,17 @@ public class LoginTest {
 
         Fixture() throws Exception {
             super(LoginTest.class.getClassLoader());
-            String name = Manager.class.getName();
+            manager = transform(Manager.class, "net.minecraft.network.NetworkManager");
+        }
+
+        Class<?> transform(Class<?> type, String mapped) throws Exception {
+            String name = type.getName();
             try (InputStream input = getResourceAsStream(name.replace('.', '/') + ".class")) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 byte[] buf = new byte[4096];
                 for (int n; (n = input.read(buf)) >= 0;) bytes.write(buf, 0, n);
-                byte[] result = new NetworkTransformer().transform(name, "net.minecraft.network.NetworkManager", bytes.toByteArray());
-                manager = defineClass(name, result, 0, result.length);
+                byte[] result = new NetworkTransformer().transform(name, mapped, bytes.toByteArray());
+                return defineClass(name, result, 0, result.length);
             }
         }
 
@@ -77,6 +99,41 @@ public class LoginTest {
             manager.getField("channel").set(instance, channel);
             manager.getMethod("func_150727_a", SecretKey.class).invoke(instance, new SecretKeySpec(new byte[16], "AES"));
             assertTrue(manager.getField("encrypted").getBoolean(instance));
+        }
+    }
+
+    @Test void tickBetweenInitializerAndChannelActiveCannotDiscardANewConnection() throws Exception {
+        for (boolean reject : new boolean[]{true, false}) {
+            Fixture fixture = new Fixture();
+            Class<?> remote = fixture.transform(Remote.class, "net.minecraft.network.NetworkSystem$1");
+            Object initializer = remote.getConstructor().newInstance();
+            ChannelInboundHandlerAdapter entry = (ChannelInboundHandlerAdapter) fixture.manager.getConstructor().newInstance();
+            fixture.manager.getField("reject").set(entry, reject);
+            remote.getField("entry").set(initializer, entry);
+            List<?> managers = (List<?>) remote.getField("managers").get(initializer);
+            EmbeddedChannel channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+            try {
+                remote.getMethod("initChannel", Channel.class).invoke(initializer, channel);
+                if (!dev.keel.netty.NettyTransport.FIXED_ENTITY_IDS) {
+                    assertSame(entry, managers.get(0), "1.12 keeps its own registration");
+                    continue;
+                }
+                assertTrue(managers.isEmpty(), "a tick here must not see the unbound manager");
+                channel.pipeline().addLast("packet_handler", entry);
+                ChannelHandlerContext ctx = channel.pipeline().context("packet_handler");
+                if (reject) {
+                    assertThrows(IllegalStateException.class, () -> entry.channelActive(ctx));
+                    assertTrue(managers.isEmpty());
+                } else {
+                    entry.channelActive(ctx);
+                    assertSame(channel, fixture.manager.getField("channel").get(entry));
+                    assertSame(entry, managers.get(0));
+                    entry.channelActive(ctx);
+                    assertEquals(1, managers.size());
+                }
+            } finally {
+                channel.finish();
+            }
         }
     }
 

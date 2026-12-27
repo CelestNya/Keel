@@ -22,6 +22,15 @@ loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 
 ## Java 8 targets
 
+On Forge 1.7.10 the remote initializer normally publishes a network manager
+before Netty binds its channel. A tick in that interval sees a closed connection,
+removes it and stops draining login packets. This can happen even after the
+transport accepts a connection. Keel defers that insertion until the normal
+return from `NetworkManager.channelActive`, after Minecraft has set the channel,
+address and handshake state. The original synchronized list still owns the
+connection. TCP and QUIC share this path. Local channels and newer versions
+keep their original registration order.
+
 Forge 1.7.10 and 1.12.x use an FML core plugin. On 1.16.5, Fabric and Forge
 use production-name mixins. All reuse Minecraft's initializers, loader handshakes
 and login ciphers. `LegacyPackets` measures serialized bytes before applying the
@@ -30,7 +39,9 @@ player name and dimension. `TrackingOrder` sorts the pending per-player list on
 1.7.10 and the shared load and delivery queues on 1.12.x. On 1.16.5 it defers
 only additions until the current tracking call returns. No packets are held
 across ticks. The game has no chunk batch acknowledgements on these versions.
-They default to Zstd level 6 with a 1 MiB window in each direction. See the
+QUIC and 1.16.5 enhanced TCP default to Zstd level 6 with a 1 MiB window
+in each direction. Forge 1.7.10 and 1.12.x can negotiate [terrain over TCP](protocol.md#forge-tcp-terrain)
+without replacing Minecraft framing or compression. See the
 [Java 8 measurements](benchmarks/README.md#java-8-login-and-teleport) for context sizes.
 
 Minecraft supplies Netty. On 4.0.10, `NettyTransport` accounts for writes on
@@ -138,9 +149,13 @@ flight stay valid. See [storage and privacy](configuration.md#storage-and-privac
 
 The platform identifies `ClientboundLevelChunkWithLightPacket` by class. The
 server records the original bytes and passes the serialized packet to the
-cache before length framing. The client restores it immediately after the
-vanilla length splitter. Both the Minecraft decoder and trace writer therefore
-see the normal packet.
+cache before length framing. The client restores the packet after length
+splitting and, on Forge terrain TCP, after any vanilla decompression.
+For [protocol 5 bulk layers](protocol.md#protocol-5-bulk-layers) the client
+builds a local zlib stream with stored blocks. The Minecraft decoder sees
+the same inflated terrain. Client trace bytes may differ from the server's.
+A single idle inflation buffer of up to 1,639,680 bytes can be reused by
+the next sender. Active senders always have separate buffers.
 
 ### Semantic ranges
 
@@ -161,9 +176,11 @@ metadata, or 10 MiB with `chunkCache.retention` negotiated. This retains
 serialized ranges, not live chunks or tickets. Unloads, tracking and simulation
 are unchanged. Fully reused session ranges can omit lengths and consecutive
 IDs. The server indexes candidates by CRC32 and compares exact bytes.
-The FIFO stores payloads and full IDs in parallel arrays. Only senders
-allocate the three 8192-element integer arrays for bucket heads, previous
-IDs and keys. Chains run newest first. A stale ID ends the search because
+The FIFO grows its slot array from 256 to 8192 entries. Live IDs form a
+contiguous interval from the oldest retained ID up to the next insertion,
+wrapping from 2,147,483,647 to 1. Range checks replace the full ID array.
+Senders keep 8192 bucket heads and grow previous-ID and key arrays with the slots.
+Chains run newest first. A stale ID ends the search because
 FIFO eviction invalidates all older entries. A 16-probe limit bounds work
 on collisions. A miss sends a literal; receivers need no hash index.
 Transport recovery replays missing stream bytes in order, preserving this FIFO.

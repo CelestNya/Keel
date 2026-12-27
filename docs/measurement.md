@@ -116,9 +116,10 @@ a Keel name can appear under the loader's intermediary class name.
 Use an isolated world and a dedicated server bound to `127.0.0.1`. Install the
 matching production JAR on both sides. Check `/keel status`, then join with a
 graphical client and confirm the player's transport in `/keel stats`. Repeat
-with `quic.enabled=false` on the client for **Keel TCP** (1.16.5 and later),
-then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.x both
-of these cases use **Vanilla TCP**. Restart the client between runs.
+with `quic.enabled=false` on the client for **Keel TCP**,
+then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.x
+look for `Keel TCP terrain` in the log. These versions keep vanilla framing and
+use only negotiated terrain records on TCP. Restart the client between runs.
 
 For a single player, compare the increase in `level_chunk_with_light` from
 `/keel packets sent` with the current session's transformed count in
@@ -132,7 +133,10 @@ also check the client for disconnects and rendering errors.
 ## Checking the HUD estimate
 
 The Keel stream counters are measured. On 1.7.10 the baseline counts serialized
-bytes and framing, including the game's own compressed chunk data. On newer
+bytes and framing, including the sender's original zlib size. For negotiated
+bulk layers the client trace contains a local zlib stream with stored blocks.
+Use the server trace for bandwidth comparisons. Compare inflated bytes, masks,
+coordinates and the sky flag when validating a client trace. On newer
 versions the vanilla comparison assumes a 256-byte
 Minecraft compression threshold. The sampler counts small packets with their headers
 and tries to compress the first two eligible packets per type and direction, then one

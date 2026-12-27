@@ -26,6 +26,7 @@ public final class NativeSession implements AutoCloseable {
     public static final int CAPABILITY_PAYLOAD_CACHE = 256;
     public static final int CAPABILITY_REGIONAL_OFFERS = 512;
     public static final int CAPABILITY_SERVER_TRAFFIC = 1024;
+    public static final int CAPABILITY_ANVIL_LAYERS = 2048;
 
     private long handle;
 

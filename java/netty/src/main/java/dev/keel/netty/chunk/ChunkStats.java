@@ -2,6 +2,11 @@ package dev.keel.netty.chunk;
 
 /** One event-loop writer. Readers on other threads may observe slightly stale counters. */
 public final class ChunkStats {
+    // Consumed synchronously by the packet observer on this event loop.
+    int originalBulkSize;
+
+    public int originalBulkSize() { return originalBulkSize; }
+
     private volatile long packets;
     private volatile long blocks;
     private volatile long hits;

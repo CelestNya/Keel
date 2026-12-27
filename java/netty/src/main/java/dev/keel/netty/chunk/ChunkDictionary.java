@@ -20,15 +20,16 @@ final class ChunkDictionary {
 
     // The decoder resolves IDs directly and never needs a hash table. On the
     // sender, a bucket starts with the newest ID and follows older live IDs.
+    private static final int INITIAL = 256;
+
     private static final class Index {
         final int[] heads = new int[SLOTS];
-        final int[] previous = new int[SLOTS];
-        final int[] keys = new int[SLOTS];
+        int[] previous = new int[INITIAL];
+        int[] keys = new int[INITIAL];
         final CRC32 hash = new CRC32();
     }
 
-    private final byte[][] slots = new byte[SLOTS][];
-    private final int[] ids = new int[SLOTS];
+    private byte[][] slots = new byte[INITIAL][];
     private Index index;
     private int next = 1;
     private int oldest = 1;
@@ -49,7 +50,10 @@ final class ChunkDictionary {
     }
 
     private int find(byte[] bytes, boolean insertOnMiss) {
-        if (index == null) index = new Index();
+        if (index == null) {
+            index = new Index();
+            resizeIndex();
+        }
         index.hash.reset();
         index.hash.update(bytes);
         int key = (int) index.hash.getValue();
@@ -57,7 +61,7 @@ final class ChunkDictionary {
         int id = index.heads[bucket];
         // FIFO eviction invalidates the entire older tail. No unlink or tombstones.
         // Cap collision work even for pathological input. A miss only costs a literal.
-        for (int probes = 0; probes < 16 && id != 0 && ids[id % SLOTS] == id; probes++) {
+        for (int probes = 0; probes < 16 && live(id); probes++) {
             int slot = id % SLOTS;
             if (index.keys[slot] == key) {
                 if (Arrays.equals(bytes, slots[slot])) return id;
@@ -66,6 +70,7 @@ final class ChunkDictionary {
             id = index.previous[slot];
         }
         if (insertOnMiss) {
+            ensureSlot();
             int slot = next % SLOTS;
             index.keys[slot] = key;
             index.previous[slot] = index.heads[bucket];
@@ -76,26 +81,45 @@ final class ChunkDictionary {
     }
 
     void acceptLiteral(byte[] bytes) {
+        ensureSlot();
         while (slots[next % SLOTS] != null || retained + bytes.length > limit) {
             int slot = oldest % SLOTS;
             retained -= slots[slot].length;
             slots[slot] = null;
-            ids[slot] = 0;
             oldest = advance(oldest);
         }
         slots[next % SLOTS] = bytes;
-        ids[next % SLOTS] = next;
         next = advance(next);
         if (next == 1 && index != null) Arrays.fill(index.heads, 0);
         retained += bytes.length;
+    }
+
+    // Keep the wire slot and bucket numbers fixed. Before the first wrap, unused
+    // tails need no storage, even when the byte budget evicts an early entry.
+    private void ensureSlot() {
+        if (next != slots.length || slots.length == SLOTS) return;
+        slots = Arrays.copyOf(slots, slots.length * 2);
+        if (index != null) resizeIndex();
+    }
+
+    private void resizeIndex() {
+        if (index.keys.length == slots.length) return;
+        index.previous = Arrays.copyOf(index.previous, slots.length);
+        index.keys = Arrays.copyOf(index.keys, slots.length);
     }
 
     private static int advance(int id) {
         return id == Integer.MAX_VALUE ? 1 : id + 1;
     }
 
+    // Eviction always removes a prefix. The live interval uniquely identifies each
+    // slot, including the short interval straddling Integer.MAX_VALUE -> 1.
+    private boolean live(int id) {
+        return id > 0 && (oldest <= next ? id >= oldest && id < next : id >= oldest || id < next);
+    }
+
     byte[] resolve(int id) {
-        if (id <= 0 || ids[id % SLOTS] != id) {
+        if (!live(id)) {
             throw new CorruptedFrameException("Invalid chunk reference " + id);
         }
         return slots[id % SLOTS];

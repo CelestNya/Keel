@@ -42,6 +42,7 @@ final class ChunkEncoder {
         if (!ChunkCache.eligible(size)) {
             return;
         }
+        int original = layout.layers ? AnvilLayers.originalSize(packet) : size;
         int count = layout.count();
         int start = packet.readerIndex();
         // Collect immutable literals first, then overwrite the packet in place.
@@ -103,7 +104,7 @@ final class ChunkEncoder {
             }
         }
         if (match != null && match.shared != 0) stats.shared(match.shared);
-        int flags = 0;
+        int flags = layout.layers ? ChunkCache.LAYERS : 0;
         ChunkHeader header = layout.header();
         if (heightmaps && header != null && header.flags != 0 && literals[0] != null) {
             // The FIFO owns the original header. Only predict the outgoing copy.
@@ -116,7 +117,7 @@ final class ChunkEncoder {
         // Exact session hits need no lengths or literals. Preserve the persistence
         // bit so the client still refreshes its next-login selection.
         if (extended && hits == count && persistentHits == 0) {
-            packet.writeShort(count | ChunkCache.REVISIT);
+            packet.writeShort(count | ChunkCache.REVISIT | flags);
             int previous = 0;
             for (int i = 0; i < count; i++) {
                 boolean terrain = (descriptors[i] & ChunkLayout.PERSIST) != 0;
@@ -127,7 +128,7 @@ final class ChunkEncoder {
                 }
                 previous = tokens[i];
             }
-            stats.record(count, count, 0, 0, size - packet.readableBytes(), dictionary.retainedBytes());
+            stats.record(count, count, 0, 0, original - packet.readableBytes(), dictionary.retainedBytes());
             return;
         }
         packet.writeShort(count | flags);
@@ -139,7 +140,7 @@ final class ChunkEncoder {
                 packet.writeBytes(literal);
             }
         }
-        stats.record(count, hits, persistentHits, patches, size - encoded, dictionary.retainedBytes());
+        stats.record(count, hits, persistentHits, patches, original - encoded, dictionary.retainedBytes());
     }
 
     private int reference(byte[] base) {

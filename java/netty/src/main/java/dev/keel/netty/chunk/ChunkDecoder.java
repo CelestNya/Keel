@@ -24,6 +24,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
+    private AnvilLayers layers;
     private int remaining = READ_BUDGET;
     private boolean failed;
 
@@ -52,6 +53,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         if (failed) {
             return;
         }
+        stats.originalBulkSize = 0;
         int start = in.readerIndex();
         // VarInt -1 cannot be a vanilla packet ID.
         if (in.readableBytes() < 5 || in.getInt(start) != -1 || in.getByte(start + 4) != 0x0f) {
@@ -81,6 +83,14 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             throw new CorruptedFrameException("Chunk output limit exceeded");
         }
         int table = in.readUnsignedShort();
+        boolean layered = (table & ChunkCache.LAYERS) != 0;
+        if (layered) {
+            if (format != ChunkCache.Format.ANVIL || !ChunkCache.supportsLayers(ctx.channel())
+                    || (table & (ChunkHeader.HEIGHTMAP | ChunkHeader.COMPACT)) != 0) {
+                throw new CorruptedFrameException("Unexpected Anvil layers");
+            }
+            table &= ~ChunkCache.LAYERS;
+        }
         int flags = table & (ChunkHeader.HEIGHTMAP | ChunkHeader.COMPACT);
         if (flags != 0 && (!heightmaps || (flags & ChunkHeader.HEIGHTMAP) == 0)) {
             throw new CorruptedFrameException("Unexpected chunk header flags");
@@ -159,6 +169,17 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             }
             if (packet.readableBytes() != size || in.isReadable() || expected != (int) checksum.getValue()) {
                 throw new CorruptedFrameException("Inconsistent chunk record");
+            }
+            if (layered) {
+                if (layers == null) layers = new AnvilLayers();
+                int raw = AnvilLayers.rawSize(packet);
+                if (raw > remaining) throw new CorruptedFrameException("Anvil layer budget exceeded");
+                remaining -= raw;
+                size = AnvilLayers.originalSize(packet);
+                ByteBuf restored = layers.unpack(packet, raw);
+                packet.release();
+                packet = restored;
+                stats.originalBulkSize = size;
             }
             if (remember != null) {
                 snapshot.observe(ChunkLayout.cell(packet, format), remember);

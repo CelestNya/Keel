@@ -50,7 +50,8 @@ public final class Diagnostics {
             reply.accept("Keel " + NativeLibrary.classifier() + " | native: " + (NativeLibrary.isAvailable() ? "loaded" : "unavailable")
                     + " | QUIC UDP: " + (LegacyNetwork.settings().quicEnabled() ? LegacyNetwork.ports : "disabled") + " | Keel TCP: "
                     //? if <1.13 {
-                    /*+ "unsupported");
+                    /*+ (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled()
+                    && LegacyNetwork.settings().chunkCacheEnabled() ? "Forge terrain" : "disabled"));
                     *///?} else {
                     + (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled() ? "enabled" : "disabled"));
                     //?}

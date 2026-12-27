@@ -209,7 +209,14 @@ public final class ConnectionMetrics {
         if (counter == null) {
             counter = packets.computeIfAbsent(type, PacketCounter::new);
         }
-        counter.record(sent, length);
+        // Protocol 5 uses a local stored zlib stream for Minecraft. Charge the original
+        // compressed packet to the HUD, but record actual readable bytes in traces.
+        int measured = length;
+        if (!sent && "bulk_chunk".equals(type)) {
+            ChunkStats stats = chunkStats();
+            if (stats != null && stats.originalBulkSize() != 0) measured = stats.originalBulkSize();
+        }
+        counter.record(sent, measured);
         if (server && "custom_payload".equals(type)) {
             String name = legacyPayloads ? PayloadChannel.legacyName(buf, index, length) : PayloadChannel.name(buf, index, length);
             if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
@@ -222,7 +229,7 @@ public final class ConnectionMetrics {
                 vanillaRx.enableCompression(!server);
                 vanillaTx.enableCompression(server);
             }
-            (sent ? vanillaTx : vanillaRx).record(type, buf, index, length);
+            (sent ? vanillaTx : vanillaRx).record(type, buf, index, measured);
         }
         if (trace != null) {
             try {

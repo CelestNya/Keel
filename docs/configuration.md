@@ -8,7 +8,10 @@ The defaults work for a direct connection with TCP and UDP on the game port.
 
 **Java 8 builds:** New configurations use `compression.level=6` and
 `compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
-`tcp.enabled` applies only to 1.16.5 in this group. On 1.7.10, `connect.tcpDelayMillis`
+On Forge 1.7.10 and 1.12.x, both peers need `tcp.enabled=true` and
+`chunkCache.enabled=true` to negotiate terrain reuse over TCP. These versions
+retain Minecraft framing and any vanilla zlib threshold. Both 1.16.5 builds
+support streaming Zstd on Keel TCP. On 1.7.10, `connect.tcpDelayMillis`
 ends a pending QUIC attempt before starting TCP. Check `chunkCache.enabled=true`
 and `compression.play=true` if upgrading from a transport-only test build.
 See [Java 8 diagnostics](measurement.md#java-8-builds).

@@ -59,6 +59,15 @@ public final class LegacyPackets {
     volatile ChunkStats chunks;
     volatile String player = "login";
     private String scope;
+    //? if <1.13 {
+    /*dev.keel.netty.ForgeTerrain negotiation;
+
+    private void negotiate(Channel channel, String type, ByteBuf data, boolean outbound) {
+        if (negotiation == null) return;
+        if ("custom_payload".equals(type)) negotiation.payload(channel, data, outbound);
+        if ("login".equals(type) || metrics.optimized()) negotiation = null;
+    }
+    *///?}
     private int start;
     private int outputSize;
     private long nextPressureSample;
@@ -82,6 +91,9 @@ public final class LegacyPackets {
         int index = state.start;
         int length = in.readerIndex() - index;
         state.metrics.packetReceived(type, in, index, length);
+        //? if <1.13 {
+        /*if (state.negotiation != null) state.negotiate(channel, type, in.slice(index, length), false);
+        *///?}
         if (state.metrics.server()) {
             if ("hello".equals(type)) state.identity(channel, type, in.slice(index, length));
         } else if ("login".equals(type) || "respawn".equals(type)) {
@@ -99,6 +111,9 @@ public final class LegacyPackets {
         if (state == null || !out.isReadable()) return;
         String type = TYPES.get(packet.getClass());
         state.metrics.packetSent(type, out, out.readerIndex(), out.readableBytes());
+        //? if <1.13 {
+        /*state.negotiate(channel, type, out, true);
+        *///?}
         if (!state.metrics.server()) {
             if ("intention".equals(type) || "hello".equals(type)) state.identity(channel, type, out.slice());
             return;

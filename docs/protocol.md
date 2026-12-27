@@ -78,13 +78,31 @@ encryption. A declining peer retains Minecraft's normal compression settings.
 
 ## Handshake
 
-Minecraft protocols 5, 338, 340 and 754 negotiate the same optional features.
+On QUIC, Minecraft protocols 5, 338, 340 and 754 use the common feature bitmap.
+Only protocol 5 uses bulk layers.
 The game version determines the layout restored inside each packet. When Minecraft
 enables login encryption, its ciphers operate on the compressed frames.
 
+### Forge TCP terrain
+
+Protocols 5, 338 and 340 can exchange terrain records inside vanilla TCP
+framing. Both peers must have TCP and terrain caching enabled. During the FML
+handshake the server appends NUL and ASCII `Keel|TS1d` to its initial
+`REGISTER` list starting with `FML|HS` and NUL. The client appends NUL and
+`Keel|TC1d` to its own list only after the offer. The final `d` is an ASCII
+digit 0–3, with bit 0 for retention and bit 1 for regional offers. The client
+returns the intersection. Protocol 5 updates the two-byte payload length.
+The server requires the distinct answer before encoding. Unknown, missing or
+incompatible markers leave vanilla packets in use. No extra round trip is
+needed. The answer enables terrain records and manifests, including bulk
+layers on protocol 5. Compression, ciphers and the length field stay in their
+original order. This path has no Keel stream hello or play records.
+
 ### Java 8 packet layouts
 
-- Protocol 5 preserves the original zlib bytes in single and bulk chunk records.
+- Protocol 5 preserves the original zlib bytes in single chunks and ordinary
+  bulk records. Negotiated [bulk layers](#protocol-5-bulk-layers) preserve
+  the inflated data and metadata.
   Bulk coordinates follow the data. Entity IDs are 32-bit integers. Before the
   shared entity codec, sign-extend byte movement to shorts, zero-extend fixed-point
   coordinates to 64 bits and supply a zero ground flag. Reverse these steps on receipt.
@@ -135,7 +153,8 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   bit 1. Bit 7 (`0x80`) is reserved and must remain unset. Bit 8 (`0x100`)
   adds public payload offers with bit 1. Bit 9 (`0x200`) permits
   append-only terrain offers with bit 0. Bit 10 (`0x400`) enables the optional
-  [operator traffic HUD](#operator-traffic-hud). Ignore unknown bits and `ext`.
+  [operator traffic HUD](#operator-traffic-hud). Bit 11 (`0x800`) permits protocol 5
+  bulk layers with bit 0. Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -275,7 +294,8 @@ blocks. Missing offers never delay or suppress the original packet.
 
 With capability bit 0, both directions reserve the VarInt encoding of -1
 inside a normal Minecraft packet length prefix. Keel handles these records
-before zstd on send and after decompression and length splitting on receive.
+before stream or packet compression on send and after decompression and length
+splitting on receive.
 All other packets pass through unchanged.
 
 ```text
@@ -305,7 +325,8 @@ terrain before sending a list. Local position hints stay off the wire.
 Snapshot files validate each location and payload with a full SHA-256
 digest. Chunk delivery never waits for a list.
 
-The original chunk size includes the packet ID and excludes the outer length.
+For ordinary records, size includes the packet ID and excludes the outer length.
+For [protocol 5 bulk layers](#protocol-5-bulk-layers), size refers to the packed body.
 It must be in 1024–524288 bytes. CRC32 (IEEE) covers those same bytes. Read
 1–512 parts in order. Each descriptor stores the original length in its
 low 13 bits (1–4096 bytes). Bit 15 marks terrain or lighting eligible for
@@ -330,12 +351,40 @@ checksum mismatch or more than 16 MiB of reconstructed chunks per Netty
 read cycle. Only complete, checked packets reach Minecraft. The checksum
 detects inconsistent reconstruction. It provides no authentication.
 
+### Protocol 5 bulk layers
+
+Part-count flag `0x1000` selects an alternate body for S26 only. It can
+combine with compact revisits. Reject it without negotiation or with heightmap
+flags. The record length and CRC32 cover the packed body. Its prefix is
+`0x26 | columns:u16 | rawBytes:u32 | sky:u8 | originalPacketBytes:u32 | adler32:u32`
+followed by the original 12 bytes of coordinates and masks for each column.
+Only column bodies enter snapshots. Integers use network byte order.
+
+There are 1–5 columns. Let S and A be the populations of the primary and Add
+masks. Add must be a subset of the primary mask. In a standard column, read
+S block planes, then 2S + sky × S + A nibble planes. In the wide layout
+used by NotEnoughIDs, read 4S block planes, then S + sky × S nibble planes.
+Each pair of wide planes holds alternating bytes of a 16-bit array. Wide
+columns have no Add mask. Each column ends with 256 biome bytes. Accept only
+a total size matching one layout for the entire batch, up to 1,639,680 bytes.
+
+A block plane begins with a one-byte palette count. Zero introduces 4096
+literal bytes. Otherwise read 1–16 palette bytes. One entry fills the plane.
+For multiple entries, read a two-byte grid length and a four-bit spatial grid,
+rejecting indices outside the palette. A nibble plane uses tag 0 for 2048
+literal bytes, 1 for a repeated byte or 2 for a length-prefixed light grid.
+Grid lengths must be 4–2047 bytes. Charge packed and inflated data against
+the read budget, consume the complete record and verify the inflated Adler-32
+against the original zlib trailer. The client builds a local zlib stream with
+stored blocks and restores the coordinate table at the end. Compressed bytes
+can differ. The vanilla reader sees the same inflated terrain.
+
 ### Heightmap prediction
 
 With bits 0 and 2 negotiated, `count & 0xc000` selects ordinary literals
 (`0x0000`), predicted NBT (`0x8000`) or predicted numeric maps (`0xc000`). Reject
 `0x4000`, combinations with the compact revisit flag, and prediction without
-negotiation. The low 13 bits hold the part count (1–512).
+negotiation. The low 12 bits hold the part count (1–512).
 
 Prediction requires a plain, non-persistent first literal with token zero,
 at most 4096 bytes. It contains exactly the packet ID VarInt, chunk x and z

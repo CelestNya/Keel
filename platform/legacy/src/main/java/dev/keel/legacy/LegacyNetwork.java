@@ -167,7 +167,25 @@ public final class LegacyNetwork {
     }
 
     //? if <1.8 {
-    /*// Netty 4.0.10 exposes setters only. Leave the bootstrap untouched if a mod replaces Netty.
+    /*private static final io.netty.util.AttributeKey<Runnable> REGISTRATION =
+            dev.keel.netty.NettyTransport.key("keel:pending_registration");
+
+    // NetworkSystem treats an unbound NetworkManager as disconnected. Its tick can run
+    // between List.add in the remote initializer and channelActive on the Netty loop.
+    public static boolean deferRegistration(java.util.List<Object> managers, Object manager, Channel channel) {
+        if (!(manager instanceof ChannelHandler)) return managers.add(manager);
+        channel.attr(REGISTRATION).set(() -> managers.add(manager));
+        return true;
+    }
+
+    // Publish to the game's synchronized list only after the channel, address and
+    // handshake state are initialized. A failed initialization never reaches this hook.
+    public static void finishRegistration(io.netty.channel.ChannelHandlerContext ctx) {
+        Runnable register = ctx.channel().attr(REGISTRATION).getAndRemove();
+        if (register != null) register.run();
+    }
+
+    // Netty 4.0.10 exposes setters only. Leave the bootstrap untouched if a mod replaces Netty.
     private static ChannelHandler handler(Object bootstrap, Class<?> owner, String name) {
         try {
             java.lang.reflect.Field field = owner.getDeclaredField(name);

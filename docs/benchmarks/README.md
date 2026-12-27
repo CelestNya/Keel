@@ -6,6 +6,9 @@ The largest savings came from machines sending similar updates repeatedly.
 On a new flight path, more of the data described terrain the client had never seen.
 The tests below separate those workloads and distinguish live traffic from offline replay.
 
+See [P1.6 measurements](p16.md) for the latest 14-target replay, GT New Horizons
+login checks and Forge TCP terrain results. The measurements below predate P1.6.
+
 ## All the Mods 10
 
 | Test environment | Details |
@@ -155,6 +158,9 @@ stream from 306,876 to 237,718 bytes (22.54%) and downlink UDP payload from 379,
 to 309,526 bytes (18.38%). Both clients used Keel throughout this test.
 
 ## Java 8: login and teleport
+
+This earlier build had no Forge TCP terrain mode or protocol 5 bulk layers.
+[Updated login and teleport results](p16.md#live-java-8-sessions) cover both.
 
 We ran graphical clients and dedicated servers on Windows 11 x64, Java 8u451,
 AMD Ryzen 9 9950X and 96 GB RAM. Each loader used independent copies of its

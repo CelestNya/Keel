@@ -48,11 +48,13 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 
 Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#runtime-requirements). No separate native download is needed.
 
-**Java 8 builds:** All five support QUIC, terrain reuse, entity updates, chunk prioritization, the traffic HUD, commands and packet traces. Both 1.16.5 builds also support enhanced TCP. Forge 1.7.10 and 1.12.x fall back to vanilla TCP. See [Java 8 diagnostics](docs/measurement.md#java-8-builds).
+**Java 8 builds:** All five support QUIC, terrain reuse, entity updates, chunk prioritization, the traffic HUD, commands and packet traces. On Forge 1.7.10 and 1.12.x, two compatible peers can reuse terrain over TCP while keeping Minecraft framing and compression. Both 1.16.5 builds support streaming Zstd over TCP. See [Java 8 diagnostics](docs/measurement.md#java-8-builds).
 
 Java 8 builds default to Zstd level 6 with a 1 MiB window. Existing settings are preserved. If you tested an earlier build, check `chunkCache.enabled` and `compression.play` on both sides.
 
-In our [login and teleport test](docs/benchmarks/README.md#java-8-login-and-teleport), cold-cache QUIC downlink stream bytes fell by 5.57% on 1.7.10, about 36% on 1.12.x and about 44%–48% on 1.16.5 compared with vanilla TCP. Each combination ran once on loopback. All five clients reused disk snapshots after restarting.
+**[P1.6 measurements](docs/benchmarks/p16.md) · Unreleased.** Replaying the same packets against the previous build reduced downlink stream bytes by 36.85% on Forge 1.7.10 and 2.47% on GT New Horizons 2.8.4. Bulk terrain encoding trades extra CPU time for bandwidth. All 14 targets used smaller dictionary arrays. The measurements cover these recordings only.
+
+On 1.7.10 a server tick could remove a connection before Netty finished opening it. Keel now registers it after activation. This fixed a login timeout reproduced on both QUIC and TCP in GT New Horizons.
 
 On 1.20.1 and earlier, Keel prioritizes nearby chunks. Pacing based on chunk batch acknowledgements and flight deferral require a newer supported game version. In a [simulated 10-second outage](docs/benchmarks/README.md#java-8-simulated-outage), all five Java 8 builds resumed the original session and completed a teleport.
 
@@ -61,7 +63,7 @@ On 1.20.1 and earlier, Keel prioritizes nearby chunks. Pacing based on chunk bat
 | Connection | What to expect |
 |---|---|
 | **QUIC** | Streaming Zstd over UDP and recovery after short outages. |
-| **Keel TCP** | Streaming Zstd over the regular TCP port. Useful on TCP-only hosts. |
+| **Keel TCP** | Terrain reuse on Forge 1.7.10 and 1.12.x. Streaming Zstd on 1.16.5 and later. |
 | **Vanilla TCP** | Normal Minecraft networking when either side lacks Keel or its native library, or both enhancements are disabled. |
 
 The client tries QUIC first. After 250 ms, TCP starts in parallel and the first ready connection handles login.
