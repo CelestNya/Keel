@@ -8,7 +8,8 @@ On 1.7.10, 1.12.1, 1.12.2 and 1.16.5, check the launcher or server console.
 Forge 1.7.10 also writes `logs/fml-client-latest.log`; Forge 1.12.2 and both
 1.16.5 builds write `logs/latest.log`. Some FML log filters omit mod messages.
 
-Look for `QUIC connected to` or `Keel TCP connected to` at login. A server-list
+Look for `QUIC connected to`, `Keel TCP terrain connected to` (Forge 1.7.10 and
+1.12.x) or `Keel TCP connected to` (1.16.5) at login. A server-list
 ping can open a separate connection. After disconnecting, search for `stream bytes`
 to confirm the transport and the total bytes sent and received at that endpoint.
 The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
@@ -49,12 +50,17 @@ Server commands require permission level 2, except for recording, which requires
 
 ### Operator traffic
 
-On 1.20.1 and later, a LAN host reads the integrated server’s immutable
-snapshot once per update. The server samples once per second. The host sees
+On [all supported builds](support.md), a LAN host reads the integrated server's
+immutable snapshot after opening the world to LAN. The server samples once per second. The host sees
 only the server table because the local connection has no network traffic.
 This requires no subscription or extra packets. Remote permissions still apply.
 
-On 1.20.1 and later, operators on a compatible Keel TCP or QUIC connection see a second section.
+Remote operators see a second section on any Keel TCP or QUIC connection that
+negotiated the feed. They need an entry in the server's OP list. Enabling commands
+for all LAN guests does not grant access. If the section is missing, check the
+transport with F3, confirm both peers have the feature and check the OP list.
+Forge TCP on 1.7.10 and 1.12.x also requires terrain caching on both sides.
+
 The server counts remote sessions that join play, including their login bytes.
 It keeps totals after disconnects and resets them on restart. The connection
 count shows current Keel sessions out of all remote sessions. Received and
@@ -68,9 +74,11 @@ includes the HUD records on the measured side. QUIC overhead is separate.
 
 The server checks permissions once per second. Only subscribed operators
 receive snapshots, initially on the next check and then about every five
-seconds. Closing the HUD stops updates. Opening and closing each cost one
-7-byte control record before stream encoding, including for non-operators.
-Each snapshot is 62 bytes before encoding, independent of player count.
+seconds. Closing the HUD stops updates. Revoking OP clears the section on
+the next check when the channel is writable. Including the packet ID, a toggle
+uses 6 bytes, a snapshot 61 and a revocation 5. With the one-byte length these
+become 7, 62 and 6 bytes before stream encoding, independent of player count.
+Forge TCP with vanilla zlib adds its own packet compression framing.
 
 #### Transfer cost per viewer
 
@@ -119,7 +127,7 @@ graphical client and confirm the player's transport in `/keel stats`. Repeat
 with `quic.enabled=false` on the client for **Keel TCP**,
 then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.x
 look for `Keel TCP terrain` in the log. These versions keep vanilla framing and
-use only negotiated terrain records on TCP. Restart the client between runs.
+can negotiate terrain and the operator feed on TCP. Restart the client between runs.
 
 For a single player, compare the increase in `level_chunk_with_light` from
 `/keel packets sent` with the current session's transformed count in

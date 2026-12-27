@@ -44,6 +44,15 @@ in each direction. Forge 1.7.10 and 1.12.x can negotiate [terrain over TCP](prot
 without replacing Minecraft framing or compression. See the
 [Java 8 measurements](benchmarks/README.md#java-8-login-and-teleport) for context sizes.
 
+Each player list owns one `ServerTraffic` accumulator. LaunchWrapper injects
+the join and tick hooks on protocols 5, 338 and 340. Mixins supply them on
+754 and later. The server thread samples remote sessions once a second and
+retains closed totals until that server stops. Only an immutable snapshot
+crosses to the LAN host's render thread. Remote viewers use the negotiated
+[`TrafficFeed`](protocol.md#operator-traffic-hud). The server checks its OP
+list directly because some versions treat all LAN guests as command users.
+If a legacy permission lookup fails, that viewer receives no totals.
+
 Minecraft supplies Netty. On 4.0.10, `NettyTransport` accounts for writes on
 enqueue, drains one buffer at a time and fires the registration event for the
 late initializer. `FallbackConnector` releases a pending QUIC channel before

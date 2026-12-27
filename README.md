@@ -6,7 +6,7 @@
 
 **Network compression and connection recovery for Minecraft: Java Edition.**
 
-[Releases](https://github.com/TechCat-Team/Keel/releases) · [Configuration](docs/configuration.md) · [Benchmarks](docs/benchmarks/README.md) · [简体中文](README.zh-CN.md)
+[Releases](https://github.com/TechCat-Team/Keel/releases) · [Version support](#version-and-protocol-support) · [Configuration](docs/configuration.md) · [Benchmarks](docs/benchmarks/README.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -25,23 +25,23 @@ like placing blocks and opening containers. Your view distance and game rules st
 
 Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 64-bit JVM.
 
-| Minecraft | Loader | Java | JAR suffix |
-|---|---|---:|---|
-| 1.7.10 | Forge 10.13.4.1614 | 8 | `+1.7.10-forge.jar` |
-| 1.12.1 | Forge 14.22.1.2485 | 8 | `+1.12.1-forge.jar` |
-| 1.12.2 | Forge 14.23.5.2864 | 8 | `+1.12.2-forge.jar` |
-| 1.16.5 | Fabric Loader ≥ 0.17.3 | 8 | `+1.16.5-fabric.jar` |
-| 1.16.5 | Forge 36.2.42 | 8 | `+1.16.5-forge.jar` |
-| 1.20.1 | Fabric Loader ≥ 0.15.0 | 17 | `+1.20.1-fabric.jar` |
-| 1.20.1 | Forge 47.4.23 or newer 47.x | 17 | `+1.20.1-forge.jar` |
-| 1.20.1 | NeoForge 47.1.106 (experimental) | 17 | `+1.20.1-neoforge.jar` |
-| 1.21.1 | Fabric Loader ≥ 0.15.0 | 21 | `+1.21.1-fabric.jar` |
-| 1.21.1 | Forge 52.1.22 or newer 52.x | 21 | `+1.21.1-forge.jar` |
-| 1.21.1 | NeoForge ≥ 21.1.215 and < 21.2 (experimental) | 21 | `+1.21.1-neoforge.jar` |
-| 26.2 | Fabric Loader ≥ 0.20.1 | 25 | `+26.2-fabric.jar` |
-| 26.3 | Fabric Loader ≥ 0.20.1 | 25 | `+26.3-fabric.jar` |
-| 26.4 | Fabric Loader ≥ 0.20.1 | 25 | `+26.4-fabric.jar` |
-| 26.4 | NeoForge 26.4.0.34-beta (experimental) | 25 | `+26.4-neoforge.jar` |
+| Minecraft | Protocol | Loader | Java | JAR suffix |
+|---|---:|---|---:|---|
+| 1.7.10 | 5 | Forge 10.13.4.1614 | 8 | `+1.7.10-forge.jar` |
+| 1.12.1 | 338 | Forge 14.22.1.2485 | 8 | `+1.12.1-forge.jar` |
+| 1.12.2 | 340 | Forge 14.23.5.2864 | 8 | `+1.12.2-forge.jar` |
+| 1.16.5 | 754 | Fabric Loader ≥ 0.17.3 | 8 | `+1.16.5-fabric.jar` |
+| 1.16.5 | 754 | Forge 36.2.42 | 8 | `+1.16.5-forge.jar` |
+| 1.20.1 | 763 | Fabric Loader ≥ 0.15.0 | 17 | `+1.20.1-fabric.jar` |
+| 1.20.1 | 763 | Forge 47.4.23 or newer 47.x | 17 | `+1.20.1-forge.jar` |
+| 1.20.1 | 763 | NeoForge 47.1.106 (experimental) | 17 | `+1.20.1-neoforge.jar` |
+| 1.21.1 | 767 | Fabric Loader ≥ 0.15.0 | 21 | `+1.21.1-fabric.jar` |
+| 1.21.1 | 767 | Forge 52.1.22 or newer 52.x | 21 | `+1.21.1-forge.jar` |
+| 1.21.1 | 767 | NeoForge ≥ 21.1.215 and < 21.2 (experimental) | 21 | `+1.21.1-neoforge.jar` |
+| 26.2 | 776 | Fabric Loader ≥ 0.20.1 | 25 | `+26.2-fabric.jar` |
+| 26.3 | 777 | Fabric Loader ≥ 0.20.1 | 25 | `+26.3-fabric.jar` |
+| 26.4 | 778 | Fabric Loader ≥ 0.20.1 | 25 | `+26.4-fabric.jar` |
+| 26.4 | 778 | NeoForge 26.4.0.34-beta (experimental) | 25 | `+26.4-neoforge.jar` |
 
 1. Download the matching JAR from [Releases](https://github.com/TechCat-Team/Keel/releases) and put it in `mods/` on **both the client and server**. Use the same Keel version on both.
 2. Keep the normal TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in the server firewall and any port forwarding rules.
@@ -49,9 +49,32 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 
 Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#runtime-requirements). No separate native download is needed.
 
-**Java 8 builds:** All five support QUIC, terrain reuse, entity updates, chunk prioritization, the traffic HUD, commands and packet traces. On Forge 1.7.10 and 1.12.x, two compatible peers can reuse terrain over TCP while keeping Minecraft framing and compression. Both 1.16.5 builds support streaming Zstd over TCP. See [Java 8 diagnostics](docs/measurement.md#java-8-builds).
+## Version and protocol support
 
-Java 8 builds default to Zstd level 6 with a 1 MiB window. Existing settings are preserved. If you tested an earlier build, check `chunkCache.enabled` and `compression.play` on both sides.
+The current development build covers 15 game and loader combinations across nine Minecraft Java Edition protocols. Each row applies to all loaders listed above for that version. Keel does not translate between game versions. NeoForge builds remain experimental.
+
+| Minecraft | Protocol | Keel TCP | Operator totals | LAN host HUD | Chunk batch ACK | Batch pacing | Flight prediction and deferral |
+|---|---:|---|---|---|---|---|---|
+| 1.7.10 | 5 | Terrain reuse | Yes | Yes | No | No | No |
+| 1.12.1 | 338 | Terrain reuse | Yes | Yes | No | No | No |
+| 1.12.2 | 340 | Terrain reuse | Yes | Yes | No | No | No |
+| 1.16.5 | 754 | Streaming Zstd | Yes | Yes | No | No | No |
+| 1.20.1 | 763 | Streaming Zstd | Yes | Yes | No | No | No |
+| 1.21.1 | 767 | Streaming Zstd | Yes | Yes | Yes | Yes | Yes |
+| 26.2 | 776 | Streaming Zstd | Yes | Yes | Yes | Yes | Yes |
+| 26.3 | 777 | Streaming Zstd | Yes | Yes | Yes | Yes | Yes |
+| 26.4 | 778 | Streaming Zstd | Yes | Yes | Yes | Yes | Yes |
+
+- **QUIC** supports streaming Zstd, short-outage recovery, terrain reuse, entity compression and nearby chunk priority on every build. Recovery requires QUIC.
+- **Keel TCP** on protocols 5, 338 and 340 uses Forge negotiation for terrain reuse and nearby chunk priority. It keeps vanilla framing and compression. Both peers must enable `tcp.enabled` and `chunkCache.enabled`. Protocol 754 and later also support streaming Zstd and entity compression. Both TCP upgrades can negotiate operator totals.
+- **Chunk scheduling** on protocols 767, 776, 777 and 778 uses vanilla batch acknowledgements (ACKs). QUIC pacing accounts for latency, congestion window and send queue. Keel TCP uses ACKs and write pressure. Both can predict flight direction and defer chunks about to leave view behind the player for up to ten ticks. Earlier protocols prioritize nearby chunks only.
+- **Vanilla TCP** works with Keel on one side. A Keel client can see personal measurements but cannot subscribe to server totals. A Keel LAN host can still count guests without the mod.
+
+Java 8 builds default to Zstd level 6 with a 1 MiB window. Other builds default to level 3 with a 4 MiB window. Existing settings are preserved. If you tested an earlier build, check `chunkCache.enabled` and `compression.play` on both sides. See [protocol details and HUD validation](docs/support.md).
+
+**HUD validation** covered all 15 builds on Windows x64. OP grants and revocations passed on all 30 QUIC and Keel TCP connections. The 1.20.1 NeoForge test needed the FML early window disabled in the isolated client. LAN host checks covered the five Java 8 builds using loopback connections and simulated publication, without LAN discovery or external port forwarding.
+
+### Optimization measurements
 
 **[P1.6 measurements](docs/benchmarks/p16.md) · Unreleased.** Replaying the same packets against the previous build reduced downlink stream bytes by 36.85% on Forge 1.7.10 and 2.47% on GT New Horizons 2.8.4. Bulk terrain encoding trades extra CPU time for bandwidth. The measurements cover these recordings only.
 
@@ -61,7 +84,7 @@ All five Fabric 26.2 recordings produced matching streams with LAN Fix 2, `453b5
 
 On 1.7.10 a server tick could remove a connection before Netty finished opening it. Keel now registers it after activation. This fixed a login timeout reproduced on both QUIC and TCP in GT New Horizons.
 
-On 1.20.1 and earlier, Keel prioritizes nearby chunks. Pacing based on chunk batch acknowledgements and flight deferral require a newer supported game version. In a [simulated 10-second outage](docs/benchmarks/README.md#java-8-simulated-outage), all five Java 8 builds resumed the original session and completed a teleport.
+In a [simulated 10-second outage](docs/benchmarks/README.md#java-8-simulated-outage), all five Java 8 builds resumed the original session and completed a teleport.
 
 ## Which connection am I using?
 
@@ -75,8 +98,9 @@ The client tries QUIC first. After 250 ms, TCP starts in parallel and the first 
 On 1.7.10 the client closes the pending QUIC attempt before starting TCP. Other mods may still require matching installations.
 
 - **Traffic HUD:** Press `F3` + `K` or `\`. All versions show download, upload, combined bandwidth and session totals. Green indicates savings and orange indicates extra traffic. Rates cover the last five seconds. The sampled vanilla baseline can read high during mod synchronization. Press `F3` for cache, decoding and QUIC details.
-- **Open to LAN on 1.20.1 and later** shows the host a server-wide table that refreshes locally every second. It counts remote players only.
-- **Operators on 1.20.1 and later** also see server bandwidth, traffic and estimated savings since startup. Both ends need a compatible Keel connection. The [server section](docs/measurement.md#operator-traffic) updates every five seconds while visible.
+- **LAN hosts** can open the HUD after publishing a world on every supported version. The host reads the server table locally once per second without extra packets. Only remote players count.
+- **Remote operators** need an entry in the server's OP list and a negotiated traffic feed. The server checks access once per second, sends the first authorized sample and then updates about every five seconds while visible. The next check clears the table after revocation. Enabling commands for LAN guests does not grant access.
+- **[Server totals](docs/measurement.md#operator-traffic)** show Keel sessions out of all remote sessions, combined bandwidth, bytes received and sent, estimated savings and the percentage saved. Totals include disconnected players until the server stops. Vanilla TCP contributes the same measured bytes to both columns.
 - **Recovery:** QUIC can try to restore a session for up to 15 seconds after a timeout or reset. Your player remains in the world and can take damage. Quitting, kicks and server restarts end the session.
 - **Security:** Keep `online-mode=true` on public servers. Keel retains Minecraft login encryption. QUIC's temporary certificate does not establish server identity. [Security details](docs/protocol.md#security)
 

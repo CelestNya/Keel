@@ -1,7 +1,9 @@
 # Keel wire protocol (revision 1)
 
 Keel carries one ordered byte stream over QUIC (ALPN `keel/1`) or an
-upgraded Minecraft TCP connection. Framing lives in `keel-core/src/protocol`
+upgraded Minecraft TCP connection. Forge TCP on protocols 5, 338 and 340
+uses a [separate negotiation](#forge-tcp-terrain) within Minecraft framing.
+See [version and transport support](support.md). Stream framing lives in `keel-core/src/protocol`
 and transport handoff in `keel-core/src/quic/recovery`.
 
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
@@ -78,7 +80,7 @@ encryption. A declining peer retains Minecraft's normal compression settings.
 
 ## Handshake
 
-On QUIC, Minecraft protocols 5, 338, 340 and 754 use the common feature bitmap.
+On QUIC, all nine supported Minecraft protocols use the common feature bitmap.
 Only protocol 5 uses bulk layers.
 The game version determines the layout restored inside each packet. When Minecraft
 enables login encryption, its ciphers operate on the compressed frames.
@@ -97,6 +99,14 @@ incompatible markers leave vanilla packets in use. No extra round trip is
 needed. The answer enables terrain records and manifests, including bulk
 layers on protocol 5. Compression, ciphers and the length field stay in their
 original order. This path has no Keel stream hello or play records.
+
+The optional [operator feed](#operator-traffic-hud) uses a separate pair of
+NUL-prefixed ASCII entries. The server places `Keel|HS1` immediately before
+`Keel|TS1d`. Only a client that received this offer may insert `Keel|HC1`
+immediately before `Keel|TC1d`. Both entries must fit within the 32,767-byte
+packet limit. Prefer the terrain suffix alone if the HUD entry would overflow.
+An older peer can recognize the final terrain suffix and ignore the HUD entry.
+Without a matching HUD reply, neither side sends traffic records.
 
 ### Java 8 packet layouts
 
@@ -478,11 +488,14 @@ equal to low and exact consumption of the coded stream.
 
 ## Operator traffic HUD
 
-On a connection with bit 10, both directions reserve packet ID -3
-(`fd ff ff ff 0f`) inside Minecraft length framing. The records use the same
-ordered, compressed stream as gameplay. A client sends one byte after the ID
+After both peers agree on bit 10 or the Forge TCP HUD markers, both directions
+reserve packet ID -3 (`fd ff ff ff 0f`) inside Minecraft length framing.
+The records follow the connection's normal compression and encryption path.
+On protocols 338 and 340 with TCP compression enabled, pass the ID and body
+through Minecraft's packet compressor before adding the outer length.
+Read the ID after decompression. A client sends one byte after the ID
 when the HUD opens (1) or closes (0). This controls interest only. Each second
-the server checks operator status and sends the first snapshot to a subscribed
+the server checks the player's entry in its OP list and sends the first snapshot to a subscribed
 operator, then one every five samples. An empty clientbound body clears the
 display after loss of permission.
 

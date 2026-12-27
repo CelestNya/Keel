@@ -10,6 +10,12 @@ The Java 8 builds support QUIC with streaming Zstd on Forge 1.7.10, 1.12.1,
 All five support terrain snapshots, packet transforms, nearby chunk priority,
 traffic overlays, diagnostics, traces and vanilla TCP fallback.
 
+### Server traffic
+
+- Extended the operator table and the local LAN host HUD to the five Java 8 builds. Both features now cover [all 15 targets](docs/support.md).
+- Added optional traffic records to the Forge TCP terrain handshake while keeping the terrain suffix compatible with older peers.
+- Restricted remote totals to entries on the server's OP list, including LAN worlds that allow all guests to run commands.
+
 ### Fabric 26.2
 
 - Added Minecraft 26.2 (protocol 776) with Fabric Loader 0.20.1 or newer and Java 25.
