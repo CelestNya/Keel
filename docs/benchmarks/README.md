@@ -4,6 +4,7 @@
 
 | Question | Measurements | Comparison |
 |---|---|---|
+| How do concurrent joins affect tick time and memory? | [32-player tests](multiplayer.md) | BBR startup and Zstd windows on Fabric 1.21.1 |
 | How much data does a modpack send? | [All the Mods 10](#all-the-mods-10) | Vanilla and Keel at an industrial base and in a new world |
 | How much do small uploads cost? | [Compact uplink](uplink.md) | Original and compact Keel framing on identical packets |
 | How long does terrain processing take, and how much memory does the index use? | [Terrain replay](p16.md#follow-up-on-all-15-targets) | Codec timings and sender dictionary arrays across 15 builds and GTNH |

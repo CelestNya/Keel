@@ -7,6 +7,9 @@ package dev.keel.core.chunk;
  */
 public final class TerrainPool {
     private static final int START_SHARE = 6 << 10;
+    private static final long FAST_RTT_MICROS = 5_000;
+    // Leave 15 ms for login, terrain and other work before reaching the 50 ms tick budget.
+    private static final long FAST_TICK_NANOS = 35_000_000;
     private static final int MIN_SHARE = 1024;
     private static final long MAX_DELAY_MICROS = 60_000;
     private static final int SETTLE_TICKS = 3;
@@ -14,6 +17,8 @@ public final class TerrainPool {
     private int tick;
     private int players;
     private int clearPaths;
+    private boolean allFast;
+    private boolean fastStart;
     private long delay;
     private long used;
 
@@ -22,7 +27,7 @@ public final class TerrainPool {
     private int cooldown;
 
     /** One sample per eligible sender per server tick, including deferred batches. */
-    double share(int now, long bytes, long extraMicros, double local) {
+    double share(int now, long bytes, long extraMicros, double local, long rttMicros, long tickNanos) {
         if (now != tick) {
             if (now - tick != 1 || players < 2) {
                 capacity = 0;
@@ -31,6 +36,10 @@ public final class TerrainPool {
             } else {
                 update();
             }
+            // A fast group may keep its initial grant while the aggregate
+            // estimate ramps up. Never inflate the estimate with the grant itself.
+            fastStart = share > 0 && allFast && cooldown == 0;
+            allFast = true;
             tick = now;
             players = 0;
             clearPaths = 0;
@@ -38,6 +47,8 @@ public final class TerrainPool {
             used = 0;
         }
         players++;
+        boolean fast = rttMicros > 0 && rttMicros <= FAST_RTT_MICROS && tickNanos < FAST_TICK_NANOS;
+        allFast &= fast;
         if (extraMicros < 15_000) {
             clearPaths++;
         }
@@ -45,6 +56,9 @@ public final class TerrainPool {
         used += bytes;
         if (share == 0) {
             return local;
+        }
+        if (fastStart && fast) {
+            return Math.max(share, Math.min(local, TerrainBudget.CLEAR_START_RATE));
         }
         // A congested last mile can require a smaller grant than the shared exit.
         return extraMicros > MAX_DELAY_MICROS ? Math.min(local, share) : share;

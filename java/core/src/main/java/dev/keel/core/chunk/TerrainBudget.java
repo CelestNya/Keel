@@ -7,7 +7,7 @@ package dev.keel.core.chunk;
 final class TerrainBudget {
     // Bytes per game tick. Start with four typical spatially encoded chunks.
     private static final int INITIAL_RATE = 12 << 10;
-    private static final int CLEAR_START_RATE = 32 << 10;
+    static final int CLEAR_START_RATE = 32 << 10;
     private static final int MIN_RATE = 2 << 10;
     static final int MAX_RATE = 512 << 10;
     private static final long GROW_BELOW_MICROS = 30_000;
@@ -28,6 +28,10 @@ final class TerrainBudget {
     }
 
     int limit(int tick, long used, long rttMicros, long baseMicros, double cost) {
+        return limit(tick, used, rttMicros, baseMicros, cost, 0);
+    }
+
+    int limit(int tick, long used, long rttMicros, long baseMicros, double cost, long tickNanos) {
         long delay = rttMicros - baseMicros;
         if (!initialized) {
             // A short, unqueued login can carry a full vanilla batch. Never
@@ -52,7 +56,7 @@ final class TerrainBudget {
         lastTick = tick;
         // Carry at most one chunk of credit or debt. Even a chunk larger than
         // the refill can eventually fit, without a catch-up burst after a stall.
-        double refill = pool.share(tick, used, delay, rate);
+        double refill = pool.share(tick, used, delay, rate, rttMicros, tickNanos);
         credit = Math.max(-cost, Math.min(cost, credit)) + refill;
         return Math.max(0, (int) (credit / cost));
     }

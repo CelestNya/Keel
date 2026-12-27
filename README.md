@@ -81,6 +81,7 @@ Tests used Minecraft 1.21.1 and NeoForge 21.1.215 with view and simulation dista
 
 ### More benchmarks
 
+- In a [32-player Fabric 1.21.1 test](docs/benchmarks/multiplayer.md), Keel loaded terrain over QUIC in 1.54 s on loopback, down from 1.84 s. Mean tick time rose from 6.49 to 7.29 ms. Keel drops this extra allowance when mean tick time reaches 35 ms.
 - [Compact uploads](docs/benchmarks/uplink.md) reduced upload bytes by 32.0–56.2% compared with previous Keel framing in eight same-packet replays across four versions.
 - Across 16 recordings, [terrain optimizations](docs/benchmarks/p16.md) reduced encoding time by 13.4–24.0% and decoding time by 16.2–21.5%. Sender dictionary arrays used 24.5–40 KiB less per connection.
 

@@ -55,6 +55,11 @@ public final class ChunkPacer {
 
     public int limit(int tick, long wireBytes, long rttMicros, long minRttMicros, long window,
                      int pendingAcks, boolean interacting, long queued, long udpSent) {
+        return limit(tick, wireBytes, rttMicros, minRttMicros, window, pendingAcks, interacting, queued, udpSent, 0);
+    }
+
+    public int limit(int tick, long wireBytes, long rttMicros, long minRttMicros, long window,
+                     int pendingAcks, boolean interacting, long queued, long udpSent, long tickNanos) {
         // Measure egress rather than bytes admitted to the encoder. Discard idle intervals.
         if (tick - previousTick != 1 || udpSent < previousUdp) {
             egressPerTick = 0;
@@ -85,7 +90,7 @@ public final class ChunkPacer {
             limitedTicks--;
         }
         int allowance = budget == null ? Integer.MAX_VALUE
-                : budget.limit(tick, used, rttMicros, base, cost);
+                : budget.limit(tick, used, rttMicros, base, cost, tickNanos);
         // Two extra ticks cover client and server tick alignment without growing the queue with RTT.
         if (pendingAcks >= 2 + Math.ceil((double) base / TICK_MICROS)) {
             return 0;

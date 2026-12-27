@@ -108,6 +108,7 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
         }
         var server = player.level().getServer();
         keel$tick = server.getTickCount();
+        long tickNanos = server.getAverageTickTimeNanos();
         keel$cursor = quic == null ? 0 : quic.wireBytesSent();
         var metrics = ConnectionMetrics.of(channel);
         if (keel$feedback == null) {
@@ -128,9 +129,9 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
             }
             keel$limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
                     stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,
-                    interacting, stats.queuedBytes(), stats.udpBytesSent());
+                    interacting, stats.queuedBytes(), stats.udpBytesSent(), tickNanos);
         }
-        keel$limit = keel$feedback.limit(keel$tick, keel$limit, pendingChunks.size(), server.getAverageTickTimeNanos(),
+        keel$limit = keel$feedback.limit(keel$tick, keel$limit, pendingChunks.size(), tickNanos,
                 stats == null ? 0 : stats.minRttMicros(), interacting);
         if (quic != null) quic.setBandwidthLimited(stats != null && keel$pacer.bandwidthLimited()
                 && keel$feedback.allowExpensiveCompression() && !interacting);

@@ -443,10 +443,19 @@ tick restores individual pacing.
 
 The next tick divides the aggregate refill by the previous sender count.
 The estimate starts at 6 KiB per sender and is bounded to 1–512 KiB
-per sender per tick. Every sender sees the same share regardless of
+per sender per tick. Every sender sees the same base share regardless of
 iteration order. Each keeps its own fractional credit and encoded cost,
 so an expensive chunk can accumulate several ticks of credit. Changes
 in membership redistribute the aggregate without a per-player queue.
+
+A sender can keep its local refill up to 32 KiB per tick while the
+shared estimate grows. This requires RTT at most 5 ms and server mean
+tick time below 35 ms, both on the current sample and on every sample
+from the previous tick. A busy tick or slower path removes the floor
+immediately for that sender and for the whole group on the next tick.
+Backoff also disables the floor. The pool still accounts for actual
+bytes sent. The server reads the same tick average for this decision
+and for the existing batch pressure check.
 
 The pool estimates pressure from the mean excess RTT, clipping each
 sample at 60 ms. Above 32 ms it reduces the aggregate if fewer than

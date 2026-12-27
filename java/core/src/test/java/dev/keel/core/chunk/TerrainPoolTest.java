@@ -14,17 +14,17 @@ class TerrainPoolTest {
         assertEquals(6144, sample(3, 8));
         assertEquals(3072, sample(4, 4));
         assertEquals(6144, sample(5, 1));
-        assertEquals(12345, pool.share(6, 0, 0, 12345));
+        assertEquals(12345, pool.share(6, 0, 0, 12345, 80_000, 0));
         sample(7, 4);
         assertEquals(6144, sample(8, 4));
-        assertEquals(9999, pool.share(10, 0, 0, 9999));
+        assertEquals(9999, pool.share(10, 0, 0, 9999, 80_000, 0));
     }
 
     @Test
     void aSingleSlowPathRetainsItsLocalLimitWithoutThrottlingHealthyPeers() {
         for (int tick = 1; tick <= 3; tick++) {
-            assertEquals(2048, pool.share(tick, 2048, 300_000, 2048));
-            double fast = pool.share(tick, 6144, 5000, 12288);
+            assertEquals(2048, pool.share(tick, 2048, 300_000, 2048, 350_000, 0));
+            double fast = pool.share(tick, 6144, 5000, 12288, 80_000, 0);
             if (tick == 3) {
                 assertTrue(fast > 6144);
             }
@@ -35,12 +35,12 @@ class TerrainPoolTest {
     void sharedQueuePressureCutsTheNextGrantRegardlessOfSenderOrder() {
         sample(1, 4);
         for (int i = 0; i < 4; i++) {
-            assertEquals(6144, pool.share(2, 6144, 55_000, 20_000));
+            assertEquals(6144, pool.share(2, 6144, 55_000, 20_000, 80_000, 0));
         }
         double reduced = sample(3, 4);
         assertTrue(reduced < 6144);
         assertEquals(reduced, sample(4, 4));
-        assertEquals(12288, new TerrainPool().share(4, 0, 0, 12288));
+        assertEquals(12288, new TerrainPool().share(4, 0, 0, 12288, 80_000, 0));
     }
 
     @Test
@@ -61,10 +61,37 @@ class TerrainPoolTest {
         assertEquals((double) a, (double) b, 16_384);
     }
 
+    @Test
+    void fastStartRequiresAWholeClearGroupAndRespectsTheLocalRate() {
+        for (int i = 0; i < 3; i++) pool.share(1, 0, 0, 32768, 1000, 0);
+        assertEquals(32768, pool.share(2, 0, 0, 65536, 5000, 0));
+        assertEquals(12288, pool.share(2, 0, 0, 12288, 1000, 0));
+        assertEquals(6144, pool.share(2, 0, 0, 32768, 5001, 0));
+        for (int i = 0; i < 3; i++) {
+            assertEquals(6144, pool.share(3, 0, 0, 32768, 1000, 0));
+        }
+        assertEquals(32768, pool.share(4, 0, 0, 32768, 1000, 0));
+    }
+
+    @Test
+    void busyServerDropsTheFloorImmediatelyAndNeedsOneClearTickToRecover() {
+        for (int i = 0; i < 2; i++) pool.share(1, 0, 0, 32768, 1000, 34_999_999);
+        for (int i = 0; i < 2; i++) {
+            assertEquals(32768, pool.share(2, 0, 0, 32768, 1000, 34_999_999));
+        }
+        for (int i = 0; i < 2; i++) {
+            assertEquals(6144, pool.share(3, 0, 0, 32768, 1000, 35_000_000));
+        }
+        for (int i = 0; i < 2; i++) {
+            assertEquals(6144, pool.share(4, 0, 0, 32768, 1000, 20_000_000));
+        }
+        assertEquals(32768, pool.share(5, 0, 0, 32768, 1000, 20_000_000));
+    }
+
     private double sample(int tick, int players) {
-        double first = pool.share(tick, 5000, 25_000, 12288);
+        double first = pool.share(tick, 5000, 25_000, 12288, 80_000, 0);
         for (int i = 1; i < players; i++) {
-            assertEquals(first, pool.share(tick, 5000, 25_000, 12288));
+            assertEquals(first, pool.share(tick, 5000, 25_000, 12288, 80_000, 0));
         }
         return first;
     }
