@@ -3,6 +3,7 @@ package dev.keel.netty.play;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.NettyTransport;
+import dev.keel.netty.chunk.ChunkCache;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
@@ -19,6 +20,7 @@ public final class PlayCompression {
     private EntityCodec entities;
     private LightCodec lights;
     private final boolean indexed;
+    private final boolean legacyLight;
     private PayloadIndex payloads;
 
     PlayCompression() {
@@ -26,7 +28,12 @@ public final class PlayCompression {
     }
 
     PlayCompression(boolean indexed) {
+        this(indexed, false);
+    }
+
+    PlayCompression(boolean indexed, boolean legacyLight) {
         this.indexed = indexed;
+        this.legacyLight = legacyLight;
     }
 
     public static void install(Channel channel, boolean server, String splitter) {
@@ -34,11 +41,12 @@ public final class PlayCompression {
             return;
         }
         boolean indexed = KeelSession.supports(channel, NativeSession.CAPABILITY_PAYLOAD_INDEX);
+        boolean legacyLight = ChunkCache.format(channel) == ChunkCache.Format.HEIGHTMAPS;
         PayloadCache.install(channel, server, splitter);
         if (server) {
-            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed));
+            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed, legacyLight));
         } else if (channel.pipeline().get(PlayDecoder.class) == null) {
-            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(indexed));
+            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(indexed, legacyLight));
         }
     }
 
@@ -81,7 +89,7 @@ public final class PlayCompression {
         }
         if ("light_update".equals(name)) {
             if (lights == null) {
-                lights = new LightCodec();
+                lights = new LightCodec(legacyLight);
             }
             lights.encode(packet);
             return;

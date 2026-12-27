@@ -20,14 +20,14 @@ import java.util.Set;
 public final class KeelConfig {
     /** Configuration with every option at its default value. */
     public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
-    public static final KeelConfig STREAM_DEFAULTS = streamDefaults();
+    public static final KeelConfig LEGACY_DEFAULTS = legacyDefaults();
 
-    private static KeelConfig streamDefaults() {
+    private static KeelConfig legacyDefaults() {
         Properties properties = new Properties();
-        // Older protocols send untransformed chunks. A smaller window offsets the level 6 workspace.
+        // A smaller window offsets the level 6 workspace on Java 8 clients.
         properties.setProperty("compression.level", "6");
         properties.setProperty("compression.windowLog", "20");
-        return new KeelConfig(properties).streamOnly();
+        return new KeelConfig(properties);
     }
 
     private final boolean quicEnabled;
@@ -82,7 +82,8 @@ public final class KeelConfig {
         Set<String> channels = new LinkedHashSet<>();
         for (String entry : properties.getProperty("payloadCache.channels", "").split(",")) {
             String name = entry.trim();
-            if (channels.size() < 64 && name.length() <= 127 && name.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+            if (channels.size() < 64 && name.length() <= 127 && (name.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
+                    || name.matches("legacy:[A-Za-z0-9_.|:-]{1,20}"))) {
                 channels.add(name);
             }
         }
@@ -100,8 +101,8 @@ public final class KeelConfig {
     }
 
     /** Keep explicit compression settings when upgrading an existing Java 8 installation. */
-    public static KeelConfig loadStreamOnly(Path file) throws IOException {
-        return load(file, STREAM_DEFAULTS).streamOnly();
+    public static KeelConfig loadLegacy(Path file) throws IOException {
+        return load(file, LEGACY_DEFAULTS);
     }
 
     private static KeelConfig load(Path file, KeelConfig defaults) throws IOException {

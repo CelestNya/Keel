@@ -13,6 +13,7 @@ import java.io.IOException;
 
 /** Minecraft 1.7.10: 4.0.10 has neither flushed-message iteration nor user writability bits. */
 public final class NettyTransport extends ChannelOutboundHandlerAdapter {
+    public static final boolean FIXED_ENTITY_IDS = true;
     private final int limit;
     private int pending;
 

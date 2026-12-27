@@ -1,5 +1,6 @@
 package dev.keel.netty.play;
 
+import dev.keel.netty.NettyTransport;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.CorruptedFrameException;
@@ -25,7 +26,16 @@ final class EntityCodec {
     private final State[] slots = new State[256];
     private final int[] packetIds = new int[KINDS.length];
     private final ByteBuf scratch = Unpooled.wrappedBuffer(new byte[40]);
+    private final boolean fixedIds;
+    private final ByteBuf normalized;
     private State last;
+
+    EntityCodec() { this(NettyTransport.FIXED_ENTITY_IDS); }
+
+    EntityCodec(boolean fixedIds) {
+        this.fixedIds = fixedIds;
+        normalized = fixedIds ? Unpooled.wrappedBuffer(new byte[40]) : null;
+    }
 
     private static final class State {
         final int id;
@@ -54,6 +64,27 @@ final class EntityCodec {
     }
 
     void encode(Kind kind, ByteBuf packet) {
+        if (fixedIds) {
+            // Protocol 5 has int IDs, byte movement, fixed-point coordinates and no ground flag.
+            int fields = kind == Kind.TELEPORT ? 14 : kind == Kind.POSITION ? 3 : kind == Kind.POSITION_ROTATION ? 5
+                    : kind == Kind.ROTATION ? 2 : kind.bytes;
+            if (packet.readableBytes() != 5 + fields || packet.getInt(packet.readerIndex() + 1) < 0) return;
+            ByteBuf in = packet.slice();
+            normalized.clear().writeByte(in.readByte());
+            VarInts.write(normalized, in.readInt());
+            if (kind == Kind.POSITION || kind == Kind.POSITION_ROTATION) {
+                for (int i = 0; i < 3; i++) normalized.writeShort(in.readByte());
+            } else if (kind == Kind.TELEPORT) {
+                for (int i = 0; i < 3; i++) normalized.writeLong(in.readInt() & 0xffffffffL);
+            }
+            normalized.writeBytes(in);
+            if (hasGround(kind)) normalized.writeByte(0);
+            encodeNormalized(kind, normalized);
+            packet.writerIndex(packet.readerIndex()).writeBytes(normalized);
+        } else encodeNormalized(kind, packet);
+    }
+
+    private void encodeNormalized(Kind kind, ByteBuf packet) {
         int size = packet.readableBytes();
         if (size < kind.bytes + 2 || size > kind.bytes + 6) {
             return;
@@ -100,6 +131,29 @@ final class EntityCodec {
     }
 
     void decode(int tag, ByteBuf in, ByteBuf out) {
+        if (fixedIds) {
+            Kind kind = KINDS[(tag >>> 4) & 7];
+            decodeNormalized(tag, in, normalized.clear());
+            out.writeByte(normalized.readByte()).writeInt(VarInts.read(normalized));
+            if (kind == Kind.POSITION || kind == Kind.POSITION_ROTATION) {
+                for (int i = 0; i < 3; i++) {
+                    int delta = normalized.readShort();
+                    if (delta != (byte) delta) throw new CorruptedFrameException("Invalid legacy movement");
+                    out.writeByte(delta);
+                }
+            } else if (kind == Kind.TELEPORT) {
+                for (int i = 0; i < 3; i++) {
+                    long coordinate = normalized.readLong();
+                    if ((coordinate >>> 32) != 0) throw new CorruptedFrameException("Invalid legacy teleport");
+                    out.writeInt((int) coordinate);
+                }
+            }
+            if (hasGround(kind)) normalized.writerIndex(normalized.writerIndex() - 1);
+            out.writeBytes(normalized);
+        } else decodeNormalized(tag, in, out);
+    }
+
+    private void decodeNormalized(int tag, ByteBuf in, ByteBuf out) {
         int type = (tag >>> 4) & 7;
         Kind kind = KINDS[type];
         int mode = (tag >>> 2) & 3;

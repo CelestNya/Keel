@@ -73,6 +73,10 @@ public final class ConnectionMetrics {
     private TraceWriter trace;
     private TraceSettings traceSettings;
     private volatile boolean tracing;
+    private boolean legacyPayloads;
+
+    public void legacyPayloads() { legacyPayloads = true; }
+    public boolean hasLegacyPayloads() { return legacyPayloads; }
 
     private ConnectionMetrics(Channel channel, boolean server) {
         this.channel = channel;
@@ -203,10 +207,10 @@ public final class ConnectionMetrics {
         }
         counter.record(sent, length);
         if (server && "custom_payload".equals(type)) {
-            String name = PayloadChannel.name(buf, index, length);
+            String name = legacyPayloads ? PayloadChannel.legacyName(buf, index, length) : PayloadChannel.name(buf, index, length);
             if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
             payloads.computeIfAbsent(name, PacketCounter::new).record(sent, length);
-        } else if (firstChunkMillis < 0 && "level_chunk_with_light".equals(type)) {
+        } else if (firstChunkMillis < 0 && ("level_chunk_with_light".equals(type) || "bulk_chunk".equals(type))) {
             firstChunkMillis = System.currentTimeMillis() - openedMillis;
         }
         if (vanillaRx != null && (optimized() || !vanillaRx.compressed())) {

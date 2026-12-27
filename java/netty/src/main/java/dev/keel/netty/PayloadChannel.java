@@ -8,6 +8,18 @@ import java.nio.charset.StandardCharsets;
 public final class PayloadChannel {
     private PayloadChannel() {}
 
+    /** 1.7 and 1.12 use case-sensitive, unnamespaced channel names. */
+    public static String legacyName(ByteBuf packet, int index, int size) {
+        if (size < 3 || packet.getByte(index) < 0) return null;
+        int length = packet.getUnsignedByte(index + 1);
+        if (length == 0 || length > 20 || length + 2 > size) return null;
+        for (int i = 0; i < length; i++) {
+            int c = packet.getUnsignedByte(index + 2 + i);
+            if (c < 33 || c > 126 || c == ',') return null;
+        }
+        return packet.toString(index + 2, length, StandardCharsets.US_ASCII);
+    }
+
     public static String name(ByteBuf packet, int index, int size) {
         int end = index + size;
         int start = index;

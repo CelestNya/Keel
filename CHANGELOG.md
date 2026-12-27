@@ -7,13 +7,12 @@ Keel adds QUIC and enhanced TCP to Minecraft: Java Edition. See the
 
 The Java 8 builds support QUIC with streaming Zstd on Forge 1.7.10, 1.12.1,
 1.12.2 and 1.16.5 and Fabric 1.16.5. Both 1.16.5 builds support enhanced TCP.
-All five log stream totals at disconnect and support vanilla TCP fallback.
+All five support terrain snapshots, packet transforms, nearby chunk priority,
+traffic overlays, diagnostics, traces and vanilla TCP fallback.
 
-On supported versions from 1.20.1 onward:
-
-- **Connections:** QUIC and TCP can connect in parallel. Players without Keel can use vanilla TCP. QUIC supports route migration and session recovery after short outages.
+- **Connections:** QUIC and TCP can connect in parallel on Netty 4.1 and later. Players without Keel can use vanilla TCP. QUIC supports route migration and session recovery after short outages.
 - **Compression:** Streaming Zstd reuses data across packets. Lossless encodings cover terrain, light, entity updates and repeated mod channel names.
-- **Terrain:** Clients can reuse cached terrain across visits. Servers prioritize nearby chunks, account for travel direction and pace loading during interactions.
-- **Diagnostics:** The traffic HUD and F3 show the active transport and traffic. Operators can inspect individual connections, chunk delivery, mod channels and server timings.
+- **Terrain:** Clients can reuse cached terrain across visits. Servers prioritize nearby chunks. Versions with chunk batch acknowledgements also account for travel direction and pace loading during interactions.
+- **Diagnostics:** All builds share the traffic comparison table, F3 network statistics and connection recovery indicators. The Forge 1.7.10 shortcuts work with LWJGL3ify. Operators can inspect individual connections, chunk delivery, mod channels and server timings.
 
 See [installation](README.md#installation), [configuration and privacy](docs/configuration.md) and [benchmark results](docs/benchmarks/README.md).

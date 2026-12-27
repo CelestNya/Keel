@@ -25,8 +25,17 @@ final class ChunkHeader {
     private int count;
 
     ChunkHeader(ByteBuf in, boolean compact) {
+        this(in, compact, false);
+    }
+
+    ChunkHeader(ByteBuf in, boolean compact, boolean legacy) {
         varInt(in);
         position = in.readLong();
+        boolean biomes = false;
+        if (legacy) {
+            biomes = in.readBoolean();
+            require(varInt(in) <= 0xffff);
+        }
         if (compact) {
             // Numeric map IDs and VarInt array lengths.
             int maps = varInt(in);
@@ -45,6 +54,11 @@ final class ChunkHeader {
                 array(in, in.readInt());
             }
         }
+        if (biomes) {
+            int entries = varInt(in);
+            require(entries <= 4096);
+            for (int i = 0; i < entries; i++) varInt(in);
+        }
         sectionBytes = varInt(in);
         flags = count == 0 || in.readerIndex() > ChunkDictionary.BLOCK_SIZE
                 ? 0 : HEIGHTMAP | (compact ? COMPACT : 0);
@@ -62,9 +76,13 @@ final class ChunkHeader {
     }
 
     static void restore(byte[] literal, boolean compact, int size) {
+        restore(literal, compact, size, false);
+    }
+
+    static void restore(byte[] literal, boolean compact, int size, boolean legacy) {
         ByteBuf in = Unpooled.wrappedBuffer(literal);
         try {
-            ChunkHeader header = new ChunkHeader(in, compact);
+            ChunkHeader header = new ChunkHeader(in, compact, legacy);
             require(header.flags != 0 && !in.isReadable() && header.sectionBytes <= size - literal.length);
             header.transform(literal, true);
         } catch (IndexOutOfBoundsException | IllegalArgumentException invalid) {

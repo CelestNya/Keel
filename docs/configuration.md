@@ -9,9 +9,9 @@ The defaults work for a direct connection with TCP and UDP on the game port.
 **Java 8 builds:** New configurations use `compression.level=6` and
 `compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
 `tcp.enabled` applies only to 1.16.5 in this group. On 1.7.10, `connect.tcpDelayMillis`
-ends a pending QUIC attempt before starting TCP. Packet transforms, terrain and
-payload caches, chunk scheduling and tracing stay disabled regardless of their
-values in the shared file. See [Java 8 diagnostics](measurement.md#java-8-builds).
+ends a pending QUIC attempt before starting TCP. Check `chunkCache.enabled=true`
+and `compression.play=true` if upgrading from a transport-only test build.
+See [Java 8 diagnostics](measurement.md#java-8-builds).
 
 ## Common setups
 
@@ -51,7 +51,7 @@ you have [measured a representative session](measurement.md#checking-the-hud-est
 | `compression.windowLog` | `22` (Java 8: `20`) | Outgoing Zstd history window as a power of two in bytes, 10–27. Defaults to 4 MiB on modern targets and 1 MiB on Java 8. |
 | `compression.maxPeerWindowLog` | `24` | Largest peer window accepted, 10–27. Default 16 MiB. A larger requested window prevents negotiation. |
 | `compression.play` | `true` | Lossless entity movement, rotation, velocity, teleport, standalone light and repeated mod channel header encoding. |
-| `compression.adaptive` | `false` | Allow Zstd level 6 on selected bandwidth-limited QUIC terrain batches. Requires both peers to opt in, chunk caching, server pacing and server level 3. Uses extra CPU and memory. |
+| `compression.adaptive` | `false` | Allow Zstd level 6 on selected bandwidth-limited QUIC terrain batches. Requires both peers to opt in, chunk caching, server level 3 and a bandwidth signal. Uses extra CPU and memory. |
 | `chunkCache.enabled` | `true` | Reuse terrain and light data on Keel connections. Disabling it also disables dependent terrain features. |
 | `chunkCache.retention` | `true` | Allow compact revisit records and up to 10 MiB of session dictionary payload per side per connection. Otherwise the limit is 8 MiB. |
 | `chunkCache.delta` | `true` | Server: send sparse edits against known ranges. Each listener shares up to 32 MiB of terrain and light history across connections. |
@@ -64,9 +64,13 @@ buffers and other game memory. Chunk unloading and simulation follow Minecraft's
 
 ## Server chunk scheduling
 
-On 1.20.1, `chunks.prioritize` orders newly tracked positions within the same
-server call. Minecraft 1.20.1 lacks the chunk batch callback. The remaining
-settings in this section and adaptive terrain compression apply to the newer targets.
+On 1.7.10, `chunks.prioritize` orders the player's pending bulk list. On 1.12.x
+it ranks the shared load and send queues. On 1.16.5 and 1.20.1 it orders newly
+tracked positions within the same server call. These versions lack chunk batch
+acknowledgements, so batch pacing and flight deferral require a newer target.
+Java 8 builds can use `compression.adaptive` with server level 3 by sampling QUIC
+queue depth and RTT. Interaction awareness suspends this extra work after player
+actions. On 1.20.1 there is no bandwidth signal for adaptive compression.
 
 | Key | Default | Effect |
 |---|---|---|
@@ -92,7 +96,10 @@ channels you have verified carry public, identical data for all players. With
 payloadCache.channels=example:public_recipes,example:public_tags
 ```
 
-Keel accepts up to 64 channel IDs. The client may store up to 512 KiB of block data
+Keel accepts up to 64 channel IDs. For 1.7.10 and 1.12.x, prefix the exact,
+case-sensitive channel name with `legacy:` (for example, `legacy:PublicRecipes`).
+Leave handshake and multiplexed channels such as `FML|HS` off the list.
+The client may store up to 512 KiB of block data
 per snapshot in `.keel/terrain/public/` and sends content IDs to the server. Never
 include credentials, personal data, player-specific channels or multiplexed channels
 such as `neoforge:split`. Clear the list to opt out independently of terrain storage.

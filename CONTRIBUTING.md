@@ -10,7 +10,7 @@
 ```sh
 ./gradlew build                                      # host JNI library, Java tests and all mod JARs
 ./gradlew :platform:modern:26.3-fabric:build         # one Minecraft and loader target
-./gradlew :platform:legacy:1.12.2-forge:build       # Java 8 production JAR and login tests
+./gradlew :platform:legacy:1.12.2-forge:build       # Java 8 production JAR, login and tracking tests
 ./gradlew :platform:modern:1.21.1-fabric:runClient   # start a dev client
 ./gradlew :platform:modern:1.21.1-fabric:runServer   # start a dev server
 ```
@@ -39,7 +39,11 @@ Minecraft 1.20.1 also uses `src/1.20.1` for packet names and chunk tracking.
 - Java 8 targets use `platform/legacy`. Test the finished production JARs on the
   pinned loaders. Forge 1.7.10 and 1.12.x run LaunchWrapper transformations after
   FML remapping. On 1.16.5 use intermediary names for Fabric and SRG for Forge.
+  `platform/legacy/src/descriptors` supplies compile-only packet interface names
+  for the tracking mixin's array parameters. Keep these classes out of production JARs.
   `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25 and 4.1.97.
+  Verify both a cold login and a return visit to the same endpoint. See the
+  [loader checklist](docs/measurement.md#checking-a-loader-build).
 - Modern Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
 - Modern Forge and NeoForge 47 use `build.forge.gradle.kts`. Loom supplies the mapped
   Minecraft compile classpath. The loader supplies FML and Sponge Mixin, and

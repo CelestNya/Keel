@@ -32,12 +32,47 @@ class PlayExtensionsTest {
     @TempDir Path directory;
 
     private static EmbeddedChannel channel(boolean server, int bits) {
+        return channel(server, bits, false);
+    }
+
+    private static EmbeddedChannel channel(boolean server, int bits, boolean legacy) {
         EmbeddedChannel channel = new EmbeddedChannel();
         channel.pipeline().addLast("splitter", new ChannelInboundHandlerAdapter());
         channel.pipeline().addLast("prepender", new ChannelOutboundHandlerAdapter());
         KeelSession.activate(channel, bits);
+        if (legacy) ConnectionMetrics.install(channel, server).legacyPayloads();
         PlayCompression.install(channel, server, "splitter");
         return channel;
+    }
+
+    @Test void legacyPublicChannelsRequireAnExactCaseSensitiveOptIn() throws Exception {
+        Set<String> allowed = Collections.singleton("legacy:Public|Data");
+        EmbeddedChannel client = channel(false, FEATURES, true);
+        EmbeddedChannel server = channel(true, FEATURES, true);
+        try {
+            PayloadCache.of(client).start(client, directory, "legacy", allowed);
+            CompletableFuture<Void> done = new CompletableFuture<>();
+            new TerrainStore(directory, "barrier").load(ignored -> done.complete(null));
+            done.get(5, TimeUnit.SECONDS);
+            client.runPendingTasks();
+            byte[] data = payload(8192);
+            byte[] name = "Public|Data".getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(name, 0, data, 2, name.length);
+            data[2] = 'p';
+            remember(client, data);
+            assertNull(client.readOutbound());
+            data[2] = 'P';
+            remember(client, data);
+            offer(client, server);
+            ByteBuf packet = Unpooled.buffer().writeBytes(data);
+            assertFalse(PayloadCache.of(server).encode(packet, Collections.singleton("legacy:public|data")));
+            assertTrue(PayloadCache.of(server).encode(packet, allowed));
+            restore(client, data, packet);
+        } finally {
+            server.finishAndReleaseAll();
+            client.finishAndReleaseAll();
+            load("barrier").finishAndReleaseAll();
+        }
     }
 
     private EmbeddedChannel load(String scope) throws Exception {

@@ -24,9 +24,12 @@ loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 
 Forge 1.7.10 and 1.12.x use an FML core plugin. On 1.16.5, Fabric and Forge
 use production-name mixins. All reuse Minecraft's initializers, loader handshakes
-and login ciphers. `KeelConfig.streamOnly()` removes chunk and play capabilities
-before negotiation. These builds allocate no terrain dictionary or shared delta
-history and leave packet encoding, chunk scheduling and dispatch to Minecraft.
+and login ciphers. `LegacyPackets` measures serialized bytes before applying the
+negotiated transforms. It scopes snapshots by protocol, virtual host, endpoint,
+player name and dimension. `TrackingOrder` sorts the pending per-player list on
+1.7.10 and the shared load and delivery queues on 1.12.x. On 1.16.5 it defers
+only additions until the current tracking call returns. No packets are held
+across ticks. The game has no chunk batch acknowledgements on these versions.
 They default to Zstd level 6 with a 1 MiB window in each direction. See the
 [Java 8 measurements](benchmarks/README.md#java-8-login-and-teleport) for context sizes.
 
@@ -71,8 +74,10 @@ cleartext before the login listener enables the ciphers for subsequent frames.
 
 With `compression.adaptive` negotiated, a bandwidth-limited server can send
 eligible terrain batches through a [second Zstd history](protocol.md#adaptive-terrain-compression).
-The scheduler suppresses this hint during interactions and sustained tick or ACK
-pressure. `QuicChannel` sets the hint immediately before the native write. The
+On versions with batch acknowledgements the scheduler suppresses this hint during
+interactions and sustained tick or ACK pressure. The Java 8 adapter samples QUIC
+queue depth and RTT at most once per 50 ms during terrain writes. It suppresses
+the hint during interactions and recovery. `QuicChannel` sets the hint immediately before the native write. The
 next write consumes it, even if ineligible, and it expires after 250 ms.
 
 Only writes of 4–512 KiB qualify. If a level-6 encode takes longer than 2 ms,

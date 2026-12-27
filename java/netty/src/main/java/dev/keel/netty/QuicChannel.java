@@ -396,6 +396,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         return (capabilities & feature) == feature;
     }
 
+    public boolean serverSide() { return local != null; }
+
     public void setBandwidthLimited(boolean limited) {
         bandwidthLimited = limited;
     }

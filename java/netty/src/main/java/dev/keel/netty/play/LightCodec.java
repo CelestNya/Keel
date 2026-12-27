@@ -16,6 +16,10 @@ final class LightCodec {
     private static final int FULL = 0;
     private static final int SAME = 1;
     private static final int PATCH = 2;
+    private final boolean legacy;
+
+    LightCodec() { this(false); }
+    LightCodec(boolean legacy) { this.legacy = legacy; }
     private final CRC32 checksum = new CRC32();
     private final Map<Layer, byte[]> history = new LinkedHashMap<Layer, byte[]>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Layer, byte[]> eldest) {
@@ -30,10 +34,10 @@ final class LightCodec {
         ByteBuf in = packet.slice();
         Header header;
         try {
-            header = new Header(in);
+            header = new Header(in, legacy);
             // Reject unfamiliar layouts before touching the shared eviction order.
             for (int count : header.counts) {
-                require(VarInts.read(in) == count);
+                if (!legacy) require(VarInts.read(in) == count);
                 for (int i = 0; i < count; i++) {
                     require(VarInts.read(in) == BYTES);
                     in.skipBytes(BYTES);
@@ -49,7 +53,7 @@ final class LightCodec {
             in.readerIndex(0);
             record.writeBytes(in, header.length);
             for (int skyOrBlock = 0; skyOrBlock < 2; skyOrBlock++) {
-                VarInts.read(in);
+                if (!legacy) VarInts.read(in);
                 for (int i = 0; i < header.counts[skyOrBlock]; i++) {
                     in.skipBytes(2);
                     byte[] layer = new byte[BYTES];
@@ -67,17 +71,17 @@ final class LightCodec {
     ByteBuf decode(ByteBuf in, ByteBufAllocator alloc, int remaining) {
         int expected = in.readInt();
         int start = in.readerIndex();
-        Header header = new Header(in);
+        Header header = new Header(in, legacy);
         int size = header.length;
         for (int count : header.counts) {
-            size += (count < 128 ? 1 : 2) + count * (BYTES + 2);
+            size += (legacy ? 0 : count < 128 ? 1 : 2) + count * (BYTES + 2);
         }
         require(size <= remaining);
         ByteBuf packet = alloc.buffer(size, size);
         try {
             packet.writeBytes(in, start, header.length);
             for (int count : header.counts) {
-                VarInts.write(packet, count);
+                if (!legacy) VarInts.write(packet, count);
                 for (int i = 0; i < count; i++) {
                     Layer key = header.next();
                     byte[] layer = readLayer(in, history.get(key));
@@ -164,17 +168,19 @@ final class LightCodec {
         final int length;
         int index;
 
-        Header(ByteBuf in) {
+        Header(ByteBuf in, boolean legacy) {
             int start = in.readerIndex();
             require(in.readUnsignedByte() < 128);
             int x = VarInts.read(in);
             int z = VarInts.read(in);
+            if (legacy) require(in.readUnsignedByte() < 2); // trust edges
             int total = 0;
             for (int mask = 0; mask < 4; mask++) {
-                int words = VarInts.read(in);
+                int words = legacy ? 1 : VarInts.read(in);
                 require(words >= 0 && words <= 4);
                 for (int word = 0; word < words; word++) {
-                    long bits = in.readLong();
+                    long bits = legacy ? VarInts.read(in) : in.readLong();
+                    if (legacy) require((bits & ~0x3ffffL) == 0);
                     while (mask < 2 && bits != 0) {
                         require(total < MAX_LAYERS);
                         int section = word * 64 + Long.numberOfTrailingZeros(bits);

@@ -1,48 +1,62 @@
 package dev.keel.legacy;
 
 import dev.keel.core.log.KeelLog;
-import dev.keel.netty.KeelSession;
+import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.NettyTransport;
 import dev.keel.netty.QuicChannel;
-import io.netty.buffer.ByteBuf;
+import dev.keel.netty.TrafficFormat;
+import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.chunk.ChunkStats;
+import dev.keel.netty.play.PlayCompression;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelPromise;
+import io.netty.util.AttributeKey;
 
 import java.net.InetSocketAddress;
 
-/** Count the TCP stream at the pipeline head. QUIC already counts the compressed stream. */
-public final class StreamTotals extends ChannelDuplexHandler {
-    private long sent;
-    private long received;
+/** One metrics instance for each remote channel, including vanilla fallback. */
+public final class StreamTotals {
+    private static final AttributeKey<LegacyPackets> KEY = NettyTransport.key("keel:legacy_packets");
+    static final java.util.Set<LegacyPackets> servers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static volatile ConnectionMetrics client;
+
+    private StreamTotals() {}
+
+    static LegacyPackets of(Channel channel) { return channel.attr(KEY).get(); }
 
     public static void install(ChannelHandlerContext ctx) {
         Channel channel = ctx.channel();
-        if (channel instanceof QuicChannel) {
-            QuicChannel quic = (QuicChannel) channel;
-            channel.closeFuture().addListener(done -> report("QUIC", quic.wireBytesSent(), quic.wireBytesReceived()));
-        } else if (channel.remoteAddress() instanceof InetSocketAddress) {
-            ctx.pipeline().addFirst("keel_totals", new StreamTotals());
-        }
-    }
-
-    @Override public void channelRead(ChannelHandlerContext ctx, Object msg) {
-        if (msg instanceof ByteBuf) received += ((ByteBuf) msg).readableBytes();
-        ctx.fireChannelRead(msg);
-    }
-
-    @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
-        if (msg instanceof ByteBuf) sent += ((ByteBuf) msg).readableBytes();
-        ctx.write(msg, promise);
-    }
-
-    @Override public void channelInactive(ChannelHandlerContext ctx) {
-        report(KeelSession.active(ctx.channel()) ? "Keel TCP" : "Vanilla TCP", sent, received);
-        ctx.fireChannelInactive();
+        if (!(channel.remoteAddress() instanceof InetSocketAddress) || of(channel) != null) return;
+        boolean server = channel instanceof QuicChannel ? ((QuicChannel) channel).serverSide() : channel.parent() != null;
+        ConnectionMetrics metrics = ConnectionMetrics.install(channel, server);
+        //? if <1.13 {
+        /*metrics.legacyPayloads();
+        *///?}
+        LegacyPackets packets = new LegacyPackets(metrics);
+        channel.attr(KEY).set(packets);
+        if (server) servers.add(packets);
+        //? if <1.8 {
+        /*ChunkCache.format(channel, ChunkCache.Format.ANVIL);
+        *///?} else if <1.13 {
+        /*ChunkCache.format(channel, ChunkCache.Format.PALETTED);
+        *///?} else {
+        ChunkCache.format(channel, ChunkCache.Format.HEIGHTMAPS);
+        //?}
+        ChunkCache.install(channel, server, "splitter");
+        PlayCompression.install(channel, server, "splitter");
+        channel.closeFuture().addListener(done -> {
+            servers.remove(packets);
+            if (client == metrics) client = null;
+            report(metrics.transport(), metrics.streamBytesSent(), metrics.streamBytesReceived());
+            ChunkStats chunks = packets.chunks;
+            if (chunks != null && chunks.packets() > 0) {
+                KeelLog.info("Keel terrain: " + chunks.packets() + " transformed, " + TrafficFormat.chunks(chunks));
+            }
+        });
     }
 
     private static void report(String transport, long sent, long received) {
-        // Skip short status pings. No packet samples or per-player history are retained.
+        // Skip short status pings in the disconnect summary.
         if (sent + received >= 16384) {
             KeelLog.info(transport + " stream bytes: sent=" + sent + ", received=" + received);
         }

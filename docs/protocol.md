@@ -78,9 +78,29 @@ encryption. A declining peer retains Minecraft's normal compression settings.
 
 ## Handshake
 
-Minecraft protocols 5, 338, 340 and 754 offer zero optional feature bits. They
-carry the ordinary length-prefixed stream through the same Zstd codec. When
-Minecraft enables login encryption, its ciphers operate on the compressed frames.
+Minecraft protocols 5, 338, 340 and 754 negotiate the same optional features.
+The game version determines the layout restored inside each packet. When Minecraft
+enables login encryption, its ciphers operate on the compressed frames.
+
+### Java 8 packet layouts
+
+- Protocol 5 preserves the original zlib bytes in single and bulk chunk records.
+  Bulk coordinates follow the data. Entity IDs are 32-bit integers. Before the
+  shared entity codec, sign-extend byte movement to shorts, zero-extend fixed-point
+  coordinates to 64 bits and supply a zero ground flag. Reverse these steps on receipt.
+- Protocols 338 and 340 interleave block palettes, block light and optional sky light.
+  Four-bit grids store their width at offset zero. A spatial literal with offset
+  zero and length 2048 is a raw light layer. The biome tail is 256 bytes on full
+  chunks. Block entity NBT never enters persistent snapshots.
+- Protocol 754 adds a full-chunk flag and a section mask before the named NBT
+  heightmaps and a biome array on full chunks. Separate light packets carry a
+  trust-edges byte and four VarInt masks. Layer counts come from the first two
+  masks. When caching is active these packets use terrain records; otherwise
+  the play light codec retains the original header and implicit counts.
+- Protocols 5, 338 and 340 use case-sensitive custom payload names. `legacy:` is
+  a configuration prefix only. It is never added to a Minecraft packet.
+
+### Session negotiation
 
 The client sends its hello first. The protocol permits optimistic data. On QUIC,
 the mod waits for an accepted reply before handing the channel to Minecraft
@@ -322,9 +342,11 @@ at most 4096 bytes. It contains exactly the packet ID VarInt, chunk x and z
 length to fit the rest of the reconstructed packet. Use nonnegative VarInts
 of at most five bytes and validate every count against the available bytes.
 
-- **1.20.1 and 1.21.1:** An NBT compound (10) of long arrays (12), each with
+- **1.16.5, 1.20.1 and 1.21.1:** An NBT compound (10) of long arrays (12), each with
   a u16 name length, name bytes, i32 word count and big-endian words. End
-  with tag zero. Only 1.20.1 includes an empty root name (two zero bytes after tag 10).
+  with tag zero. 1.16.5 and 1.20.1 include an empty root name (two zero bytes after tag 10).
+  For 1.16.5 the first literal also includes the flag, mask and optional biome array
+  described in [Java 8 packet layouts](#java-8-packet-layouts).
 - **26.3 and 26.4:** A VarInt map count followed by numeric ID VarInts, each followed
   by a VarInt word count and big-endian words.
 

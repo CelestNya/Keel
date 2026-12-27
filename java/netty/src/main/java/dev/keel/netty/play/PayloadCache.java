@@ -4,6 +4,7 @@ import dev.keel.netty.NettyTransport;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.PayloadChannel;
+import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.chunk.storage.TerrainCell;
 import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
@@ -36,6 +37,7 @@ public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
     private static final int MARKER = 0xfeffffff; // VarInt -2 followed by 0x0f
     private static final TerrainCell UNUSED = TerrainCell.at(0, 0);
     private final boolean server;
+    private boolean legacy;
     private final Map<ByteBuffer, Integer> ids = new HashMap<>();
     private final List<TerrainRange> pinned = new ArrayList<>();
     private final CRC32 crc = new CRC32();
@@ -56,6 +58,8 @@ public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
     static void install(Channel channel, boolean server, String splitter) {
         if (!KeelSession.supports(channel, NativeSession.CAPABILITY_PAYLOAD_CACHE)) return;
         PayloadCache cache = new PayloadCache(server);
+        ConnectionMetrics metrics = ConnectionMetrics.of(channel);
+        cache.legacy = metrics != null && metrics.hasLegacyPayloads();
         if (channel.attr(KEY).setIfAbsent(cache) != null) return;
         channel.pipeline().addAfter(splitter, "keel_public", cache);
         channel.closeFuture().addListener(done -> {
@@ -74,6 +78,11 @@ public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
     }
 
     public static PayloadCache of(Channel channel) { return channel.attr(KEY).get(); }
+    private String name(ByteBuf packet, int index, int size) {
+        if (!legacy) return PayloadChannel.name(packet, index, size);
+        String name = PayloadChannel.legacyName(packet, index, size);
+        return name == null ? null : "legacy:" + name;
+    }
     public long hits() { return hits; }
     public long saved() { return saved; }
     public int uploaded() { return uploaded; }
@@ -109,7 +118,7 @@ public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
     /** Only called for a successfully decoded clientbound custom payload. */
     public void remember(Channel channel, ByteBuf packet, int index, int size) {
         if (server || store == null || loading || size < BLOCK || size > MAX_PACKET || attempts >= 1024
-                || !allowed.contains(PayloadChannel.name(packet, index, size))) return;
+                || !allowed.contains(name(packet, index, size))) return;
         if (pinned.size() == LIMIT) {
             // A full stale snapshot needs a cold refresh next login. Do not
             // allocate a second set of replacement blocks during this one.
@@ -157,7 +166,7 @@ public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
         int size = packet.readableBytes();
         int start = packet.readerIndex();
         if (!server || ids.isEmpty() || size < BLOCK || size > MAX_PACKET
-                || !channels.contains(PayloadChannel.name(packet, start, size))) return false;
+                || !channels.contains(name(packet, start, size))) return false;
         int count = (size + BLOCK - 1) / BLOCK;
         byte[] tokens = new byte[count];
         byte[] scratch = new byte[BLOCK];
@@ -227,7 +236,7 @@ public final class PayloadCache extends MessageToMessageDecoder<ByteBuf> {
             }
             crc.reset();
             crc.update(packet.nioBuffer());
-            if (in.isReadable() || expected != (int) crc.getValue() || !allowed.contains(PayloadChannel.name(packet, 0, size))) {
+            if (in.isReadable() || expected != (int) crc.getValue() || !allowed.contains(name(packet, 0, size))) {
                 throw new CorruptedFrameException("Invalid public payload");
             }
             saved += size - (in.readerIndex() - start);

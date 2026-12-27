@@ -24,13 +24,164 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
         boolean server = "net.minecraft.network.NetworkSystem".equals(mapped);
         boolean client = "net.minecraft.network.NetworkManager".equals(mapped);
         boolean login = "net.minecraft.server.network.NetHandlerLoginServer".equals(mapped);
-        if (bytes == null || !(server || client || login)) return bytes;
+        boolean encoder = "net.minecraft.util.MessageSerializer".equals(mapped) || "net.minecraft.network.NettyPacketEncoder".equals(mapped);
+        boolean decoder = "net.minecraft.util.MessageDeserializer".equals(mapped) || "net.minecraft.network.NettyPacketDecoder".equals(mapped);
+        boolean commands = "net.minecraft.command.ServerCommandManager".equals(mapped);
+        boolean gui = "net.minecraft.client.renderer.EntityRenderer".equals(mapped);
+        boolean debug = "net.minecraft.client.gui.GuiOverlayDebug".equals(mapped);
+        boolean hudText = "net.minecraftforge.client.GuiIngameForge".equals(mapped);
+        boolean keyboard = "net.minecraft.client.Minecraft".equals(mapped);
+        boolean options = "net.minecraft.client.settings.GameSettings".equals(mapped);
+        boolean bulk = "net.minecraft.server.management.PlayerManager".equals(mapped);
+        boolean shared = "net.minecraft.server.management.PlayerChunkMap".equals(mapped);
+        boolean keepAlive = "net.minecraft.network.NetHandlerPlayServer".equals(mapped);
+        if (bytes == null || !(server || client || login || encoder || decoder || commands || gui || options
+                || bulk || shared || keepAlive || debug || hudText || keyboard)) return bytes;
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(ASM5, writer) {
             @Override public MethodVisitor visitMethod(int access, String method, String desc,
                                                        String signature, String[] exceptions) {
                 MethodVisitor original = super.visitMethod(access, method, desc, signature, exceptions);
+                if (debug && method.equals("call") && desc.equals("()Ljava/util/List;")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitInsn(int op) {
+                            if (op == ARETURN) {
+                                super.visitInsn(DUP);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "appendDebug", "(Ljava/util/List;)V", false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
+                //? if <1.8 {
+                /*if (hudText && method.equals("renderHUDText")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
+                            if (owner.equals("net/minecraftforge/client/event/RenderGameOverlayEvent$Text") && call.equals("<init>")) {
+                                super.visitInsn(DUP2);
+                                super.visitInsn(POP);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "appendIfDebug", "(Ljava/util/List;)V", false);
+                            }
+                            super.visitMethodInsn(op, owner, call, type, itf);
+                        }
+                    };
+                }
+                *///?} else {
+                if (keyboard && method.equals("func_184122_c") && desc.equals("(I)Z")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitInsn(int op) {
+                            if (op == IRETURN) {
+                                super.visitVarInsn(ILOAD, 1);
+                                super.visitInsn(ICONST_0);
+                                super.visitMethodInsn(INVOKESTATIC, "org/lwjgl/input/Keyboard", "isRepeatEvent", "()Z", false);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "debugKey", "(ZIIZ)Z", false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
+                //?}
+                if (bulk && method.equals("func_72691_b")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitInsn(int op) {
+                            if (op == RETURN) {
+                                super.visitVarInsn(ALOAD, 1);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/TrackingOrder", "bulk", "(Ljava/lang/Object;)V", false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
+                if (shared && method.equals("func_72693_b")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
+                            boolean sort = owner.equals("java/util/Collections") && call.equals("sort")
+                                    && type.equals("(Ljava/util/List;Ljava/util/Comparator;)V");
+                            if (sort) super.visitInsn(DUP2);
+                            super.visitMethodInsn(op, owner, call, type, itf);
+                            if (sort) {
+                                super.visitInsn(POP);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/TrackingOrder", "shared", "(Ljava/util/List;)V", false);
+                            }
+                        }
+                    };
+                }
+                if (keepAlive && method.equals("func_73660_a")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitLdcInsn(Object value) {
+                            super.visitLdcInsn(value);
+                            if (Long.valueOf(15000).equals(value)) {
+                                super.visitVarInsn(ALOAD, 0);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/TrackingOrder", "deadline", "(JLjava/lang/Object;)J", false);
+                            }
+                        }
+                    };
+                }
+                if (options && method.equals("func_74300_a")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitCode() {
+                            super.visitCode();
+                            super.visitVarInsn(ALOAD, 0);
+                            super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "register", "(Ljava/lang/Object;)V", false);
+                        }
+                    };
+                }
+                if (gui && (method.equals("func_78480_b") || method.equals("func_181560_a"))) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
+                            super.visitMethodInsn(op, owner, call, type, itf);
+                            if (call.equals("func_73830_a") || call.equals("func_175180_a")) {
+                                super.visitInsn(ACONST_NULL);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "render", "(Ljava/lang/Object;)V", false);
+                            }
+                        }
+                    };
+                }
+                if (commands && method.equals("<init>")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitInsn(int op) {
+                            if (op == RETURN) {
+                                super.visitVarInsn(ALOAD, 0);
+                                if (desc.equals("()V")) {
+                                    super.visitMethodInsn(INVOKESTATIC, "net/minecraft/server/MinecraftServer", "func_71276_C",
+                                            "()Lnet/minecraft/server/MinecraftServer;", false);
+                                } else super.visitInsn(ACONST_NULL);
+                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/launchwrapper/Commands", "register",
+                                        "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
+                if ((encoder && method.equals("encode") && desc.contains("Lnet/minecraft/network/Packet;"))
+                        || (decoder && method.equals("decode") && desc.endsWith("Ljava/util/List;)V"))) {
+                    return new MethodVisitor(ASM5, original) {
+                        // The 1.12 SRG class discards unused arguments in its stack map frames.
+                        // Keep the original parameters live for the hook at the end of the method.
+                        @Override public void visitFrame(int type, int n, Object[] locals, int m, Object[] stack) {
+                            Object[] live = java.util.Arrays.copyOf(locals, Math.max(n, 4));
+                            org.objectweb.asm.Type[] args = org.objectweb.asm.Type.getArgumentTypes(desc);
+                            for (int i = 0; i <= 3; i++) {
+                                if (i >= n || live[i] == TOP) live[i] = i == 0 ? reader.getClassName() : args[i - 1].getInternalName();
+                            }
+                            super.visitFrame(type, live.length, live, m, stack);
+                        }
+                        private void hook(String name) {
+                            for (int i = 1; i <= 3; i++) super.visitVarInsn(ALOAD, i);
+                            super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyPackets", name,
+                                    desc.replace("Lnet/minecraft/network/Packet;", "Ljava/lang/Object;"), false);
+                        }
+                        @Override public void visitCode() {
+                            super.visitCode();
+                            if (decoder) hook("mark");
+                        }
+                        @Override public void visitInsn(int op) {
+                            if (op == RETURN) hook(encoder ? "encoded" : "decoded");
+                            super.visitInsn(op);
+                        }
+                    };
+                }
                 if (client && method.equals("channelActive") && desc.equals("(Lio/netty/channel/ChannelHandlerContext;)V")) {
                     return new MethodVisitor(ASM5, original) {
                         @Override public void visitCode() {
@@ -71,7 +222,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                     }
                 };
             }
-        }, 0);
+        }, ClassReader.EXPAND_FRAMES);
         return writer.toByteArray();
     }
 

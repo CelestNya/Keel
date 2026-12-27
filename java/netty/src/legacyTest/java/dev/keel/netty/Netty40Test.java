@@ -2,14 +2,19 @@ package dev.keel.netty;
 
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
+import dev.keel.core.nativeio.NativeSession;
 import dev.keel.core.nativeio.QuicServer;
+import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.play.PlayCompression;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import org.junit.jupiter.api.AfterEach;
@@ -34,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class Netty40Test {
     private final InetAddress host = InetAddress.getLoopbackAddress();
     private final NioEventLoopGroup loops = new NioEventLoopGroup(2);
-    private final KeelConfig config = KeelConfig.DEFAULTS.streamOnly();
+    private final KeelConfig config = KeelConfig.LEGACY_DEFAULTS;
     private final AtomicInteger initialized = new AtomicInteger();
 
     @BeforeAll static void load() {
@@ -51,6 +56,47 @@ class Netty40Test {
         };
         Bootstrap tcp = new Bootstrap().group(loops).channel(NioSocketChannel.class).handler(init);
         return FallbackConnector.connect(tcp, host, port, config, init).sync().channel();
+    }
+
+    private static EmbeddedChannel protocol5(boolean server) {
+        EmbeddedChannel channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+        channel.pipeline().addFirst("splitter", new ChannelInboundHandlerAdapter());
+        KeelSession.activate(channel, NativeSession.CAPABILITY_PLAY | NativeSession.CAPABILITY_CHUNK_CACHE
+                | NativeSession.CAPABILITY_CHUNK_RETENTION | NativeSession.CAPABILITY_PAYLOAD_INDEX);
+        ChunkCache.format(channel, ChunkCache.Format.ANVIL);
+        ChunkCache.install(channel, server, "splitter");
+        PlayCompression.install(channel, server, "splitter");
+        return channel;
+    }
+
+    @Test void realNetty40PipelinePreservesInterleavedEntityAndBulkRecords() {
+        EmbeddedChannel server = protocol5(true), client = protocol5(false);
+        try {
+            for (int i = 0; i < 8; i++) {
+                boolean bulk = (i & 1) == 0;
+                ByteBuf packet = Unpooled.buffer();
+                if (bulk) packet.writeByte(38).writeShort(1).writeInt(4300).writeBoolean(true)
+                        .writeZero(4300).writeInt(-8).writeInt(64).writeInt(65536);
+                else packet.writeByte(21).writeInt(0x11223344).writeByte(-128).writeByte(i).writeByte(127);
+                byte[] expected = new byte[packet.readableBytes()];
+                packet.getBytes(0, expected);
+                if (bulk) ChunkCache.encode(server, packet, 0, 0, ChunkCache.Format.BULK);
+                PlayCompression.encode(server, bulk ? "bulk_chunk" : "move_entity_pos", packet);
+                if (bulk && i > 0) assertTrue(packet.readableBytes() < 64);
+                assertTrue(client.writeInbound(packet));
+                ByteBuf actual = (ByteBuf) client.readInbound();
+                try {
+                    byte[] bytes = new byte[actual.readableBytes()];
+                    actual.readBytes(bytes);
+                    assertArrayEquals(expected, bytes);
+                } finally { actual.release(); }
+            }
+            assertEquals(4, ChunkCache.stats(client).packets());
+            assertTrue(ChunkCache.stats(client).hits() > 0);
+        } finally {
+            server.finish();
+            client.finish();
+        }
     }
 
     @Test void deliversHeapAndDirectBuffersInOrder() throws Exception {
@@ -74,6 +120,8 @@ class Netty40Test {
             try {
                 assertTrue(channel instanceof QuicChannel);
                 assertTrue(KeelSession.active(channel));
+                assertTrue(KeelSession.supports(channel, NativeSession.CAPABILITY_PLAY | NativeSession.CAPABILITY_CHUNK_CACHE));
+                assertTrue(NettyTransport.FIXED_ENTITY_IDS);
                 assertEquals(1, initialized.get());
                 channel.write(Unpooled.wrappedBuffer(data, 0, 4096));
                 channel.writeAndFlush(channel.alloc().directBuffer().writeBytes(data, 4096, data.length - 4096)).sync();

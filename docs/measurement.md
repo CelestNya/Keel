@@ -13,9 +13,12 @@ ping can open a separate connection. After disconnecting, search for `stream byt
 to confirm the transport and the total bytes sent and received at that endpoint.
 The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
 16 KiB in both directions combined are omitted. The counters include framing
-and exclude transport overhead. No packet contents are recorded.
+and exclude transport overhead. Recording packet contents requires explicit opt-in.
 
-The HUD, commands and packet traces below apply to supported versions from 1.20.1 onward.
+F3 includes Keel in the game's debug text. The HUD, commands and packet traces
+below work on Java 8. Chunk counters refer to transformed packets: a 1.7.10 bulk
+packet can cover several chunks, while 1.16.5 sends terrain and light separately.
+Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 
 ## Live statistics
 
@@ -23,6 +26,13 @@ Press **F3** after joining to check the active connection. Toggle the traffic HU
 with `F3` + `K` or `\`. It refreshes once a second and shows a rolling five-second
 rate. Session totals include traffic while hidden. The key bindings are under
 Miscellaneous, except for the debug combination on 26.3 and 26.4, which uses the Debug category.
+
+The table compares the estimated vanilla stream with the measured stream. Download
+and upload rates use binary byte units per second. Bandwidth combines both directions
+in decimal megabits per second. The last three rows count bytes since connection.
+An orange negative percentage means the measured stream used more bytes. A dash
+means the estimate is zero. Vanilla TCP shows measured values only. The F3 screen
+temporarily hides the table and uses the same samples for its network statistics.
 
 Server commands require permission level 2, except for recording, which requires level 4.
 
@@ -54,7 +64,7 @@ can discard samples. Batch acknowledgement times also include serialization, cli
 processing and tick scheduling. Compare them with RTT, server tick time and queued bytes.
 The client's F3 reconstruction time excludes mesh generation and rendering.
 
-Minecraft 1.20.1 has no batch acknowledgements. Check the time to first chunk
+Minecraft 1.20.1 and earlier have no batch acknowledgements. Check the time to first chunk
 and the transformed chunk count instead. On Fabric 1.20.1, packet types without
 a Keel name can appear under the loader's intermediary class name.
 
@@ -63,20 +73,24 @@ a Keel name can appear under the loader's intermediary class name.
 Use an isolated world and a dedicated server bound to `127.0.0.1`. Install the
 matching production JAR on both sides. Check `/keel status`, then join with a
 graphical client and confirm the player's transport in `/keel stats`. Repeat
-with `quic.enabled=false` on the client for **Keel TCP**, then remove Keel from
-the client for **Vanilla TCP**. Restart the client between runs.
+with `quic.enabled=false` on the client for **Keel TCP** (1.16.5 and later),
+then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.x both
+of these cases use **Vanilla TCP**. Restart the client between runs.
 
 For a single player, compare the increase in `level_chunk_with_light` from
 `/keel packets sent` with the current session's transformed count in
 `/keel chunks`. The former includes closed sessions. The latter only counts
-eligible chunks with a recognized layout. Move outside the initial view and
+eligible chunks with a recognized layout. Include `bulk_chunk` on 1.7.10 and
+`light_update` on 1.16.5 when comparing packet counts. Move outside the initial view and
 check that more chunks arrive. On a return visit, use the same address, port,
 profile and dimension to check disk reuse. The server counters measure encoding;
 also check the client for disconnects and rendering errors.
 
 ## Checking the HUD estimate
 
-The Keel stream counters are measured. The vanilla comparison assumes a 256-byte
+The Keel stream counters are measured. On 1.7.10 the baseline counts serialized
+bytes and framing, including the game's own compressed chunk data. On newer
+versions the vanilla comparison assumes a 256-byte
 Minecraft compression threshold. The sampler counts small packets with their headers
 and tries to compress the first two eligible packets per type and direction, then one
 random packet per group of eight. It estimates the rest using a moving compression ratio.

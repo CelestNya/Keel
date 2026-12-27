@@ -7,6 +7,8 @@ import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.core.server.QuicListeners;
 import dev.keel.netty.FallbackConnector;
+import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.chunk.TerrainHistory;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.QuicChannel;
 import io.netty.bootstrap.Bootstrap;
@@ -26,6 +28,9 @@ import java.nio.file.Path;
 /** Keep the game's channel initializers, FML handshake and login ciphers on both transports. */
 public final class LegacyNetwork {
     private static volatile KeelConfig config;
+    static Path terrain;
+    static ConnectionMetrics.TraceSettings traces;
+    static final java.util.Set<Integer> ports = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private LegacyNetwork() {}
 
@@ -41,13 +46,16 @@ public final class LegacyNetwork {
                 default: log.trace(line, error); break;
             }
         }, log.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
-        KeelConfig settings = KeelConfig.STREAM_DEFAULTS;
+        KeelConfig settings = KeelConfig.LEGACY_DEFAULTS;
         try {
-            settings = KeelConfig.loadStreamOnly(game.resolve("config/keel.properties"));
+            settings = KeelConfig.loadLegacy(game.resolve("config/keel.properties"));
         } catch (IOException error) {
             KeelLog.error("Could not read Keel configuration, using defaults", error);
         }
         NativeLibrary.load(game.resolve(".keel/natives"));
+        terrain = game.resolve(".keel/terrain");
+        traces = new ConnectionMetrics.TraceSettings(game.resolve("keel/traces"), (long) settings.traceMaxMegabytes() << 20);
+        ConnectionMetrics.setAutoTrace(settings.traceEnabled() ? traces : null);
         config = settings;
     }
 
@@ -83,7 +91,7 @@ public final class LegacyNetwork {
         }
     }
 
-    private static Object field(Object instance, String name) throws ReflectiveOperationException {
+    static Object field(Object instance, String name) throws ReflectiveOperationException {
         for (Class<?> owner = instance.getClass(); owner != null; owner = owner.getSuperclass()) {
             try {
                 java.lang.reflect.Field field = owner.getDeclaredField(name);
@@ -103,6 +111,11 @@ public final class LegacyNetwork {
     public static ChannelFuture bind(ServerBootstrap tcp) {
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
         KeelConfig settings = config;
+        //? if >=1.16 {
+        if (settings != null && settings.tcpEnabled() && settings.chunkCacheEnabled() && settings.chunkDeltas()) {
+            new TerrainHistory().attach(bound.channel());
+        }
+        //?}
         if (settings == null || !settings.quicEnabled() || !NativeLibrary.isAvailable()
                 || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
@@ -131,7 +144,13 @@ public final class LegacyNetwork {
                 thread.setContextClassLoader(previous);
             }
         });
-        if (server != null) bound.channel().closeFuture().addListener(done -> server.close());
+        if (server != null) {
+            ports.add(udpPort);
+            bound.channel().closeFuture().addListener(done -> {
+                ports.remove(udpPort);
+                server.close();
+            });
+        }
         return bound;
     }
 

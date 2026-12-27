@@ -10,8 +10,8 @@
 
 </div>
 
-Keel uses QUIC or enhanced TCP to compress traffic across packets. On supported versions from 1.20.1 onward,
-Keel also reuses terrain data when you revisit an area. The server sends nearby chunks first and leaves room for actions
+Keel uses QUIC or enhanced TCP to compress traffic across packets and reuse terrain data when you revisit an area.
+The server prioritizes nearby chunks. On versions with chunk batch acknowledgements, it also leaves room for actions
 like placing blocks and opening containers. Your view distance and game rules stay the same.
 
 **293.77 → 8.90 KiB/s** · At an ATM10 industrial base, Keel used about **1/33** of the vanilla downlink data over [90 seconds of steady operation](#bandwidth-in-all-the-mods-10).
@@ -44,15 +44,17 @@ Choose one JAR for each machine by **Minecraft version and mod loader**. Use a 6
 
 1. Download the matching JAR from [Releases](https://github.com/TechCat-Team/Keel/releases) and put it in `mods/` on **both the client and server**. Use the same Keel version on both.
 2. Keep the normal TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in the server firewall and any port forwarding rules.
-3. Restart both sides and join as usual. On 1.20.1 and later, press **F3** in the world or run `/keel stats` as a server operator. On Java 8 builds, check the [game console or log](docs/measurement.md#java-8-builds).
+3. Restart both sides and join as usual. Press **F3** in the world to check the transport. Server operators can run `/keel stats`.
 
 Release JARs bundle [native libraries for 12 targets](docs/native-bundles.md#runtime-requirements). No separate native download is needed.
 
-**Java 8 builds:** All five support streaming Zstd over QUIC. Both 1.16.5 builds also support enhanced TCP. Forge 1.7.10 and 1.12.x fall back to vanilla TCP. These builds leave packet layouts and chunk scheduling to Minecraft. They have no terrain cache, packet transforms, HUD, commands or trace recording. Check the `stream bytes` line after disconnecting for the transport and session totals.
+**Java 8 builds:** All five support QUIC, terrain reuse, entity updates, chunk prioritization, the traffic HUD, commands and packet traces. Both 1.16.5 builds also support enhanced TCP. Forge 1.7.10 and 1.12.x fall back to vanilla TCP. See [Java 8 diagnostics](docs/measurement.md#java-8-builds).
 
-In a [short login and teleport test](docs/benchmarks/README.md#java-8-login-and-teleport), QUIC used 4.07%–15.02% fewer downlink stream bytes than vanilla TCP across the five Java 8 builds. Each route ran once per transport on loopback.
+Java 8 builds default to Zstd level 6 with a 1 MiB window. Existing settings are preserved. If you tested an earlier build, check `chunkCache.enabled` and `compression.play` on both sides.
 
-On 1.20.1, Keel prioritizes nearby chunks in each tracking update. Pacing based on chunk batch acknowledgements and flight deferral require a newer supported game version.
+In our [login and teleport test](docs/benchmarks/README.md#java-8-login-and-teleport), cold-cache QUIC downlink stream bytes fell by 5.57% on 1.7.10, about 36% on 1.12.x and about 44%–48% on 1.16.5 compared with vanilla TCP. Each combination ran once on loopback. All five clients reused disk snapshots after restarting.
+
+On 1.20.1 and earlier, Keel prioritizes nearby chunks. Pacing based on chunk batch acknowledgements and flight deferral require a newer supported game version. In a [simulated 10-second outage](docs/benchmarks/README.md#java-8-simulated-outage), all five Java 8 builds resumed the original session and completed a teleport.
 
 ## Which connection am I using?
 
@@ -65,7 +67,7 @@ On 1.20.1, Keel prioritizes nearby chunks in each tracking update. Pacing based 
 The client tries QUIC first. After 250 ms, TCP starts in parallel and the first ready connection handles login.
 On 1.7.10 the client closes the pending QUIC attempt before starting TCP. Other mods may still require matching installations.
 
-- **Traffic HUD (1.20.1+):** Press `F3` + `K` or `\`. Rates show the last five seconds. The vanilla baseline is sampled and can read high during mod synchronization.
+- **Traffic HUD:** Press `F3` + `K` or `\`. All versions show download, upload, combined bandwidth and session totals. Green indicates savings and orange indicates extra traffic. Rates cover the last five seconds. The sampled vanilla baseline can read high during mod synchronization. Press `F3` for cache, decoding and QUIC details.
 - **Recovery:** QUIC can try to restore a session for up to 15 seconds after a timeout or reset. Your player remains in the world and can take damage. Quitting, kicks and server restarts end the session.
 - **Security:** Keep `online-mode=true` on public servers. Keel retains Minecraft login encryption. QUIC's temporary certificate does not establish server identity. [Security details](docs/protocol.md#security)
 

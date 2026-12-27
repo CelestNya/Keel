@@ -22,13 +22,18 @@ import java.util.concurrent.RejectedExecutionException;
 public final class ChunkCache {
     /** Local packet layout. The decoder receives the exact ranges chosen by the encoder. */
     public enum Format {
-        NAMED_NBT, NBT, COMPACT, BLOCK_BIOMES
+        NAMED_NBT, NBT, COMPACT, BLOCK_BIOMES, ANVIL, BULK, PALETTED, HEIGHTMAPS, LIGHT_MASKS
     }
 
     static final int HEADER = 5 + 2 * Integer.BYTES + Short.BYTES;
     static final int TOKEN_BYTES = Short.BYTES + Integer.BYTES;
     static final int REVISIT = 0x2000;
     private static final AttributeKey<ChunkCache> KEY = NettyTransport.key("keel:chunk_cache");
+    private static final AttributeKey<Format> FORMAT = NettyTransport.key("keel:chunk_layout");
+
+    /** Set before login, so a later TCP upgrade uses the same game layout as QUIC. */
+    public static void format(Channel channel, Format format) { channel.attr(FORMAT).set(format); }
+    public static Format format(Channel channel) { return channel.attr(FORMAT).get(); }
 
     private final ChunkStats stats = new ChunkStats();
     private final boolean heightmaps;
@@ -62,7 +67,7 @@ public final class ChunkCache {
         } else {
             cache.snapshot = new TerrainSnapshot(regional);
             channel.pipeline().addAfter(splitter, "keel_chunks",
-                    new ChunkDecoder(cache.stats, cache.snapshot, cache.heightmaps, cache.extended));
+                    new ChunkDecoder(cache.stats, cache.snapshot, cache.heightmaps, cache.extended, channel.attr(FORMAT).get()));
         }
         channel.closeFuture().addListener(done -> {
             channel.attr(KEY).set(null);

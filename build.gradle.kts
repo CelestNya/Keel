@@ -1,3 +1,27 @@
+import groovy.json.JsonSlurper
+
+// LaunchWrapper uses .lang files. Bare Fabric Loader can also read these directly
+// when no resource loader has registered the mod's language pack.
+tasks.register("generateHudLabels") {
+    val languages = layout.projectDirectory.dir("platform/modern/src/main/resources/assets/keel/lang")
+    val output = layout.buildDirectory.dir("generated/hudLabels")
+    inputs.dir(languages).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        val dir = output.get().asFile
+        dir.mkdirs()
+        for (file in languages.asFile.listFiles().orEmpty().filter { it.extension == "json" }) {
+            val values = (JsonSlurper().parse(file, "UTF-8") as Map<*, *>).filterKeys {
+                val key = it.toString()
+                key.startsWith("key.keel.") || key.startsWith("keel.traffic.") ||
+                    key.startsWith("keel.debug.") || key.startsWith("keel.recovery.")
+            }
+            val lines = values.entries.joinToString("\n") { "${it.key}=${it.value}" }
+            dir.resolve("${file.nameWithoutExtension}.lang").writeText("keel.name=Keel\n$lines\n")
+        }
+    }
+}
+
 // The same PNG is packaged by every loader and Minecraft version.
 tasks.register<Exec>("generateModIcon") {
     val renderer = layout.projectDirectory.file("build-logic/tools/RenderIcon.java")

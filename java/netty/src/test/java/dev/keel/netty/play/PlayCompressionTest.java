@@ -45,6 +45,52 @@ class PlayCompressionTest {
     }
 
     @Test
+    void protocol754LightDeltasWorkWithoutTerrainCaching() {
+        PlayCompression source = new PlayCompression(false, true);
+        EmbeddedChannel destination = new EmbeddedChannel(new PlayDecoder(false, true));
+        try {
+            for (int pass = 0; pass < 3; pass++) {
+                ByteBuf data = Unpooled.buffer().writeByte(35);
+                VarInts.write(data, -31);
+                VarInts.write(data, 62);
+                data.writeBoolean(true).writeByte(1).writeByte(4).writeShort(0);
+                data.writeShort(0x8010).writeZero(2048).writeShort(0x8010).writeZero(2047).writeByte(pass);
+                byte[] expected = ByteBufUtil.getBytes(data);
+                source.encode("light_update", data);
+                if (pass > 0) assertTrue(data.readableBytes() < 90);
+                assertTrue(destination.writeInbound(data));
+                ByteBuf result = destination.readInbound();
+                try { assertArrayEquals(expected, ByteBufUtil.getBytes(result)); }
+                finally { result.release(); }
+            }
+        } finally { destination.finishAndReleaseAll(); }
+    }
+
+    @Test
+    void fixedWidthEntityUpdatesPreserveAllFieldsAndCollisions() {
+        EntityCodec encoder = new EntityCodec(true), decoder = new EntityCodec(true);
+        Random random = new Random(104);
+        int[] lengths = {3, 5, 2, 6, 1, 14};
+        ByteBuf packet = Unpooled.buffer(), restored = Unpooled.buffer();
+        try {
+            for (int pass = 0; pass < 2000; pass++) {
+                int type = random.nextInt(lengths.length);
+                byte[] fields = new byte[lengths[type]];
+                random.nextBytes(fields);
+                packet.clear().writeByte(type + 20).writeInt((pass % 7) * 256 + (pass % 3)).writeBytes(fields);
+                byte[] original = ByteBufUtil.getBytes(packet);
+                encoder.encode(EntityCodec.Kind.values()[type], packet);
+                decoder.decode(packet.readUnsignedByte(), packet, restored.clear());
+                assertFalse(packet.isReadable());
+                assertArrayEquals(original, ByteBufUtil.getBytes(restored));
+            }
+        } finally {
+            packet.release();
+            restored.release();
+        }
+    }
+
+    @Test
     void preservesEveryUpdateAcrossSlotCollisionsAndPacketIdChanges() {
         String[] names = {"move_entity_pos", "move_entity_pos_rot", "move_entity_rot",
                 "set_entity_motion", "rotate_head", "teleport_entity"};

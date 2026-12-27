@@ -9,6 +9,8 @@ import java.nio.ByteOrder;
 
 /** Reversible coding of a 16x16x16 block palette or light layer. Confined to one channel. */
 public final class PaletteCodec {
+    /** Local hint for the prefix-free light layers and count-free palettes in protocol 338/340. */
+    public static final int LEGACY_GRID = 0x8000;
     private static final int CELLS = 4096;
     private static final int HEADER = 4;
     private final NativeGrid grid = new NativeGrid();
@@ -24,12 +26,14 @@ public final class PaletteCodec {
 
     /** Keep the original bytes for cache identity and fall back on unsuitable sections. */
     public byte[] encode(byte[] section, int offset) {
-        boolean light = offset == 2 && section.length == 2050
+        boolean legacy = (offset & LEGACY_GRID) != 0;
+        offset &= ~LEGACY_GRID;
+        boolean light = legacy ? offset == 0 && section.length == 2048 : offset == 2 && section.length == 2050
                 && section[0] == (byte) 0x80 && section[1] == 16;
         if ((!light && offset < 3) || offset > section.length) {
             return section;
         }
-        int bits = light ? 4 : section[2] & 255;
+        int bits = light ? 4 : section[legacy ? 0 : 2] & 255;
         int size = packedSize(bits);
         if (size == 0 || size > section.length - offset) {
             return section;
@@ -69,13 +73,18 @@ public final class PaletteCodec {
     }
 
     public byte[] decode(ByteBuf in, int length) {
+        return decode(in, length, false);
+    }
+
+    public byte[] decode(ByteBuf in, int length, boolean legacy) {
         if (in.readableBytes() < HEADER + 3) {
             throw new CorruptedFrameException("Truncated palette header");
         }
         int offset = in.readUnsignedShort();
         int compressed = in.readUnsignedShort();
-        boolean light = offset == 2 && length == 2050 && in.getUnsignedShort(in.readerIndex()) == 0x8010;
-        int bits = light ? 4 : in.getUnsignedByte(in.readerIndex() + 2);
+        boolean light = legacy ? offset == 0 && length == 2048
+                : offset == 2 && length == 2050 && in.getUnsignedShort(in.readerIndex()) == 0x8010;
+        int bits = light ? 4 : in.getUnsignedByte(in.readerIndex() + (legacy ? 0 : 2));
         int size = packedSize(bits);
         if (size == 0 || (!light && offset < 3) || offset + size > length || compressed < 4
                 || compressed + HEADER >= size || in.readableBytes() < length - size + compressed) {

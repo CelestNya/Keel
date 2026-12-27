@@ -20,6 +20,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private final TerrainSnapshot snapshot;
     private final boolean heightmaps;
     private final boolean extended;
+    private final ChunkCache.Format format;
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
@@ -35,6 +36,11 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     }
 
     ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot, boolean heightmaps, boolean extended) {
+        this(stats, snapshot, heightmaps, extended, null);
+    }
+
+    ChunkDecoder(ChunkStats stats, TerrainSnapshot snapshot, boolean heightmaps, boolean extended, ChunkCache.Format format) {
+        this.format = format;
         this.extended = extended;
         this.snapshot = snapshot;
         this.stats = stats;
@@ -132,7 +138,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                     }
                     bytes = new byte[length];
                     in.readBytes(bytes);
-                    ChunkHeader.restore(bytes, (flags & ChunkHeader.COMPACT) != 0, size);
+                    ChunkHeader.restore(bytes, (flags & ChunkHeader.COMPACT) != 0, size, format == ChunkCache.Format.HEIGHTMAPS);
                     dictionary.acceptLiteral(bytes);
                 } else if (bytes == null) {
                     bytes = readBlock(in, length, descriptor, id);
@@ -155,7 +161,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                 throw new CorruptedFrameException("Inconsistent chunk record");
             }
             if (remember != null) {
-                snapshot.observe(ChunkLayout.cell(packet), remember);
+                snapshot.observe(ChunkLayout.cell(packet, format), remember);
             }
             stats.record(count, hits, persistentHits, patches, size - encoded, dictionary.retainedBytes());
             complete = true;
@@ -191,7 +197,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             }
             return bytes;
         } else if (spatial) {
-            bytes = palette.decode(in, length);
+            bytes = palette.decode(in, length, format == ChunkCache.Format.PALETTED);
         } else {
             if (in.readableBytes() < length) {
                 throw new CorruptedFrameException("Truncated chunk literal");

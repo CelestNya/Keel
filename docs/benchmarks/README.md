@@ -162,16 +162,17 @@ saved world, seed `20261227`, view distance 4 and vanilla compression threshold
 256 bytes. The player joined at `(256.5, 63, 256.5)`. Four seconds after joining,
 the server issued `tp KeelTest 32 115 32`, then disconnected the player five
 seconds later. Each transport ran once per target on loopback with offline test
-identities. Both sides had Keel installed. The vanilla run disabled both transports
-in the client configuration. The Keel runs used Zstd level 6 with a 1 MiB window.
+identities. Both sides had Keel installed. The vanilla run disabled both enhancements
+in the client configuration. The Keel runs used Zstd level 6 with a 1 MiB window,
+terrain caching and play compression. Each comparison started with an empty cache.
 
 | Minecraft and loader | Vanilla TCP | QUIC | Reduction | Keel TCP | Reduction |
 |---|---:|---:|---:|---:|---:|
-| 1.7.10 Forge 10.13.4.1614 | 311,226 | 291,458 | 6.35% | — | — |
-| 1.12.1 Forge 14.22.1.2485 | 288,663 | 274,199 | 5.01% | — | — |
-| 1.12.2 Forge 14.23.5.2864 | 307,231 | 294,731 | 4.07% | — | — |
-| 1.16.5 Fabric 0.17.3 | 556,684 | 522,322 | 6.17% | 524,777 | 5.73% |
-| 1.16.5 Forge 36.2.42 | 649,336 | 551,778 | 15.02% | 620,298 | 4.47% |
+| 1.7.10 Forge 10.13.4.1614 | 308,818 | 291,632 | 5.57% | — | — |
+| 1.12.1 Forge 14.22.1.2485 | 285,964 | 182,940 | 36.03% | — | — |
+| 1.12.2 Forge 14.23.5.2864 | 307,887 | 195,705 | 36.44% | — | — |
+| 1.16.5 Fabric 0.17.3 | 559,189 | 314,495 | 43.76% | 311,584 | 44.28% |
+| 1.16.5 Forge 36.2.42 | 653,900 | 339,673 | 48.05% | 410,882 | 37.16% |
 
 These are downlink stream bytes from connection to disconnect, including framing
 and excluding transport overhead. Client and server totals agreed. Dynamic world
@@ -179,9 +180,46 @@ updates and batching can vary across runs. This short route gives no estimate of
 long-session savings, CPU cost or performance on a lossy network. A server-list
 ping uses a separate connection and is excluded.
 
+We then restarted each QUIC client, rejoined the same endpoint and teleported back
+to `(256, 115, 256)`. The return leg covered the route in reverse. Disk references
+count verified ranges, including repeated uses of the same range. On 1.7.10 a bulk
+packet already contains zlib-compressed data. Keel preserves those bytes, which
+limits cold-cache savings but permits exact reuse on subsequent visits.
+
+| Target | Return downlink (bytes) | Disk references | Manifest (bytes before Zstd) |
+|---|---:|---:|---:|
+| 1.7.10 Forge | 159,679 | 37 | 1,413 |
+| 1.12.1 Forge | 104,267 | 288 | 8,965 |
+| 1.12.2 Forge | 115,193 | 296 | 9,669 |
+| 1.16.5 Fabric | 202,619 | 497 | 16,085 |
+| 1.16.5 Forge | 223,918 | 498 | 16,085 |
+
+**Same-packet check.** We also replayed 12,716 recorded clientbound packets from
+the five vanilla sessions through the Java transforms with and without terrain
+caching. All decoded packets matched their original bytes. Using the recorded
+flush boundaries and Zstd level 6, the 1.7.10 cold replay grew from 290,669 to
+291,094 bytes with terrain records. This 425-byte cost is the trade-off for
+enabling reuse. The other four cold replays used fewer bytes with terrain caching.
+The replay excludes login negotiation and has no disk offers.
+
 **Codec memory.** On the same host, after compressing, flushing and decoding a
 64 KiB block in streaming mode, Zstd 1.6.0 reported 4,449,809 bytes for the
 encoder and 1,537,824 for the decoder (`ZSTD_sizeof_CCtx` and `ZSTD_sizeof_DCtx`).
 That is 5.71 MiB per endpoint for the two contexts. It excludes JVM memory, Netty
-buffers, QUIC state, replay storage and application buffers. The Java 8 builds
-do not allocate a terrain dictionary.
+buffers, QUIC state, replay storage, application buffers and terrain dictionaries.
+At the end of the cold QUIC sessions the dictionary held 285 KiB on 1.7.10,
+1.41 and 1.53 MiB on 1.12.1 and 1.12.2, and 2.63 MiB on both 1.16.5 loaders.
+The dictionary is allocated on demand. Its payload limit per connection is 10 MiB
+with retention enabled or 8 MiB without it. Snapshot and index memory are separate.
+
+### Java 8: simulated outage
+
+We ran a separate graphical client session for each of the five targets through
+`keel-netsim` on loopback. Both directions used an 8 Mbit/s limit, 25 ms delay,
+3 ms jitter and 0.5% configured packet loss. After login the simulator dropped
+all UDP traffic for 10 seconds, exceeding the default 8-second QUIC idle timeout.
+On all five targets, the client and server both reported resuming the same stream.
+`/keel stats` reported one resumption per connection. Each player then received
+a teleport and terrain updates without logging in again. These runs test a short
+outage with an intact server session. Longer outages and real WAN paths can
+produce different results.

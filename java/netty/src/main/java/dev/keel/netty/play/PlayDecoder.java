@@ -16,6 +16,7 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     private EntityCodec entities;
     private LightCodec lights;
     private final int lastTag;
+    private final boolean legacyLight;
     private byte[][] prefixes;
     private boolean failed;
 
@@ -24,6 +25,11 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     }
 
     PlayDecoder(boolean indexed) {
+        this(indexed, false);
+    }
+
+    PlayDecoder(boolean indexed, boolean legacyLight) {
+        this.legacyLight = legacyLight;
         lastTag = indexed ? PAYLOAD : ESCAPE;
     }
 
@@ -70,7 +76,7 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
                 packet.writeBytes(prefixes[slot]).writeBytes(in);
             } else if (tag == LIGHT) {
                 if (lights == null) {
-                    lights = new LightCodec();
+                    lights = new LightCodec(legacyLight);
                 }
                 packet = lights.decode(in, ctx.alloc(), remaining);
             } else {

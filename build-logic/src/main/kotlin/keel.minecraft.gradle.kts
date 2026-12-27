@@ -57,6 +57,7 @@ val metadata = mapOf(
 
 tasks.processResources {
     from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }
+    if (loader == "fabric") from(rootProject.tasks.named("generateHudLabels")) { into("dev/keel/hud") }
     inputs.properties(metadata)
     filesMatching(listOf("fabric.mod.json", "mcmod.info", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "pack.mcmeta", "*.mixins.json")) {
         expand(metadata)

@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "dev.keel.legacy.mixin",
   "compatibilityLevel": "JAVA_8",
-  "mixins": ["ConnectionMixin", "ListenerMixin", "LoginMixin"],
-  "client": ["ConnectMixin"],
+  "mixins": ["ConnectionMixin", "ListenerMixin", "LoginMixin", "EncoderMixin", "DecoderMixin", "CommandsMixin", "TrackingMixin", "KeepAliveMixin"],
+  "client": ["ConnectMixin", "OptionsMixin", "HudMixin", "DebugMixin", "KeyboardMixin"],
   "injectors": { "defaultRequire": 1 }
 }

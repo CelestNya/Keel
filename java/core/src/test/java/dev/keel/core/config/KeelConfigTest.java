@@ -14,17 +14,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class KeelConfigTest {
     @Test void legacyStreamDefaultsApplyOnlyToMissingSettings(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
-        KeelConfig legacy = KeelConfig.loadStreamOnly(file);
+        KeelConfig legacy = KeelConfig.loadLegacy(file);
         assertEquals(6, legacy.compressionLevel());
         assertEquals(20, legacy.compressionWindowLog());
-        assertFalse(legacy.chunkCacheEnabled() || legacy.playCompression());
+        assertTrue(legacy.chunkCacheEnabled() && legacy.playCompression());
         assertEquals(20, KeelConfig.load(file).compressionWindowLog());
-        Files.write(file, java.util.Arrays.asList("compression.level=3", "chunkCache.enabled=true"));
-        assertEquals(3, KeelConfig.loadStreamOnly(file).compressionLevel());
-        assertEquals(20, KeelConfig.loadStreamOnly(file).compressionWindowLog());
-        assertFalse(KeelConfig.loadStreamOnly(file).chunkCacheEnabled());
+        Files.write(file, java.util.Arrays.asList("compression.level=3", "chunkCache.enabled=false"));
+        assertEquals(3, KeelConfig.loadLegacy(file).compressionLevel());
+        assertEquals(20, KeelConfig.loadLegacy(file).compressionWindowLog());
+        assertFalse(KeelConfig.loadLegacy(file).chunkCacheEnabled());
         assertEquals(22, KeelConfig.load(file).compressionWindowLog());
-        assertTrue(KeelConfig.load(file).chunkCacheEnabled());
+        assertFalse(KeelConfig.load(file).chunkCacheEnabled());
     }
 
     @Test void streamOnlyKeepsTransportSettingsWithoutAdvertisingModernCodecs(@TempDir Path directory) throws Exception {
@@ -54,6 +54,17 @@ class KeelConfigTest {
         assertTrue(settings.publicChannels().contains("a:b/c"));
         assertFalse(settings.regionalOffers());
         assertFalse(settings.playCompression());
+    }
+
+    @Test void legacyPublicChannelsKeepCaseAndHonorExplicitOptOuts(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        Files.write(file, java.util.Arrays.asList("payloadCache.channels=legacy:Public|Tags,legacy:*,legacy:Bad Name,legacy:Public|Tags",
+                "compression.play=false", "chunkCache.enabled=false"));
+        KeelConfig settings = KeelConfig.loadLegacy(file);
+        assertEquals(java.util.Collections.singleton("legacy:Public|Tags"), settings.publicChannels());
+        assertFalse(settings.playCompression());
+        assertFalse(settings.persistentChunks());
+        assertFalse(settings.regionalOffers());
     }
 
     @Test
