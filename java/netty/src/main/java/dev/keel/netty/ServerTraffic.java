@@ -6,6 +6,11 @@ import java.util.Set;
 
 /** One player list's remote sessions, including login traffic. Called on the server thread. */
 public final class ServerTraffic {
+    /** Read-only access from the local host's render thread. */
+    public interface Source {
+        Snapshot keel$hostTraffic();
+    }
+
     private final Set<ConnectionMetrics> sessions = new HashSet<>();
     private final Totals closed = new Totals();
     private final TrafficWindow bandwidth = new TrafficWindow();

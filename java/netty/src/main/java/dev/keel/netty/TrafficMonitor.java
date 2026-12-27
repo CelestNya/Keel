@@ -61,13 +61,19 @@ public final class TrafficMonitor {
     }
 
     public void layout(TrafficTable.Labels labels, ConnectionMetrics metrics) {
+        layout(labels, metrics, null);
+    }
+
+    public void layout(TrafficTable.Labels labels, ConnectionMetrics metrics, ServerTraffic.Snapshot server) {
         table.clear();
-        if (metrics == null) {
-            table.message("Keel: " + labels.get(local ? "keel.traffic.local" : "keel.traffic.waiting"));
-        } else {
+        if (metrics != null) {
             table.layout(labels, metrics, path, rx, tx, vanillaRx, vanillaTx,
                     udpRx.rate() + udpTx.rate(), udpRx.bytes() + udpTx.bytes());
+        } else if (server == null || !local) {
+            table.message("Keel: " + labels.get(local ? "keel.traffic.local" : "keel.traffic.waiting"));
+            return;
         }
+        if (server != null) table.server(labels, server);
     }
 
     public void debug(List<String> lines, TrafficTable.Labels labels, ConnectionMetrics metrics) {

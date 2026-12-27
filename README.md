@@ -68,6 +68,7 @@ The client tries QUIC first. After 250 ms, TCP starts in parallel and the first 
 On 1.7.10 the client closes the pending QUIC attempt before starting TCP. Other mods may still require matching installations.
 
 - **Traffic HUD:** Press `F3` + `K` or `\`. All versions show download, upload, combined bandwidth and session totals. Green indicates savings and orange indicates extra traffic. Rates cover the last five seconds. The sampled vanilla baseline can read high during mod synchronization. Press `F3` for cache, decoding and QUIC details.
+- **Open to LAN on 1.20.1 and later** shows the host a server-wide table that refreshes locally every second. It counts remote players only.
 - **Operators on 1.20.1 and later** also see server bandwidth, traffic and estimated savings since startup. Both ends need a compatible Keel connection. The [server section](docs/measurement.md#operator-traffic) updates every five seconds while visible.
 - **Recovery:** QUIC can try to restore a session for up to 15 seconds after a timeout or reset. Your player remains in the world and can take damage. Quitting, kicks and server restarts end the session.
 - **Security:** Keep `online-mode=true` on public servers. Keel retains Minecraft login encryption. QUIC's temporary certificate does not establish server identity. [Security details](docs/protocol.md#security)

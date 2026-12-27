@@ -49,6 +49,11 @@ Server commands require permission level 2, except for recording, which requires
 
 ### Operator traffic
 
+On 1.20.1 and later, a LAN host reads the integrated server’s immutable
+snapshot once per update. The server samples once per second. The host sees
+only the server table because the local connection has no network traffic.
+This requires no subscription or extra packets. Remote permissions still apply.
+
 On 1.20.1 and later, operators on a compatible Keel TCP or QUIC connection see a second section.
 The server counts remote sessions that join play, including their login bytes.
 It keeps totals after disconnects and resets them on restart. The connection

@@ -35,6 +35,30 @@ class TrafficTableTest {
         assertEquals("reduced", table.row(7).cell(0));
     }
 
+    @Test void lanHostSeesRemoteTotalsInsteadOfTheSingleplayerMessage() {
+        TrafficMonitor monitor = new TrafficMonitor();
+        TrafficTable table = monitor.table();
+        monitor.sample(null, true, 0);
+        monitor.layout(LABELS, null);
+        assertEquals("Keel: local", table.row(0).cell(0));
+
+        ServerTraffic.Snapshot snapshot = new ServerTraffic.Snapshot(2, 1, 80, 120, 100, 300, 500, 1000);
+        monitor.layout(LABELS, null, snapshot);
+        assertEquals(7, table.size());
+        assertEquals("server", table.row(0).cell(0));
+        assertEquals("0.004 Mbps", table.row(2).cell(2));
+        assertEquals("80 B", table.row(3).cell(2));
+        assertEquals("120 B", table.row(4).cell(2));
+        assertEquals("50.0%", table.row(5).cell(3));
+
+        monitor.layout(LABELS, null, null);
+        assertEquals(1, table.size());
+        assertEquals("Keel: local", table.row(0).cell(0));
+        monitor.sample(null, false, 1000);
+        monitor.layout(LABELS, null, snapshot);
+        assertEquals("Keel: waiting", table.row(0).cell(0));
+    }
+
     @Test void serverSectionAppendsWeightedSavingsToThePersonalTable() {
         TrafficTable table = new TrafficTable();
         table.streams(LABELS, true, window(0, 10), window(0, 20), window(0, 20), window(0, 40));

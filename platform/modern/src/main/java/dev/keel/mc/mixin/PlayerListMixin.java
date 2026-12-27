@@ -16,7 +16,14 @@ import java.util.concurrent.TimeUnit;
 
 /** Keep cumulative totals scoped to one server, independent of who is viewing the HUD. */
 @Mixin(PlayerList.class)
-abstract class PlayerListMixin {
+abstract class PlayerListMixin implements ServerTraffic.Source {
+    // Only immutable samples cross from the server thread to the integrated host.
+    @Unique private volatile ServerTraffic.Snapshot keel$hostSnapshot;
+
+    @Override public ServerTraffic.Snapshot keel$hostTraffic() {
+        return keel$hostSnapshot;
+    }
+
     @Unique private final ServerTraffic keel$traffic = new ServerTraffic();
     @Unique private long keel$nextSample;
 
@@ -36,6 +43,8 @@ abstract class PlayerListMixin {
         keel$nextSample = now + 1000;
         var snapshot = keel$traffic.sample(now);
         var list = (PlayerList) (Object) this;
+        var server = list.getServer();
+        keel$hostSnapshot = !server.isDedicatedServer() && server.isPublished() ? snapshot : null;
         for (var player : list.getPlayers()) {
             var connection = ((ServerListenerAccessor) player.connection).keel$connection();
             if (connection.isMemoryConnection()) continue;

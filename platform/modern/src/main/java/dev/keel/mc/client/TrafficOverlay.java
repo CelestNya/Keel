@@ -79,7 +79,14 @@ public final class TrafficOverlay {
         hidden |= game.getDebugOverlay().showDebugScreen();
         //?}
         TrafficTable table = MONITOR.table();
-        var snapshot = metrics == null ? null : TrafficFeed.view(channel, visible && !hidden);
+        boolean viewing = visible && !hidden;
+        var snapshot = metrics == null ? null : TrafficFeed.view(channel, viewing);
+        if (viewing && connection.isMemoryConnection()) {
+            var integrated = game.getSingleplayerServer();
+            if (integrated != null && integrated.getPlayerList() instanceof ServerTraffic.Source source) {
+                snapshot = source.keel$hostTraffic();
+            }
+        }
         if (snapshot != server) {
             server = snapshot;
             table.clear();
@@ -88,8 +95,7 @@ public final class TrafficOverlay {
         Font font = game.font;
         if (table.size() == 0 || language != Language.getInstance()) {
             language = Language.getInstance();
-            MONITOR.layout(TrafficOverlay::label, metrics);
-            if (server != null) table.server(TrafficOverlay::label, server);
+            MONITOR.layout(TrafficOverlay::label, metrics, server);
             table.measure(font::width);
         }
         float scale = table.scale(graphics.guiWidth(), graphics.guiHeight());
