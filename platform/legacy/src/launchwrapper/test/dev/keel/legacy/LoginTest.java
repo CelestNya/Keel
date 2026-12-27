@@ -4,6 +4,7 @@ import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicServer;
 import dev.keel.legacy.launchwrapper.NetworkTransformer;
 import dev.keel.netty.QuicChannel;
+import dev.keel.netty.ServerTraffic;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -99,6 +100,24 @@ public class LoginTest {
             manager.getField("channel").set(instance, channel);
             manager.getMethod("func_150727_a", SecretKey.class).invoke(instance, new SecretKeySpec(new byte[16], "AES"));
             assertTrue(manager.getField("encrypted").getBoolean(instance));
+        }
+    }
+
+    public static class Players {
+        public void func_72374_b() {}
+    }
+
+    @Test void playerListSnapshotsAreLocalToOneServer() throws Exception {
+        for (String name : new String[]{"ServerConfigurationManager", "PlayerList"}) {
+            Class<?> type = new Fixture().transform(Players.class, "net.minecraft.server.management." + name);
+            ServerTraffic.Source first = (ServerTraffic.Source) type.getConstructor().newInstance();
+            ServerTraffic.Source next = (ServerTraffic.Source) type.getConstructor().newInstance();
+            assertNull(first.keel$hostTraffic());
+            type.getMethod("func_72374_b").invoke(first);
+            assertEquals(0, first.keel$hostTraffic().online);
+            assertNull(next.keel$hostTraffic());
+            type.getMethod("func_72374_b").invoke(next);
+            assertNotSame(first.keel$hostTraffic(), next.keel$hostTraffic());
         }
     }
 

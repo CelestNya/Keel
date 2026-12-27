@@ -28,7 +28,7 @@ public final class StreamTotals {
         Channel channel = ctx.channel();
         if (!(channel.remoteAddress() instanceof InetSocketAddress) || of(channel) != null) return;
         boolean server = channel instanceof QuicChannel ? ((QuicChannel) channel).serverSide() : channel.parent() != null;
-        ConnectionMetrics metrics = ConnectionMetrics.install(channel, server);
+        ConnectionMetrics metrics = ConnectionMetrics.install(channel, server, true);
         //? if <1.13 {
         /*metrics.legacyPayloads();
         *///?}
@@ -47,6 +47,7 @@ public final class StreamTotals {
         //?}
         ChunkCache.install(channel, server, "splitter");
         PlayCompression.install(channel, server, "splitter");
+        dev.keel.netty.TrafficFeed.install(channel, server);
         channel.closeFuture().addListener(done -> {
             servers.remove(packets);
             if (client == metrics) client = null;

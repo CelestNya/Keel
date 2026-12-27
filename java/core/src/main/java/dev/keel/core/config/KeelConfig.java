@@ -19,7 +19,7 @@ import java.util.Set;
  */
 public final class KeelConfig {
     /** Configuration with every option at its default value. */
-    public static final KeelConfig DEFAULTS = new KeelConfig(new Properties(), true);
+    public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
     public static final KeelConfig LEGACY_DEFAULTS = legacyDefaults();
 
     private static KeelConfig legacyDefaults() {
@@ -27,10 +27,9 @@ public final class KeelConfig {
         // A smaller window offsets the level 6 workspace on Java 8 clients.
         properties.setProperty("compression.level", "6");
         properties.setProperty("compression.windowLog", "20");
-        return new KeelConfig(properties, false);
+        return new KeelConfig(properties);
     }
 
-    private final boolean serverTrafficSupported;
     private final boolean quicEnabled;
     private final boolean tcpEnabled;
     private final int quicPort;
@@ -58,8 +57,7 @@ public final class KeelConfig {
     private final boolean traceEnabled;
     private final int traceMaxMegabytes;
 
-    private KeelConfig(Properties properties, boolean serverTrafficSupported) {
-        this.serverTrafficSupported = serverTrafficSupported;
+    private KeelConfig(Properties properties) {
         this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
         this.tcpEnabled = Boolean.parseBoolean(properties.getProperty("tcp.enabled", "true"));
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
@@ -119,7 +117,7 @@ public final class KeelConfig {
                 properties.store(out, "Keel configuration");
             }
         }
-        return new KeelConfig(properties, defaults.serverTrafficSupported);
+        return new KeelConfig(properties);
     }
 
     /** For protocols that support stream compression but have different packet layouts. */
@@ -127,12 +125,12 @@ public final class KeelConfig {
         Properties properties = toProperties();
         properties.setProperty("chunkCache.enabled", "false");
         properties.setProperty("compression.play", "false");
-        return new KeelConfig(properties, serverTrafficSupported);
+        return new KeelConfig(properties);
     }
 
-    /** Only platforms with operator checks and server aggregation can negotiate the traffic feed. */
+    /** All supported platforms can now negotiate the traffic feed. */
     public boolean serverTrafficSupported() {
-        return serverTrafficSupported;
+        return true;
     }
 
     /** Whether to listen for and attempt QUIC connections. */

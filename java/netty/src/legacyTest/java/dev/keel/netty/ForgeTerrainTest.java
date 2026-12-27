@@ -67,12 +67,93 @@ class ForgeTerrainTest {
             reply.setByte(last, flags);
             a.payload(server, reply, false);
             assertTrue(KeelSession.supports(server, LAYERS));
+            assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_SERVER_TRAFFIC));
+            assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_SERVER_TRAFFIC));
             assertFalse(KeelSession.supports(server, NativeSession.CAPABILITY_PLAY));
         } finally {
             offer.release();
             reply.release();
             server.finish();
             client.finish();
+        }
+    }
+
+    @Test void oldForgePeersKeepTerrainWithoutReceivingHudFrames() {
+        for (boolean server : new boolean[]{true, false}) {
+            EmbeddedChannel channel = side(server, 0);
+            ByteBuf offer = registration(true), reply = registration(false);
+            try {
+                ForgeTerrain negotiation = ForgeTerrain.start(channel, server, KeelConfig.LEGACY_DEFAULTS);
+                ByteBuf old = server ? reply : offer;
+                old.writeBytes((server ? "\0Keel|TC11" : "\0Keel|TS11").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                old.setShort(10, old.readableBytes() - 12);
+                negotiation.payload(channel, offer, server);
+                negotiation.payload(channel, reply, !server);
+                assertTrue(KeelSession.supports(channel, LAYERS));
+                assertFalse(KeelSession.supports(channel, NativeSession.CAPABILITY_SERVER_TRAFFIC));
+                assertNull(channel.pipeline().get(TrafficFeed.class));
+                assertNull(TrafficFeed.view(channel, true));
+                assertNull(channel.readOutbound());
+                if (!server) assertEquals(32, reply.readableBytes());
+            } finally {
+                offer.release();
+                reply.release();
+                channel.finish();
+            }
+        }
+    }
+
+    private static void feedPipeline(EmbeddedChannel channel, boolean compression) {
+        channel.pipeline().addLast("prepender", new ChannelInboundHandlerAdapter());
+        if (compression) {
+            channel.pipeline().addAfter("splitter", "decompress", new ChannelInboundHandlerAdapter());
+            channel.pipeline().addLast("compress", new ChannelInboundHandlerAdapter());
+        }
+        channel.pipeline().addLast("encoder", new ChannelInboundHandlerAdapter());
+    }
+
+    private static void transfer(EmbeddedChannel from, EmbeddedChannel to, boolean compression, int body) {
+        ByteBuf frame = (ByteBuf) from.readOutbound();
+        assertNotNull(frame);
+        if (!compression) assertEquals(body, frame.readUnsignedByte());
+        assertEquals(body, frame.readableBytes());
+        assertFalse(to.writeInbound(frame));
+    }
+
+    @Test void forgeHudUsesVanillaPacketCompressionWhenPresent() {
+        for (boolean compression : new boolean[]{true, false}) {
+            EmbeddedChannel server = side(true, 0), client = side(false, 0);
+            ByteBuf offer = registration(true), reply = registration(false);
+            try {
+                feedPipeline(server, compression);
+                feedPipeline(client, compression);
+                ForgeTerrain a = ForgeTerrain.start(server, true, KeelConfig.LEGACY_DEFAULTS);
+                ForgeTerrain b = ForgeTerrain.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+                a.payload(server, offer, true);
+                b.payload(client, offer, false);
+                b.payload(client, reply, true);
+                a.payload(server, reply, false);
+                if (compression) {
+                    java.util.List<String> names = server.pipeline().names();
+                    assertTrue(names.indexOf("decompress") < names.indexOf("keel_traffic"));
+                }
+                assertNull(TrafficFeed.view(client, true));
+                transfer(client, server, compression, 6);
+                ServerTraffic.Snapshot totals = new ServerTraffic.Snapshot(3, 2, 11, 22, 33, 44, 55, 66);
+                TrafficFeed.publish(server, false, totals);
+                assertNull(server.readOutbound());
+                TrafficFeed.publish(server, true, totals);
+                transfer(server, client, compression, 61);
+                assertEquals(22, TrafficFeed.view(client, true).tx);
+                TrafficFeed.publish(server, false, totals);
+                transfer(server, client, compression, 5);
+                assertNull(TrafficFeed.view(client, true));
+            } finally {
+                offer.release();
+                reply.release();
+                server.finish();
+                client.finish();
+            }
         }
     }
 

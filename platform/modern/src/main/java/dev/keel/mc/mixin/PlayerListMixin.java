@@ -48,10 +48,11 @@ abstract class PlayerListMixin implements ServerTraffic.Source {
         for (var player : list.getPlayers()) {
             var connection = ((ServerListenerAccessor) player.connection).keel$connection();
             if (connection.isMemoryConnection()) continue;
+            // On some versions isOp also grants access to every LAN guest when commands are enabled.
             //? if >=26.2 {
-            /*boolean op = list.isOp(player.nameAndId());
+            /*boolean op = list.getOps().get(player.nameAndId()) != null;
             *///?} else {
-            boolean op = list.isOp(player.getGameProfile());
+            boolean op = list.getOps().get(player.getGameProfile()) != null;
             //?}
             TrafficFeed.publish(((ConnectionAccessor) connection).keel$channel(), op, snapshot);
         }

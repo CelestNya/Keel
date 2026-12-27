@@ -281,6 +281,11 @@ public final class ConnectionMetrics {
         return KeelSession.active(channel);
     }
 
+    /** The client HUD subscribes only on negotiated channels. */
+    public ServerTraffic.Snapshot serverTraffic(boolean visible) {
+        return TrafficFeed.view(channel, visible);
+    }
+
     public String transport() {
         return channel instanceof QuicChannel ? "QUIC" : optimized() ? "Keel TCP" : "Vanilla TCP";
     }

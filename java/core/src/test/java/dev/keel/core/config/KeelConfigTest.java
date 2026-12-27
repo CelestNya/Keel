@@ -15,8 +15,8 @@ class KeelConfigTest {
     @Test void legacyStreamDefaultsApplyOnlyToMissingSettings(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
         KeelConfig legacy = KeelConfig.loadLegacy(file);
-        assertFalse(legacy.serverTrafficSupported());
-        assertFalse(legacy.streamOnly().serverTrafficSupported());
+        assertTrue(legacy.serverTrafficSupported());
+        assertTrue(legacy.streamOnly().serverTrafficSupported());
         assertTrue(KeelConfig.load(file).serverTrafficSupported());
         assertEquals(6, legacy.compressionLevel());
         assertEquals(20, legacy.compressionWindowLog());

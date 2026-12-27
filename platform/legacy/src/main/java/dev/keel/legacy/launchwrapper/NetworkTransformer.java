@@ -21,6 +21,8 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
     private static final String HANDLER_ARGS = "Ljava/lang/String;Ljava/lang/String;Lio/netty/channel/ChannelHandler;";
 
     @Override public byte[] transform(String name, String mapped, byte[] bytes) {
+        if (bytes != null && ("net.minecraft.server.management.ServerConfigurationManager".equals(mapped)
+                || "net.minecraft.server.management.PlayerList".equals(mapped))) return playerList(bytes);
         boolean server = "net.minecraft.network.NetworkSystem".equals(mapped);
         //? if <1.8 {
         /*boolean remote = "net.minecraft.network.NetworkSystem$1".equals(mapped);
@@ -253,6 +255,77 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                 };
             }
         }, ClassReader.EXPAND_FRAMES);
+        return writer.toByteArray();
+    }
+
+    /** LaunchWrapper equivalent of PlayerListMixin. The original game owns the lifetime. */
+    private static byte[] playerList(byte[] bytes) {
+        ClassReader reader = new ClassReader(bytes);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        String owner = reader.getClassName();
+        String traffic = "dev/keel/legacy/LegacyTraffic";
+        String field = "L" + traffic + ";";
+        String snapshot = "()Ldev/keel/netty/ServerTraffic$Snapshot;";
+        reader.accept(new ClassVisitor(ASM5, writer) {
+            @Override public void visit(int version, int access, String name, String signature,
+                                        String parent, String[] interfaces) {
+                String[] all = java.util.Arrays.copyOf(interfaces, interfaces.length + 1);
+                all[interfaces.length] = "dev/keel/netty/ServerTraffic$Source";
+                super.visit(version, access, name, signature, parent, all);
+                super.visitField(ACC_PRIVATE | ACC_FINAL, "keel$traffic", field, null, null).visitEnd();
+            }
+
+            @Override public MethodVisitor visitMethod(int access, String method, String desc,
+                                                       String signature, String[] exceptions) {
+                MethodVisitor original = super.visitMethod(access, method, desc, signature, exceptions);
+                boolean init = method.equals("<init>");
+                // Forge adds the play handler as a third parameter and renames the method.
+                boolean join = (method.equals("initializeConnectionToPlayer") || method.equals("func_72355_a"))
+                        && desc.startsWith("(Lnet/minecraft/network/NetworkManager;Lnet/minecraft/entity/player/EntityPlayerMP;");
+                boolean tick = method.equals("func_72374_b") && desc.equals("()V");
+                if (!init && !join && !tick) return original;
+                return new MethodVisitor(ASM5, original) {
+                    @Override public void visitCode() {
+                        super.visitCode();
+                        if (join) {
+                            super.visitVarInsn(ALOAD, 0);
+                            super.visitFieldInsn(GETFIELD, owner, "keel$traffic", field);
+                            super.visitVarInsn(ALOAD, 1);
+                            super.visitVarInsn(ALOAD, 2);
+                            super.visitMethodInsn(INVOKEVIRTUAL, traffic, "joined", "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
+                        }
+                    }
+
+                    @Override public void visitInsn(int op) {
+                        if (op == RETURN && init) {
+                            super.visitVarInsn(ALOAD, 0);
+                            super.visitTypeInsn(NEW, traffic);
+                            super.visitInsn(DUP);
+                            super.visitMethodInsn(INVOKESPECIAL, traffic, "<init>", "()V", false);
+                            super.visitFieldInsn(PUTFIELD, owner, "keel$traffic", field);
+                        } else if (op == RETURN && tick) {
+                            super.visitVarInsn(ALOAD, 0);
+                            super.visitFieldInsn(GETFIELD, owner, "keel$traffic", field);
+                            super.visitVarInsn(ALOAD, 0);
+                            super.visitMethodInsn(INVOKEVIRTUAL, traffic, "tick", "(Ljava/lang/Object;)V", false);
+                        }
+                        super.visitInsn(op);
+                    }
+                };
+            }
+
+            @Override public void visitEnd() {
+                MethodVisitor getter = super.visitMethod(ACC_PUBLIC, "keel$hostTraffic", snapshot, null, null);
+                getter.visitCode();
+                getter.visitVarInsn(ALOAD, 0);
+                getter.visitFieldInsn(GETFIELD, owner, "keel$traffic", field);
+                getter.visitMethodInsn(INVOKEVIRTUAL, traffic, "snapshot", snapshot, false);
+                getter.visitInsn(ARETURN);
+                getter.visitMaxs(0, 0);
+                getter.visitEnd();
+                super.visitEnd();
+            }
+        }, 0);
         return writer.toByteArray();
     }
 

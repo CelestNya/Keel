@@ -3,6 +3,7 @@ package dev.keel.legacy;
 import dev.keel.core.log.KeelLog;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.TrafficMonitor;
+import dev.keel.netty.ServerTraffic;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -21,6 +22,38 @@ public final class LegacyHud {
     private LegacyPanel panel;
     private boolean visible = Boolean.getBoolean("keel.hud"), held;
     private boolean shown;
+    private ServerTraffic.Snapshot server;
+    private Method integrated, published, playerList;
+    private boolean hostLookupFailed;
+
+    private ServerTraffic.Snapshot hostTraffic() {
+        if (hostLookupFailed) return null;
+        try {
+            if (integrated == null) {
+                //? if fabric {
+                /*integrated = game.getClass().getMethod("method_1576");
+                published = integrated.getReturnType().getMethod("method_3860");
+                playerList = integrated.getReturnType().getMethod("method_3760");
+                *///?} else {
+                integrated = game.getClass().getMethod("func_71401_C");
+                published = integrated.getReturnType().getMethod("func_71344_c");
+                //? if <1.8 {
+                /*playerList = integrated.getReturnType().getMethod("func_71203_ab");
+                *///?} else {
+                playerList = integrated.getReturnType().getMethod("func_184103_al");
+                //?}
+                //?}
+            }
+            Object host = integrated.invoke(game);
+            if (host == null || !(boolean) published.invoke(host)) return null;
+            Object list = playerList.invoke(host);
+            return list instanceof ServerTraffic.Source ? ((ServerTraffic.Source) list).keel$hostTraffic() : null;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            hostLookupFailed = true;
+            KeelLog.error("Could not read integrated server traffic", error);
+            return null;
+        }
+    }
     //? if <1.8 {
     /*private final Method f3Down;
     private boolean comboHeld;
@@ -142,7 +175,10 @@ public final class LegacyHud {
     }
 
     private void update(Object stack, ConnectionMetrics m) throws ReflectiveOperationException {
-        if (hidden.getBoolean(options)) return;
+        if (hidden.getBoolean(options)) {
+            if (m != null) m.serverTraffic(false);
+            return;
+        }
         boolean down = (boolean) pressed.invoke(direct);
         boolean clicked = false;
         while ((boolean) click.invoke(direct)) clicked = true;
@@ -165,14 +201,21 @@ public final class LegacyHud {
         *///?}
         boolean debugOn = debug.getBoolean(options);
         long now = System.nanoTime() / 1000000;
-        monitor.sample(m, m == null && (boolean) singleplayer.invoke(game), now);
+        boolean local = m == null && (boolean) singleplayer.invoke(game);
+        monitor.sample(m, local, now);
         boolean display = visible && !debugOn && screen.get(game) == null;
+        ServerTraffic.Snapshot next = m != null ? m.serverTraffic(display)
+                : local && display ? hostTraffic() : null;
+        if (server != next) {
+            server = next;
+            monitor.table().clear();
+        }
         boolean notice = monitor.notice(now);
         if (!display && !notice && !debugOn) return;
         if (panel == null) panel = new LegacyPanel(options);
         if (!display && !notice) return;
         if (display && monitor.table().size() == 0) {
-            monitor.layout(panel, m);
+            monitor.layout(panel, m, server);
             panel.measure(font.get(game), monitor.table());
         }
         panel.render(game, font.get(game), stack, display ? monitor.table() : null, notice, monitor.recovering());

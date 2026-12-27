@@ -25,7 +25,8 @@ public final class TrafficFeed extends SimpleChannelInboundHandler<ByteBuf> {
 
     public static void install(Channel channel, boolean server) {
         if (KeelSession.supports(channel, NativeSession.CAPABILITY_SERVER_TRAFFIC)) {
-            channel.pipeline().addAfter("splitter", "keel_traffic", new TrafficFeed(server));
+            String after = channel.pipeline().get("decompress") == null ? "splitter" : "decompress";
+            channel.pipeline().addAfter(after, "keel_traffic", new TrafficFeed(server));
         }
     }
 
@@ -74,8 +75,11 @@ public final class TrafficFeed extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     private static void send(Channel channel, ByteBuf frame) {
-        // The frame already includes its length. Keep stream compression and encryption.
-        ChannelHandlerContext ctx = channel.pipeline().context("prepender");
+        // Forge 1.12 TCP retains Minecraft's per-packet compressor. Give it
+        // the body and let the normal prepender add the outer length.
+        boolean compressed = channel.pipeline().get("compress") != null;
+        if (compressed) frame.skipBytes(1);
+        ChannelHandlerContext ctx = channel.pipeline().context(compressed ? "encoder" : "prepender");
         if (ctx == null) frame.release();
         else ctx.writeAndFlush(frame).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
     }

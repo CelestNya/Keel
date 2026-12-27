@@ -16,12 +16,17 @@ public final class ForgeTerrain {
     private static final byte[] HANDSHAKE = "FML|HS".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] OFFER = "\0Keel|TS1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] ANSWER = "\0Keel|TC1".getBytes(StandardCharsets.US_ASCII);
+    // Keep the original terrain suffix last for older Keel peers.
+    private static final byte[] HUD_OFFER = "\0Keel|HS1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] HUD_ANSWER = "\0Keel|HC1".getBytes(StandardCharsets.US_ASCII);
+    private boolean traffic;
     private final boolean server;
     private boolean offered;
     private int options;
 
     private ForgeTerrain(boolean server, KeelConfig config) {
         this.server = server;
+        traffic = config.serverTrafficSupported();
         options = (config.chunkRetention() ? 1 : 0) | (config.regionalOffers() ? 2 : 0);
     }
 
@@ -46,8 +51,11 @@ public final class ForgeTerrain {
                 || (anvil && data.getUnsignedShort(start + 10) != length - prefix)) return;
 
         byte[] marker = offered ? ANSWER : OFFER;
+        byte[] hud = offered ? HUD_ANSWER : HUD_OFFER;
         if (outbound) {
             if (length + marker.length + 1 > 32767) return;
+            traffic &= length + hud.length + marker.length + 1 <= 32767;
+            if (traffic) data.writeBytes(hud);
             data.writeBytes(marker).writeByte('0' + options);
             if (anvil) data.setShort(start + 10, data.readableBytes() - prefix);
         } else {
@@ -55,6 +63,8 @@ public final class ForgeTerrain {
             if (!matches(data, end - marker.length, marker)) return;
             int peer = data.getUnsignedByte(end) - '0';
             if (peer < 0 || peer > 3 || (server && (peer & ~options) != 0)) return;
+            int pos = end - marker.length - hud.length;
+            traffic &= pos >= start + prefix + HANDSHAKE.length && matches(data, pos, hud);
             options &= peer;
         }
         if (!offered) {
@@ -65,7 +75,9 @@ public final class ForgeTerrain {
         if (anvil) features |= NativeSession.CAPABILITY_ANVIL_LAYERS;
         if ((options & 1) != 0) features |= NativeSession.CAPABILITY_CHUNK_RETENTION;
         if ((options & 2) != 0) features |= NativeSession.CAPABILITY_REGIONAL_OFFERS;
+        if (traffic) features |= NativeSession.CAPABILITY_SERVER_TRAFFIC;
         KeelSession.activate(channel, features);
+        TrafficFeed.install(channel, server);
         ChunkCache.install(channel, server, channel.pipeline().get("decompress") == null ? "splitter" : "decompress");
         KeelLog.info("Keel TCP terrain " + (server ? "accepted from " : "connected to ") + channel.remoteAddress());
     }
