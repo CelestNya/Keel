@@ -249,6 +249,107 @@ fn connected(codec: CodecParams, offer: u32, support: u32) -> (Session, Session)
     (client, server)
 }
 
+#[test]
+fn compact_uplink_waits_for_acceptance_and_never_changes_downlink() {
+    let cap = CAPABILITY_COMPACT_UPLINK;
+    for (offer, support) in [(cap, 0), (0, cap), (cap, cap)] {
+        let mut client = Session::new(
+            Role::Client,
+            SessionConfig {
+                capabilities: offer,
+                ..config(ZSTD)
+            },
+        )
+        .unwrap();
+        let mut server = Session::new(
+            Role::Server,
+            SessionConfig {
+                capabilities: support,
+                ..config(ZSTD)
+            },
+        )
+        .unwrap();
+        let payload = [2, 3, 1];
+        let raw = [4, 2, 2, 3, 1];
+        client.write(&payload).unwrap();
+        assert!(client.wire().as_slice().ends_with(&raw));
+        pump(&mut client, &mut server, 64).unwrap();
+        assert_eq!(server.app().take(), payload);
+        client.write(&payload).unwrap();
+        assert_eq!(client.wire().as_slice(), raw);
+        pump(&mut server, &mut client, 1).unwrap();
+        client.write(&payload).unwrap();
+        client.write(&payload).unwrap();
+        if offer & support != 0 {
+            assert_eq!(
+                client.wire().as_slice(),
+                [raw.as_slice(), &[0, 10, 2, 3, 1, 0]].concat()
+            );
+        } else {
+            assert_eq!(client.wire().as_slice(), raw.repeat(3));
+        }
+        pump(&mut client, &mut server, 2).unwrap();
+        assert_eq!(server.app().take(), payload.repeat(3));
+        server.write(&payload).unwrap();
+        assert_eq!(server.wire().as_slice(), raw);
+        assert!(client.read(&[0]).is_err());
+    }
+}
+
+#[test]
+fn compact_uplink_preserves_interleaved_histories_and_fragmented_batches() {
+    let cap = CAPABILITY_COMPACT_UPLINK;
+    for codec in [ZSTD, CodecParams::Identity] {
+        let (mut client, mut server) = connected(codec, cap, cap);
+        let mut original = Vec::new();
+        for n in [
+            2, 6, 27, 43, 512, 2, 6, 27, 43, 512, 1, 4, 5, 16, 17, 32, 33, 48, 49, 8192,
+        ] {
+            let mut batch = vec![17; n];
+            for i in [0, n - 1, n / 2, n / 2] {
+                batch[i] = 85;
+                client.write(&batch).unwrap();
+                original.extend_from_slice(&batch);
+            }
+        }
+        pump(&mut client, &mut server, 1).unwrap();
+        assert_eq!(server.app().take(), original);
+        assert_eq!(client.stats().wire_bytes_out, server.stats().wire_bytes_in);
+        assert_eq!(client.stats().app_bytes_out, server.stats().app_bytes_in);
+    }
+}
+
+#[test]
+fn compact_uplink_validates_history_masks_and_output_limits() {
+    let cap = CAPABILITY_COMPACT_UPLINK;
+    for bad in [
+        &[0][..],
+        &[7],
+        &[10, 1, 2, 3, 4, 8],
+        &[10, 1, 2, 3, 4, 0],
+        &[10, 1, 2, 3, 4, 3],
+    ] {
+        let (_, mut server) = connected(ZSTD, cap, cap);
+        server.read(&[0]).unwrap();
+        assert!(matches!(server.read(bad), Err(SessionError::Protocol(_))));
+        assert!(matches!(server.read(&[]), Err(SessionError::Failed)));
+    }
+    let (_, mut server) = connected(ZSTD, cap, cap);
+    let mut wire = vec![0];
+    crate::protocol::varint::put(&mut wire, (8 << 20) + 56);
+    assert!(matches!(
+        server.read(&wire),
+        Err(SessionError::Protocol(ProtocolError::FrameTooLarge { .. }))
+    ));
+    let (_, mut server) = connected(ZSTD, cap, cap);
+    server.read(&[0, 55]).unwrap();
+    server.read(&[1; 48]).unwrap();
+    assert!(matches!(
+        server.read(&vec![3; (16 << 20) / 48]),
+        Err(SessionError::Codec(CodecError::OutputLimit { .. }))
+    ));
+}
+
 fn data_body(session: &mut Session) -> &[u8] {
     let wire = session.wire().as_slice();
     let frame = frame::decode(wire, frame::DEFAULT_MAX_FRAME_LEN)

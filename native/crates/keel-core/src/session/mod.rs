@@ -18,6 +18,7 @@ mod decoder;
 mod duplex;
 mod encoder;
 mod handshake;
+mod uplink;
 
 pub use buffer::OutputBuffer;
 pub use decoder::Decoder;
@@ -35,6 +36,9 @@ pub const MAX_BATCH_LEN: usize = 4 << 20;
 
 /// Both peers support a second, ordered zstd stream for server terrain writes.
 pub const CAPABILITY_ADAPTIVE_COMPRESSION: u32 = 0x10;
+
+/// Compact serverbound batches after both peers have accepted the hello.
+pub const CAPABILITY_COMPACT_UPLINK: u32 = 0x1000;
 
 /// Which side of the connection a session represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

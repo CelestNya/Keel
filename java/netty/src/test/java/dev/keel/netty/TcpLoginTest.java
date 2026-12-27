@@ -123,6 +123,8 @@ class TcpLoginTest {
         assertFalse(client.writeInbound(reply.readRetainedSlice(5)));
         assertTrue(client.writeInbound(reply));
         assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_CHUNK_CACHE | NativeSession.CAPABILITY_PLAY));
+        assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_COMPACT_UPLINK));
+        assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_COMPACT_UPLINK));
         assertNotNull(ChunkCache.stats(client));
         assertEquals("Keel TCP", ConnectionMetrics.of(client).transport());
         assertNull(ConnectionMetrics.of(client).quicStats());

@@ -100,12 +100,17 @@ impl Session {
     ///
     /// Fails before the server has received the client's hello, or if encoding fails.
     pub fn write(&mut self, payload: &[u8]) -> Result<(), SessionError> {
-        let State::Established { encoder, .. } = &mut self.state else {
+        let State::Established { encoder, decoder } = &mut self.state else {
             return Err(match self.state {
                 State::Failed(_) => SessionError::Failed,
                 _ => SessionError::NotEstablished,
             });
         };
+        if self.role == Role::Client
+            && decoder.capabilities() & super::CAPABILITY_COMPACT_UPLINK != 0
+        {
+            encoder.enable_uplink();
+        }
         let result = encoder.encode(payload, self.wire.writer());
         self.poison_on_error(result)
     }

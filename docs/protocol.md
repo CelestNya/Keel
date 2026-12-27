@@ -164,7 +164,8 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   adds public payload offers with bit 1. Bit 9 (`0x200`) permits
   append-only terrain offers with bit 0. Bit 10 (`0x400`) enables the optional
   [operator traffic HUD](#operator-traffic-hud). Bit 11 (`0x800`) permits protocol 5
-  bulk layers with bit 0. Ignore unknown bits and `ext`.
+  bulk layers with bit 0. Bit 12 (`0x1000`) permits [compact uplink](#compact-uplink).
+  Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -195,6 +196,35 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
   batches can still reference earlier data. Frames therefore have to be decoded
   strictly in order. The decoder rejects more than 16 MiB of buffered output
   across batches, including multiple frames delivered by one transport read.
+
+### Compact uplink
+
+On QUIC and streaming Keel TCP, a client with bit 12 in both hellos may send
+a single zero byte at an ordinary frame boundary **after** validating the
+server hello. This switches the remaining client-to-server stream to the
+format below. Previously queued optimistic writes still use ordinary frames.
+Zero is an invalid ordinary frame length in all other cases. The server never
+switches its outgoing direction. Recovery continues at the existing byte offset
+with the same histories and no second switch.
+
+Each compact batch starts with an unsigned VarInt. Four initially empty slots
+hold the latest short batch in each size class. Slots 0–3 cover lengths 1–4,
+5–16, 17–32 and 33–48 respectively, including Minecraft length prefixes.
+
+| Code | Body and effect |
+|---|---|
+| 0–3 | Repeat the indicated slot without a body. |
+| 4–7 | Patch slot `code - 4` without changing its length. |
+| 8–55 | Read `code - 7` literal bytes and replace the corresponding slot. |
+| ≥56 | Read `code - 55` encoded bytes using the original client codec. Leave all slots unchanged. |
+
+For a patch of an N-byte slot, read `ceil(N / 8)` mask bytes. Bit 0 of byte
+0 refers to offset 0. Read one replacement byte per set bit in ascending
+offset order. Reject missing slots, empty masks, bits beyond the slot and
+patch bodies of N bytes or more. Apply changes only after the entire body
+arrives. Emit the complete reconstructed batch immediately. Short batches
+leave Zstd history untouched. Encoded bodies are limited to 8 MiB, decoded
+batches to 4 MiB and total buffered output to 16 MiB across all record types.
 
 ### Adaptive terrain compression
 

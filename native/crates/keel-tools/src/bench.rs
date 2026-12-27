@@ -13,7 +13,7 @@ use flate2::write::ZlibEncoder;
 use keel_core::codec::{CodecParams, Compressor, Decompressor};
 use keel_core::protocol::frame::{self, FrameKind};
 use keel_core::protocol::varint;
-use keel_core::session::MAX_BATCH_LEN;
+use keel_core::session::{CAPABILITY_COMPACT_UPLINK, MAX_BATCH_LEN, Role, Session, SessionConfig};
 
 use crate::trace::{Record, Trace};
 
@@ -43,6 +43,13 @@ pub enum Scheme {
     /// Streaming zstd with a raw bypass for small batches.
     Keel {
         /// zstd level.
+        level: i8,
+        /// zstd window log.
+        window_log: u8,
+    },
+    /// Negotiated compact client-to-server stream.
+    CompactUplink {
+        /// zstd level for large batches.
         level: i8,
         /// zstd window log.
         window_log: u8,
@@ -77,6 +84,12 @@ impl fmt::Display for Scheme {
                 "Keel (level {level}, window 2^{window_log}, raw <= {})",
                 frame::RAW_LIMIT
             ),
+            Self::CompactUplink { level, window_log } => {
+                write!(
+                    f,
+                    "Keel compact uplink (level {level}, window 2^{window_log})"
+                )
+            }
             Self::VanillaThenZstd {
                 threshold,
                 level,
@@ -122,6 +135,9 @@ impl BenchResult {
 /// Errors raised while benchmarking.
 #[derive(Debug, thiserror::Error)]
 pub enum BenchError {
+    /// A negotiated session failed.
+    #[error(transparent)]
+    Session(#[from] keel_core::session::SessionError),
     /// The codec failed.
     #[error(transparent)]
     Codec(#[from] keel_core::codec::CodecError),
@@ -152,6 +168,36 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         result.payload_bytes += batch.iter().map(|p| p.len() as u64).sum::<u64>();
     }
 
+    if let Scheme::CompactUplink { level, window_log } = scheme {
+        let config = SessionConfig {
+            capabilities: CAPABILITY_COMPACT_UPLINK,
+            codec: CodecParams::Zstd { level, window_log },
+            max_peer_window_log: window_log,
+        };
+        let mut client = Session::new(Role::Client, config)?;
+        let mut server = Session::new(Role::Server, config)?;
+        server.read(&client.wire().take())?;
+        client.read(&server.wire().take())?;
+        let mut framed = Vec::new();
+        for batch in batches {
+            framed.clear();
+            let started = Instant::now();
+            for packet in batch {
+                raw_frame(packet, &mut framed);
+            }
+            client.write(&framed)?;
+            result.encode_time += started.elapsed();
+            let size = client.wire().len();
+            result.output_bytes += size as u64;
+            server.read(client.wire().as_slice())?;
+            client.wire().consume(size);
+            if server.app().as_slice() != framed {
+                return Err(BenchError::Mismatch);
+            }
+            server.app().consume(framed.len());
+        }
+        return Ok(result);
+    }
     let mut stream = match scheme {
         Scheme::ZstdStream {
             level, window_log, ..
@@ -171,6 +217,7 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         out.clear();
         let started = Instant::now();
         match scheme {
+            Scheme::CompactUplink { .. } => unreachable!("handled by the negotiated session"),
             Scheme::Raw | Scheme::Keel { .. } | Scheme::ZstdStream { .. } => {
                 batch
                     .iter()
@@ -367,6 +414,21 @@ impl ZstdStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_uplink_counts_switch_and_repeated_flushes() {
+        let batches = vec![vec![&[3, 1][..]]; 10];
+        let result = run(
+            &batches,
+            Scheme::CompactUplink {
+                level: 3,
+                window_log: 20,
+            },
+        )
+        .unwrap();
+        assert_eq!(result.output_bytes, 1 + 4 + 9);
+        assert_eq!(result.batches, 10);
+    }
 
     /// Packets resembling entity movement: small, repetitive, below the threshold.
     fn movement_batches() -> Vec<Vec<Vec<u8>>> {

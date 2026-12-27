@@ -9,8 +9,10 @@ use crate::protocol::frame::{self, FrameKind};
 pub struct Encoder {
     compressor: Compressor,
     adaptive: Option<Box<Adaptive>>,
+    uplink: Option<Box<super::uplink::History>>,
     scratch: Vec<u8>,
-    stats: SessionStats,
+    wire_bytes: u64,
+    app_bytes: u64,
 }
 
 impl Encoder {
@@ -19,16 +21,18 @@ impl Encoder {
         handshake_bytes: usize,
         high: Option<CodecParams>,
     ) -> Self {
-        let stats = SessionStats {
-            wire_bytes_out: handshake_bytes as u64,
-            ..SessionStats::default()
-        };
         Self {
             compressor,
             adaptive: high.map(|codec| Box::new(Adaptive::new(codec))),
+            uplink: None,
             scratch: Vec::new(),
-            stats,
+            wire_bytes: handshake_bytes as u64,
+            app_bytes: 0,
         }
+    }
+
+    pub(super) fn enable_uplink(&mut self) {
+        self.uplink.get_or_insert_with(Box::default);
     }
 
     /// Requests high compression for the next terrain write if negotiated by
@@ -52,6 +56,10 @@ impl Encoder {
         let start = out.len();
         let mut high = self.adaptive.as_mut().and_then(|a| a.select(payload.len()));
         for batch in payload.chunks(MAX_BATCH_LEN) {
+            if let Some(history) = &mut self.uplink {
+                history.encode(batch, &mut self.compressor, &mut self.scratch, out)?;
+                continue;
+            }
             if batch.len() <= frame::RAW_LIMIT {
                 frame::put_header(out, FrameKind::Raw, batch.len());
                 out.extend_from_slice(batch);
@@ -65,14 +73,18 @@ impl Encoder {
             frame::put_header(out, FrameKind::Data, self.scratch.len());
             out.extend_from_slice(&self.scratch);
         }
-        self.stats.app_bytes_out += payload.len() as u64;
-        self.stats.wire_bytes_out += (out.len() - start) as u64;
+        self.app_bytes += payload.len() as u64;
+        self.wire_bytes += (out.len() - start) as u64;
         Ok(())
     }
 
     /// Byte counters of this half.
     #[must_use]
     pub fn stats(&self) -> SessionStats {
-        self.stats
+        SessionStats {
+            wire_bytes_out: self.wire_bytes,
+            app_bytes_out: self.app_bytes,
+            ..SessionStats::default()
+        }
     }
 }

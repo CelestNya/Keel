@@ -10,10 +10,12 @@ use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ProtocolError, ServerHello}
 pub struct Decoder {
     state: State,
     high: Option<Decompressor>,
+    uplink: Option<Box<super::uplink::History>>,
     max_peer_window_log: u8,
     capabilities: u32,
     pending: Vec<u8>,
-    stats: SessionStats,
+    wire_bytes: u64,
+    app_bytes: u64,
 }
 
 #[derive(Debug)]
@@ -49,17 +51,18 @@ impl Decoder {
         handshake_bytes: usize,
         capabilities: u32,
     ) -> Self {
-        let stats = SessionStats {
-            wire_bytes_in: handshake_bytes as u64,
-            ..SessionStats::default()
-        };
+        let uplink = (matches!(state, State::Established(_))
+            && capabilities & super::CAPABILITY_COMPACT_UPLINK != 0)
+            .then(Box::default);
         Self {
             state,
+            uplink,
             high: None,
             max_peer_window_log,
             capabilities,
             pending: Vec::new(),
-            stats,
+            wire_bytes: handshake_bytes as u64,
+            app_bytes: 0,
         }
     }
 
@@ -72,7 +75,7 @@ impl Decoder {
     /// Fails on protocol violations, corrupt compressed data or a rejected handshake.
     /// The decoder is unusable afterwards.
     pub fn decode(&mut self, input: &[u8], out: &mut Vec<u8>) -> Result<(), SessionError> {
-        self.stats.wire_bytes_in += input.len() as u64;
+        self.wire_bytes += input.len() as u64;
         let start = out.len();
         let result = if self.pending.is_empty() {
             // Fast path: parse straight from the caller's buffer, keep only the tail.
@@ -86,7 +89,7 @@ impl Decoder {
                 self.pending.drain(..consumed);
             })
         };
-        self.stats.app_bytes_in += (out.len() - start) as u64;
+        self.app_bytes += (out.len() - start) as u64;
         if result.is_err() {
             self.state = State::Failed;
             self.pending = Vec::new();
@@ -107,7 +110,11 @@ impl Decoder {
     /// Byte counters of this half.
     #[must_use]
     pub fn stats(&self) -> SessionStats {
-        self.stats
+        SessionStats {
+            wire_bytes_in: self.wire_bytes,
+            app_bytes_in: self.app_bytes,
+            ..SessionStats::default()
+        }
     }
 
     /// Processes as much of `src` as possible and returns the number of bytes consumed.
@@ -133,11 +140,26 @@ impl Decoder {
                     consumed += len;
                 }
                 State::Established(decompressor) => {
+                    let remaining = (16usize << 20).saturating_sub(out.len());
+                    if let Some(history) = &mut self.uplink {
+                        // Optimistic client writes may precede the switch marker.
+                        if !history.started && rest.first() == Some(&0) {
+                            history.started = true;
+                            consumed += 1;
+                            continue;
+                        }
+                        if history.started {
+                            let Some(n) = history.decode(rest, decompressor, out, remaining)?
+                            else {
+                                return Ok(consumed);
+                            };
+                            consumed += n;
+                            continue;
+                        }
+                    }
                     let Some(frame) = frame::decode(rest, DEFAULT_MAX_FRAME_LEN)? else {
                         return Ok(consumed);
                     };
-                    // Both frame types share the same buffered output budget.
-                    let remaining = (16usize << 20).saturating_sub(out.len());
                     match frame.kind {
                         FrameKind::Raw => {
                             if frame.body.len() > remaining {

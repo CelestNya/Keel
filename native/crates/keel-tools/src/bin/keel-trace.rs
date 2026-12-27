@@ -157,7 +157,16 @@ fn bench(trace: &Trace, options: &BenchOptions) -> Result<(), String> {
         schemes.push(Scheme::ZstdPacket { level });
     }
     for (sent, label) in [(false, "received"), (true, "sent")] {
-        let results = bench::compare(trace, sent, &schemes).map_err(|e| e.to_string())?;
+        let mut direction = schemes.clone();
+        if sent != trace.server {
+            for &level in &options.levels {
+                direction.push(Scheme::CompactUplink {
+                    level,
+                    window_log: options.window_log,
+                });
+            }
+        }
+        let results = bench::compare(trace, sent, &direction).map_err(|e| e.to_string())?;
         if results.first().is_none_or(|r| r.packets == 0) {
             continue;
         }
