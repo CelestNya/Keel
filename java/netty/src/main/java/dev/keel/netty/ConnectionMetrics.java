@@ -78,11 +78,10 @@ public final class ConnectionMetrics {
     public void legacyPayloads() { legacyPayloads = true; }
     public boolean hasLegacyPayloads() { return legacyPayloads; }
 
-    private ConnectionMetrics(Channel channel, boolean server) {
+    private ConnectionMetrics(Channel channel, boolean server, boolean compare) {
         this.channel = channel;
         this.server = server;
         payloads = server ? new ConcurrentHashMap<>() : java.util.Collections.emptyMap();
-        boolean compare = !server;
         vanillaRx = compare ? new VanillaTraffic() : null;
         vanillaTx = compare ? new VanillaTraffic() : null;
     }
@@ -107,11 +106,16 @@ public final class ConnectionMetrics {
      * handlers are in place. Idempotent.
      */
     public static ConnectionMetrics install(Channel channel, boolean server) {
+        return install(channel, server, false);
+    }
+
+    /** Enable server-side estimates only on platforms that report server traffic. */
+    public static ConnectionMetrics install(Channel channel, boolean server, boolean serverTraffic) {
         ConnectionMetrics existing = channel.attr(KEY).get();
         if (existing != null) {
             return existing;
         }
-        ConnectionMetrics metrics = new ConnectionMetrics(channel, server);
+        ConnectionMetrics metrics = new ConnectionMetrics(channel, server, !server || serverTraffic);
         channel.attr(KEY).set(metrics);
         channel.pipeline().addFirst(HANDLER_NAME, metrics.new Handler());
         TraceSettings auto = autoTrace;
@@ -213,10 +217,10 @@ public final class ConnectionMetrics {
         } else if (firstChunkMillis < 0 && ("level_chunk_with_light".equals(type) || "bulk_chunk".equals(type))) {
             firstChunkMillis = System.currentTimeMillis() - openedMillis;
         }
-        if (vanillaRx != null && (optimized() || !vanillaRx.compressed())) {
-            if (!sent && ("game_profile".equals(type) || "login_finished".equals(type))) {
-                vanillaRx.enableCompression(true);
-                vanillaTx.enableCompression(false);
+        if (vanillaRx != null && (!vanillaRx.compressed() || optimized())) {
+            if (sent == server && ("game_profile".equals(type) || "login_finished".equals(type))) {
+                vanillaRx.enableCompression(!server);
+                vanillaTx.enableCompression(server);
             }
             (sent ? vanillaTx : vanillaRx).record(type, buf, index, length);
         }
@@ -309,6 +313,10 @@ public final class ConnectionMetrics {
 
     public long vanillaBytesSent() {
         return vanillaTx == null || !optimized() ? streamBytesSent() : vanillaTx.bytes();
+    }
+
+    boolean samplesPending() {
+        return vanillaRx != null && (vanillaRx.pending() || vanillaTx.pending());
     }
 
     /** Bytes sent on the reliable stream, including framing and the Keel hello. */

@@ -13,7 +13,8 @@ public final class KeelSession {
     private KeelSession() {}
 
     static NativeSession create(KeelConfig settings, boolean server, boolean quic) throws NativeException {
-        int offer = settings.chunkCacheEnabled() ? NativeSession.CAPABILITY_CHUNK_CACHE : 0;
+        int offer = settings.serverTrafficSupported() ? NativeSession.CAPABILITY_SERVER_TRAFFIC : 0;
+        if (settings.chunkCacheEnabled()) offer |= NativeSession.CAPABILITY_CHUNK_CACHE;
         if (settings.heightmaps()) offer |= NativeSession.CAPABILITY_HEIGHTMAP;
         if (settings.chunkRetention()) offer |= NativeSession.CAPABILITY_CHUNK_RETENTION;
         if (quic && settings.adaptiveCompression()) offer |= NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION;

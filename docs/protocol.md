@@ -134,7 +134,8 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   compact revisits with bit 0. Bit 6 (`0x40`) enables indexed payloads with
   bit 1. Bit 7 (`0x80`) is reserved and must remain unset. Bit 8 (`0x100`)
   adds public payload offers with bit 1. Bit 9 (`0x200`) permits
-  append-only terrain offers with bit 0. Ignore unknown bits and `ext`.
+  append-only terrain offers with bit 0. Bit 10 (`0x400`) enables the optional
+  [operator traffic HUD](#operator-traffic-hud). Ignore unknown bits and `ext`.
 
 ## Frames
 
@@ -425,6 +426,22 @@ with ones. Finish with the final low bound as a u32. A reader primes
 its code with four bytes, selects one when code exceeds the split and
 shifts in one byte per normalization. After 4096 indices require code
 equal to low and exact consumption of the coded stream.
+
+## Operator traffic HUD
+
+On a connection with bit 10, both directions reserve packet ID -3
+(`fd ff ff ff 0f`) inside Minecraft length framing. The records use the same
+ordered, compressed stream as gameplay. A client sends one byte after the ID
+when the HUD opens (1) or closes (0). This controls interest only. Each second
+the server checks operator status and sends the first snapshot to a subscribed
+operator, then one every five samples. An empty clientbound body clears the
+display after loss of permission.
+
+The 56-byte snapshot body holds two big-endian 32-bit counts (remote players,
+then those using Keel) followed by six big-endian 64-bit values in server order.
+These are received and sent stream bytes, estimated vanilla received and sent
+bytes, then combined measured and estimated bytes per second. No player
+identifiers are transmitted.
 
 ## Security
 

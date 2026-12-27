@@ -70,9 +70,11 @@ class VanillaTrafficTest {
                 traffic.record("chunk", buf, 0, data.length);
             }
             assertEquals(2 + 32, tasks.size());
+            assertTrue(traffic.pending());
             assertEquals(0, traffic.bytes());
             while (!tasks.isEmpty()) tasks.remove().run();
             assertEquals(258L * frame, traffic.bytes());
+            assertFalse(traffic.pending());
 
             for (int i = 0; i < 8; i++) {
                 traffic.record("chunk", buf, 0, data.length);
@@ -114,6 +116,7 @@ class VanillaTrafficTest {
         try {
             traffic.record("test", buf, 0, 256);
             assertEquals(256, traffic.bytes());
+            assertFalse(traffic.pending());
         } finally {
             buf.release();
         }

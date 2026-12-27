@@ -25,6 +25,7 @@ public final class NativeSession implements AutoCloseable {
     // Bit 7 is retired. Keep subsequent assignments stable for older peers.
     public static final int CAPABILITY_PAYLOAD_CACHE = 256;
     public static final int CAPABILITY_REGIONAL_OFFERS = 512;
+    public static final int CAPABILITY_SERVER_TRAFFIC = 1024;
 
     private long handle;
 

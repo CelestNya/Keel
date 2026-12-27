@@ -1,6 +1,6 @@
 package dev.keel.netty;
 
-/** Five one-second intervals of a cumulative byte counter. Called on the client thread. */
+/** Five one-second intervals of a cumulative byte counter. Confined to its sampling thread. */
 public final class TrafficWindow {
     private final long[] times = new long[5];
     private final long[] samples = new long[5];

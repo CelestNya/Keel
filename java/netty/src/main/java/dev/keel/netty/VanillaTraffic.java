@@ -11,6 +11,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.Deflater;
 
@@ -64,6 +65,7 @@ final class VanillaTraffic {
 
     private final Map<String, Ratio> ratios = new HashMap<>();
     private final AtomicLong total = new AtomicLong();
+    private final AtomicInteger pending = new AtomicInteger();
     private final Executor worker;
     private boolean compression;
 
@@ -79,10 +81,12 @@ final class VanillaTraffic {
         return total.get();
     }
 
+    boolean pending() { return pending.get() != 0; }
+
     boolean compressed() { return compression; }
 
-    void enableCompression(boolean inbound) {
-        if (!compression && inbound) {
+    void enableCompression(boolean clientbound) {
+        if (!compression && clientbound) {
             // Vanilla sends the threshold just before login success. Keel suppresses that packet.
             total.addAndGet(4);
         }
@@ -102,6 +106,7 @@ final class VanillaTraffic {
             return;
         }
         // Only samples need a copy and a queue slot. Never retain a Netty buffer.
+        pending.incrementAndGet();
         try {
             byte[] copy = new byte[length];
             buf.getBytes(index, copy);
@@ -109,11 +114,13 @@ final class VanillaTraffic {
                 try {
                     total.addAndGet(ratio.observe(length, compressedFrameSize(copy)));
                 } finally {
+                    pending.decrementAndGet();
                     COPY_BUDGET.release(length);
                 }
             });
             ratio.submitted = true;
         } catch (RejectedExecutionException busy) {
+            pending.decrementAndGet();
             COPY_BUDGET.release(length);
             total.addAndGet(ratio.estimate(length));
         }

@@ -23,7 +23,7 @@ Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 ## Live statistics
 
 Press **F3** after joining to check the active connection. Toggle the traffic HUD
-with `F3` + `K` or `\`. It refreshes once a second and shows a rolling five-second
+with `F3` + `K` or `\`. The personal section refreshes once a second and shows a rolling five-second
 rate. Session totals include traffic while hidden. The key bindings are under
 Miscellaneous, except for the debug combination on 26.3 and 26.4, which uses the Debug category.
 
@@ -46,6 +46,44 @@ Server commands require permission level 2, except for recording, which requires
 | `/keel payloads` | Mod channels ranked by uncompressed bytes across live connections, without recording contents. |
 | `/keel packets sent` or `/keel packets received` | Largest packet types by uncompressed bytes since server startup, including closed connections. |
 | `/keel trace status` | Whether [packet recording](#packet-traces) is active. |
+
+### Operator traffic
+
+On 1.20.1 and later, operators on a compatible Keel TCP or QUIC connection see a second section.
+The server counts remote sessions that join play, including their login bytes.
+It keeps totals after disconnects and resets them on restart. The connection
+count shows current Keel sessions out of all remote sessions. Received and
+sent are from the server's perspective.
+
+The server independently [samples vanilla traffic](#checking-the-hud-estimate)
+for Keel connections. Unmodified TCP contributes its actual bytes to both
+columns. Estimated savings equal total estimated vanilla bytes minus total
+measured stream bytes, divided by the estimate for the percentage. This
+includes the HUD records on the measured side. QUIC overhead is separate.
+
+The server checks permissions once per second. Only subscribed operators
+receive snapshots, initially on the next check and then about every five
+seconds. Closing the HUD stops updates. Opening and closing each cost one
+7-byte control record before stream encoding, including for non-operators.
+Each snapshot is 62 bytes before encoding, independent of player count.
+
+#### Transfer cost per viewer
+
+A local QUIC comparison used two runs with the order of the update intervals
+reversed. Each run used a hidden baseline and two nominal 20-second windows
+with the same background traffic (100 four-byte server messages, 200 ms apart).
+Snapshots used changing synthetic counters. The table shows mean increases
+over the hidden baseline, excluding the toggles.
+
+| Update interval | Extra stream | Extra UDP server to client | Extra UDP both ways |
+|---|---:|---:|---:|
+| 1 second | 33.0 B/s | 76.7 B/s | 117.4 B/s |
+| 5 seconds | 5.9 B/s | 17.6 B/s | 28.7 B/s |
+
+The five-second setting added about 101 KiB per hour in both directions
+combined. Each toggle added 9 stream bytes and about 88 UDP bytes including
+the reply. UDP counts include QUIC acknowledgements and exclude IP and UDP
+headers. Packet coalescing, compression history and loss affect these numbers.
 
 ### Reading the counters
 

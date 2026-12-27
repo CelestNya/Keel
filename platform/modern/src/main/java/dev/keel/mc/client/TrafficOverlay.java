@@ -3,6 +3,8 @@ package dev.keel.mc.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.ServerTraffic;
+import dev.keel.netty.TrafficFeed;
 import dev.keel.netty.TrafficLabels;
 import dev.keel.netty.TrafficMonitor;
 import dev.keel.netty.TrafficTable;
@@ -19,7 +21,7 @@ import net.minecraft.Util;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.locale.Language;
 
-/** A client-only stream comparison. UDP includes transport overhead and stays separate. */
+/** Personal and operator-only server stream comparisons. UDP includes transport overhead and stays separate. */
 public final class TrafficOverlay {
     public static final KeyMapping TOGGLE = new KeyMapping("key.keel.traffic", InputConstants.KEY_K,
             //? if >=26.3 {
@@ -40,6 +42,7 @@ public final class TrafficOverlay {
     private static boolean visible;
     private boolean directDown;
     private Language language;
+    private ServerTraffic.Snapshot server;
 
     public static void toggle() {
         visible = !visible;
@@ -67,19 +70,26 @@ public final class TrafficOverlay {
         var listener = game.getConnection();
         if (listener == null) return;
         var connection = listener.getConnection();
-        var metrics = ConnectionMetrics.of(((ConnectionAccessor) connection).keel$channel());
+        var channel = ((ConnectionAccessor) connection).keel$channel();
+        var metrics = ConnectionMetrics.of(channel);
         MONITOR.sample(metrics, metrics == null && connection.isMemoryConnection(), Util.getMillis());
-        if (hidden || !visible) return;
         //? if <1.20.2 {
-        /*if (game.options.renderDebug) return;
+        /*hidden |= game.options.renderDebug;
         *///?} else {
-        if (game.getDebugOverlay().showDebugScreen()) return;
+        hidden |= game.getDebugOverlay().showDebugScreen();
         //?}
-        Font font = game.font;
         TrafficTable table = MONITOR.table();
+        var snapshot = metrics == null ? null : TrafficFeed.view(channel, visible && !hidden);
+        if (snapshot != server) {
+            server = snapshot;
+            table.clear();
+        }
+        if (hidden || !visible) return;
+        Font font = game.font;
         if (table.size() == 0 || language != Language.getInstance()) {
             language = Language.getInstance();
             MONITOR.layout(TrafficOverlay::label, metrics);
+            if (server != null) table.server(TrafficOverlay::label, server);
             table.measure(font::width);
         }
         float scale = table.scale(graphics.guiWidth(), graphics.guiHeight());

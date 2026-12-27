@@ -35,6 +35,21 @@ class TrafficTableTest {
         assertEquals("reduced", table.row(7).cell(0));
     }
 
+    @Test void serverSectionAppendsWeightedSavingsToThePersonalTable() {
+        TrafficTable table = new TrafficTable();
+        table.streams(LABELS, true, window(0, 10), window(0, 20), window(0, 20), window(0, 40));
+        table.server(LABELS, new ServerTraffic.Snapshot(3, 2, 80, 120, 100, 300, 500, 1000));
+        table.measure(String::length);
+        assertEquals("50.0%", table.row(6).cell(3));
+        assertEquals("server", table.row(8).cell(0));
+        assertEquals("0.004 Mbps", table.row(10).cell(2));
+        assertEquals("20.0%", table.row(11).cell(3));
+        assertEquals("60.0%", table.row(12).cell(3));
+        assertEquals("50.0%", table.row(13).cell(3));
+        assertEquals("reduced", table.row(14).cell(0));
+        assertTrue(table.scale(320, 120) < 1);
+    }
+
     @Test void alignVariableWidthDigitsAndFitSmallWindows() {
         TrafficTable table = new TrafficTable();
         table.message("Keel (QUIC)");

@@ -132,6 +132,23 @@ class TcpLoginTest {
         }
     }
 
+    @Test void operatorTrafficUsesTheNegotiatedEncryptedStream() throws Exception {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        encrypt(client);
+        encrypt(server);
+        assertFalse(client.writeInbound(wireAfterQuery()));
+        assertFalse(server.writeInbound(wire(client)));
+        assertFalse(client.writeInbound(wire(server)));
+        assertNull(TrafficFeed.view(client, true));
+        assertFalse(server.writeInbound(wire(client)));
+        ServerTraffic.Snapshot stats = new ServerTraffic.Snapshot(3, 2, 11, 12, 25, 26, 7, 9);
+        TrafficFeed.publish(server, true, stats);
+        server.writeOutbound(Unpooled.buffer().writeByte(3));
+        assertTrue(client.writeInbound(wire(server)));
+        assertEquals(3, TrafficFeed.view(client, true).online);
+        assertPacket(client, new byte[]{3});
+    }
+
     @Test void onlyNegotiatedServerboundActionsTriggerTheHold() {
         ConnectionMetrics metrics = ConnectionMetrics.of(server);
         metrics.packetReceived("player_action", Unpooled.EMPTY_BUFFER, 0, 0);

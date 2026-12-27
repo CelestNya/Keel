@@ -11,6 +11,7 @@
     "ConnectionPipelineMixin",
     "PacketDecoderMixin",
     "PacketEncoderMixin",
+    "PlayerListMixin",
     "ServerListenerAccessor",
     "ServerKeepAliveMixin",
     "ServerLoginMixin",

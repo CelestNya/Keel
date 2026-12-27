@@ -80,16 +80,37 @@ public final class TrafficTable {
 
     void streams(Labels labels, boolean compare, TrafficWindow rx, TrafficWindow tx,
                  TrafficWindow vanillaRx, TrafficWindow vanillaTx) {
-        rows.add(new Row(MUTED, labels.get("keel.traffic.stream"), compare ? labels.get("keel.traffic.estimate") : "",
-                labels.get("keel.traffic.actual"), compare ? labels.get("keel.traffic.saved") : ""));
+        header(labels, compare);
         add(labels, "download", vanillaRx.rate(), rx.rate(), compare, TrafficFormat::rate);
         add(labels, "upload", vanillaTx.rate(), tx.rate(), compare, TrafficFormat::rate);
-        add(labels, "bandwidth", vanillaRx.rate() + vanillaTx.rate(), rx.rate() + tx.rate(), compare,
-                value -> String.format(Locale.ROOT, "%.3f Mbps", value * 8 / 1_000_000));
+        add(labels, "bandwidth", vanillaRx.rate() + vanillaTx.rate(), rx.rate() + tx.rate(), compare, TrafficTable::mbps);
         add(labels, "received", vanillaRx.bytes(), rx.bytes(), compare, TrafficFormat::bytes);
         add(labels, "sent", vanillaTx.bytes(), tx.bytes(), compare, TrafficFormat::bytes);
         long baseline = vanillaRx.bytes() + vanillaTx.bytes();
         long total = rx.bytes() + tx.bytes();
+        totals(labels, baseline, total, compare);
+    }
+
+    /** Append the operator section to the measured client session. */
+    public void server(Labels labels, ServerTraffic.Snapshot stats) {
+        rows.add(new Row(0xFFFFFFFF, labels.get("keel.traffic.server", stats.optimized, stats.online)));
+        header(labels, true);
+        add(labels, "bandwidth", stats.vanillaRate, stats.rate, true, TrafficTable::mbps);
+        add(labels, "server_rx", stats.vanillaRx, stats.rx, true, TrafficFormat::bytes);
+        add(labels, "server_tx", stats.vanillaTx, stats.tx, true, TrafficFormat::bytes);
+        totals(labels, stats.vanillaRx + stats.vanillaTx, stats.rx + stats.tx, true);
+    }
+
+    private static String mbps(double value) {
+        return String.format(Locale.ROOT, "%.3f Mbps", value * 8 / 1_000_000);
+    }
+
+    private void header(Labels labels, boolean compare) {
+        rows.add(new Row(MUTED, labels.get("keel.traffic.stream"), compare ? labels.get("keel.traffic.estimate") : "",
+                labels.get("keel.traffic.actual"), compare ? labels.get("keel.traffic.saved") : ""));
+    }
+
+    private void totals(Labels labels, long baseline, long total, boolean compare) {
         add(labels, "total", baseline, total, compare, TrafficFormat::bytes);
         if (compare) {
             long delta = baseline - total;

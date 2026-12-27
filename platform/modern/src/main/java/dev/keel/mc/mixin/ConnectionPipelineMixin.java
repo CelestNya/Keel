@@ -1,6 +1,8 @@
 package dev.keel.mc.mixin;
 
+import dev.keel.mc.KeelMod;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.TrafficFeed;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.play.PlayCompression;
 import io.netty.channel.ChannelHandlerContext;
@@ -25,9 +27,10 @@ abstract class ConnectionPipelineMixin {
     private void keel$install(ChannelHandlerContext ctx, CallbackInfo ci) {
         if (!isMemoryConnection()) {
             boolean server = getReceiving() == PacketFlow.SERVERBOUND;
-            ConnectionMetrics.install(ctx.channel(), server);
+            ConnectionMetrics.install(ctx.channel(), server, KeelMod.config().serverTrafficSupported());
             ChunkCache.install(ctx.channel(), server, "splitter");
             PlayCompression.install(ctx.channel(), server, "splitter");
+            TrafficFeed.install(ctx.channel(), server);
         }
     }
 }

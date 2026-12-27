@@ -39,6 +39,7 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
         KeelSession.activate(channel, session.capabilities());
         ChunkCache.install(channel, server, "splitter");
         PlayCompression.install(channel, server, "splitter");
+        TrafficFeed.install(channel, server);
         ready = true;
         KeelLog.info("Keel TCP " + (server ? "accepted from " : "connected to ") + channel.remoteAddress());
     }
