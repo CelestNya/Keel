@@ -4,7 +4,7 @@
 
 # Keel
 
-**Use less bandwidth and load terrain faster on slow connections in Minecraft: Java Edition.**
+**Use less bandwidth, load terrain faster and keep Minecraft: Java Edition responsive on lossy connections.**
 
 [Benchmarks](#benchmarks) · [Installation](#installation) · [Releases](https://github.com/TechCat-Team/Keel/releases) · [Version support](#version-and-protocol-support) · [Configuration](docs/configuration.md) · [简体中文](README.zh-CN.md)
 
@@ -22,6 +22,7 @@ The [ATM10 base](#bandwidth-in-all-the-mods-10) figures come from two earlier li
 
 - **First visit.** Loading 249 chunks used **41.2% fewer bytes** in both directions combined and took **3.00 s** instead of 5.31 s. A return visit saved **77.5%** of the vanilla traffic.
 - **TCP-only tunnel.** On the [same link](docs/benchmarks/README.md#tcp-only-hosting), reloading those chunks took **2.01 s** and used **77.0% fewer bytes** than vanilla.
+- **[3% packet loss](#packet-loss).** On a 1 Mbps downlink with 180 ms base RTT, QUIC cut the time to load 249 chunks by **66.2%** and P95 in-game ping during loading by **93.6%** versus vanilla TCP.
 - **32 simultaneous joins.** With 249 chunks per player, total traffic fell from 47.52 MiB to **26.19 MiB** and the server used **55.7% less CPU time** during login and loading.
 
 [Server load](#multiplayer-performance) · [All tests and data](docs/benchmarks/README.md) · [Measure your server](docs/measurement.md)
@@ -92,6 +93,21 @@ Machines at an ATM10 5.3 base send similar updates over and over. Vanilla compre
 </p>
 
 Tests used Minecraft 1.21.1 and NeoForge 21.1.215 with view and simulation distances of 10. Downlink measurements include application framing and exclude transport overhead. See [test conditions and simulated network results](docs/benchmarks/README.md).
+
+## Packet loss
+
+**On this link, Keel TCP loaded fastest at 0% and 1% loss. Keel QUIC loaded fastest at 3%, 5% and 10% loss.** QUIC had the lowest P95 play ping at every setting. At 3% loss, all three modes completed all five runs.
+
+| At 3% loss | Vanilla TCP | Keel TCP | Keel QUIC |
+|---|---:|---:|---:|
+| Time to load 249 chunks | 22.32 s | 11.53 s | **7.53 s** |
+| P95 play ping during loading | 8,881 ms | 2,841 ms | **571 ms** |
+
+![Median load time and P95 play ping for vanilla TCP, Keel TCP and Keel QUIC at 0%, 1%, 3%, 5% and 10% configured loss. At 10%, all five vanilla runs timed out.](docs/benchmarks/netem.svg)
+
+We used Linux `tc netem` on NeoForge 1.21.1 with 1 Mbps down, 256 Kbps up and 180 ms base RTT. Both directions used the indicated loss probability. Each mode ran five times per setting without disk reuse. Timing starts at the first player position packet and ends at chunk 249, excluding negotiation and rendering.
+
+Each point is the median of completed runs. Vanilla timed out once at 5% loss and in all five runs at 10%, so its line ends at 5%. Both Keel modes finished all 25 runs each. [Exact values, timeouts and all 75 trials](docs/benchmarks/README.md#packet-loss-on-linux)
 
 ## Multiplayer performance
 

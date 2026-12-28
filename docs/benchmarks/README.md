@@ -17,6 +17,7 @@ The TCP and QUIC tests share the same vanilla control.
 | How much data does a modpack send? | [All the Mods 10](#all-the-mods-10) | Vanilla and Keel at an industrial base and in a new world |
 | How much do small uploads cost? | [Compact uplink](uplink.md) | Original and compact Keel framing on identical packets |
 | How long does terrain processing take, and how much memory does the index use? | [Terrain replay](p16.md#follow-up-on-all-15-targets) | Codec timings and sender dictionary arrays across 15 builds and GTNH |
+| What happens when packets drop? | [Linux packet loss tests](#packet-loss-on-linux) | Load time, P95 ping and completion rates for vanilla TCP, Keel TCP and QUIC |
 | How does Keel handle poor connections? | [Simulated links](#fabric-1211-simulated-links) and [Java 8 outages](p16.md#java-8-outage-recheck) | Traffic, latency and recovery |
 | What happens on older Forge versions? | [GT New Horizons](p16.md#gt-new-horizons-284) and [Java 8 sessions](p16.md#live-java-8-sessions) | Login, terrain reuse and TCP compatibility |
 
@@ -232,6 +233,82 @@ The matched trials covered 1,600 ticks, 30,323 entity updates and 1,334 light up
 per setting, with no new chunks. Enabling play compression reduced the QUIC downlink
 stream from 306,876 to 237,718 bytes (22.54%) and downlink UDP payload from 379,248
 to 309,526 bytes (18.38%). Both clients used Keel throughout this test.
+
+## Packet loss on Linux
+
+**Keel TCP loaded fastest at 0% and 1% configured loss. Keel QUIC loaded
+fastest at 3%, 5% and 10% and had the lowest P95 play ping at every setting.**
+For example, with no added loss, Keel TCP finished 832 ms before QUIC,
+while QUIC kept P95 ping at 415 ms compared with 958 ms for Keel TCP.
+At 10% loss, Keel TCP took 20.23–38.66 s across the five runs. QUIC took
+9.30–10.54 s. The crossover depends on the link and workload.
+
+![Median time to load 249 chunks, P95 play ping and completed runs at five loss settings. At 3% loss, QUIC reduced load time by 66.2% and P95 ping by 93.6% versus vanilla TCP.](netem.svg)
+
+| Configured loss | Vanilla TCP (s) | Keel TCP (s) | Keel QUIC (s) |
+|---|---:|---:|---:|
+| 0% | 10.27 | **5.44** | 6.27 |
+| 1% | 10.32 | **6.14** | 7.06 |
+| 3% | 22.32 | 11.53 | **7.53** |
+| 5% | 28.50 (4/5) | 14.19 | **8.54** |
+| 10% | — (0/5) | 30.15 | **10.12** |
+
+| Configured loss | Vanilla TCP P95 (ms) | Keel TCP P95 (ms) | Keel QUIC P95 (ms) |
+|---|---:|---:|---:|
+| 0% | 3,517 | 958 | **415** |
+| 1% | 4,003 | 1,253 | **443** |
+| 3% | 8,881 | 2,841 | **571** |
+| 5% | 12,075 (4/5) | 3,379 | **637** |
+| 10% | — (0/5) | 6,812 | **833** |
+
+[All 75 attempts (CSV)](netem-1.21.1.csv) include five runs per mode and
+loss setting. Both Keel modes completed all 25 runs each. The vanilla
+server logged one timeout at 5% and five at 10%. We kept the failures in
+the completion counts and used only completed runs for timing medians.
+The chart requires at least three completions per point. The 5% vanilla
+figures describe only the four runs that finished.
+
+### How we tested packet loss
+
+- Minecraft 1.21.1, NeoForge 21.1.215, [Keel `992af63`](https://github.com/TechCat-Team/Keel/commit/992af6302d848631b56baec9ca4bdfb737a0edda),
+  OpenJDK 21.0.13 on an Ubuntu 26.04 x86-64 VM with 16 vCPUs and 30 GiB RAM.
+  Five isolated network namespaces ran concurrently. Each had a dedicated
+  server and one headless client at a time. Workers `w0`–`w2` ran vanilla
+  networking on NeoForge without Keel. Workers `w3`–`w4` ran Keel TCP and
+  QUIC with BBR. Each server warmed up once per supported mode without shaping.
+- Every server used a copy of the same pregenerated world (seed `491622603`),
+  a stationary creative player at (8.5, 180, 8.5), view distance 7, simulation
+  distance 4 and compression threshold 256. Each measured connection used a
+  fresh client process without disk reuse. All completed runs decoded 249
+  distinct chunks with the same coordinate hash. Live content varied slightly.
+- Linux 7.0 applied `tc netem` to both protocols on loopback, with MTU 1500,
+  segmentation and receive offloads disabled, and separate queues for traffic
+  from and to server port 26570. Each queue held up to 400 packets and added
+  90 ms delay with no extra jitter. Rates were 1 Mbit/s down and 256 kbit/s up.
+  Unlike the [proxy tests](#fabric-1211-simulated-links), the kernel could
+  drop TCP segments and ACKs as well as UDP datagrams.
+- Each trial recreated both queues with the indicated random loss probability
+  **per direction**. Downlink seeds were 71, 179, 293, 409 and 523. Uplink
+  seeds were one higher. Keel TCP and QUIC alternated which went first per
+  seed. The same seeds do not imply identical drops, since packet counts
+  and timing differ. The CSV includes each queue's sent and dropped counts.
+  These include setup traffic and may include a few packets from the
+  previous connection closing. One completed QUIC session on `w4` was
+  still closing when the next client logged in with the same player name.
+- The [chunk load probe](../measurement.md#headless-chunk-load-probe) requested
+  nine chunks per tick. The local test harness echoed NeoForge's configuration
+  ping (packet 5), allowed 60 s for configuration and 180 s for play, and
+  gave QUIC 10 s before TCP fallback. We checked the selected transport.
+  The game retained its own keepalive deadlines, including Keel's longer
+  reply window during QUIC recovery.
+- The timer starts at the first player position packet and stops at chunk 249.
+  It excludes connection setup and rendering. The probe sent a play ping
+  every 100 ms while loading and drained pending replies. Each P95 entry
+  is the median of the individual runs' 95th percentiles. Ping includes
+  game processing and queueing. It can exceed the base RTT by several seconds.
+- In the CSV, `rx` and `tx` are client stream bytes including login and framing.
+  They exclude transport overhead and retransmissions. A timeout leaves
+  probe measurements blank. Queue counters cover the whole attempt.
 
 ## Java 8: login and teleport
 
