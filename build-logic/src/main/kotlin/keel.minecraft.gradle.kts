@@ -1,4 +1,5 @@
 import keel.gameFor
+import keel.verifyModJar
 
 // Shared packaging for Stonecutter projects named <minecraft>-<loader>.
 plugins {
@@ -8,7 +9,7 @@ plugins {
 val target = project.name
 val loader = target.substringAfterLast('-')
 val game = gameFor(target)
-val trackingOrder = game.controller == "modern" && !game.configuration
+val trackingOrder = game.controller == "modern" && !game.api.chunkBatches
 val platform = game.platform(loader)
 val loaderSources = project.parent!!.layout.projectDirectory.dir("src/$platform")
 val modId = property("mod.id").toString()
@@ -23,9 +24,10 @@ base.archivesName = modId
 // Stonecutter supplies src/main. Only add the selected loader's entrypoint and resources.
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
+    if (game.api.packetTypes) java.exclude("**/LegacyPacketNames.java")
     if (trackingOrder) {
         java.exclude("**/PlayerChunkSenderMixin.java", "**/ChunkMapMixin.java")
-        java.srcDir(project.parent!!.layout.projectDirectory.dir("src/1.20.1/java"))
+        java.srcDir(project.parent!!.layout.projectDirectory.dir("src/${game.minecraft}/java"))
     }
     resources.srcDir(loaderSources.dir("resources"))
 }
@@ -53,6 +55,7 @@ val metadata = mutableMapOf(
     "minecraft" to property("deps.minecraft_range"),
     "loader" to property("deps.loader_range"),
     "java" to javaVersion,
+    "fabricLoginMixin" to if (game.loginOptions) "" else "\"FabricLoginMixin\"",
     "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
 )
 
@@ -70,6 +73,17 @@ tasks.processResources {
 
 // Only Keel's own modules belong in the mod jar. Minecraft provides Netty.
 val bundled = configurations.register("bundled") { isTransitive = false }
+
+if (game.controller == "modern") {
+    val libs = versionCatalogs.named("libs")
+    dependencies {
+        testImplementation(platform(libs.findLibrary("junit-bom").get()))
+        testImplementation(libs.findLibrary("junit-jupiter").get())
+        testImplementation(libs.findLibrary("asm-tree").get())
+        testRuntimeOnly(libs.findLibrary("junit-launcher").get())
+    }
+    tasks.test { useJUnitPlatform() }
+}
 
 dependencies {
     if (netty40) {
@@ -90,3 +104,14 @@ tasks.jar {
     from(rootProject.file("LICENSE")) { rename { "LICENSE_$modId" } }
     from(rootProject.file("NOTICE")) { rename { "NOTICE_$modId" } }
 }
+
+// Loom and SRG remapping can change the final archive after the jar task.
+val verifyArchive = tasks.register("verifyModJar") {
+    group = "verification"
+    description = "Checks the Minecraft requirement and mixins in the production mod JAR."
+    dependsOn(tasks.assemble)
+    val archive = layout.buildDirectory.file("libs/$modId-${project.version}.jar")
+    inputs.file(archive)
+    doLast { verifyModJar(archive.get().asFile, game, loader) }
+}
+tasks.check { dependsOn(verifyArchive) }

@@ -10,6 +10,9 @@ The base comparison uses two live sessions. The 2 Mbps results use a
 simulated 80 ms round trip, a returning Keel client and nine runs per mode.
 The TCP and QUIC tests share the same vanilla control.
 
+Historical comparisons include the retired Forge 1.12.1 build. See the
+[support table](../support.md#loader-versions) for current builds.
+
 | Question | Measurements | Comparison |
 |---|---|---|
 | What does a server gain and what does it cost? | [8, 16 and 32 players](multiplayer.md#transport-comparison) | Vanilla, Keel QUIC and Keel TCP traffic, load time, CPU, MSPT and memory |

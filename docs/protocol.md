@@ -1,7 +1,7 @@
 # Keel wire protocol (revision 1)
 
 Keel carries one ordered byte stream over QUIC (ALPN `keel/1`) or an
-upgraded Minecraft TCP connection. Forge TCP on protocols 5, 338 and 340
+upgraded Minecraft TCP connection. Forge TCP on protocols 5 and 340
 uses a [separate negotiation](#forge-tcp-terrain) within Minecraft framing.
 See [version and transport support](support.md). Stream framing lives in `keel-core/src/protocol`
 and transport handoff in `keel-core/src/quic/recovery`.
@@ -52,7 +52,7 @@ Lost reports delay reclamation until a later report or window eviction.
 ## TCP login upgrade
 
 TCP starts as vanilla, including authentication and any login encryption.
-Protocols 5, 338 and 340 lack login queries and always use vanilla framing on TCP.
+Protocols 5 and 340 lack login queries and always use vanilla framing on TCP.
 On protocols 754, 763, 767, 776, 777 and 778 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
@@ -87,7 +87,7 @@ enables login encryption, its ciphers operate on the compressed frames.
 
 ### Forge TCP terrain
 
-Protocols 5, 338 and 340 can exchange terrain records inside vanilla TCP
+Protocols 5 and 340 can exchange terrain records inside vanilla TCP
 framing. Both peers must have TCP and terrain caching enabled. During the FML
 handshake the server appends NUL and ASCII `Keel|TS1d` to its initial
 `REGISTER` list starting with `FML|HS` and NUL. The client appends NUL and
@@ -116,7 +116,7 @@ Without a matching HUD reply, neither side sends traffic records.
   Bulk coordinates follow the data. Entity IDs are 32-bit integers. Before the
   shared entity codec, sign-extend byte movement to shorts, zero-extend fixed-point
   coordinates to 64 bits and supply a zero ground flag. Reverse these steps on receipt.
-- Protocols 338 and 340 interleave block palettes, block light and optional sky light.
+- Protocol 340 interleaves block palettes, block light and optional sky light.
   Four-bit grids store their width at offset zero. A spatial literal with offset
   zero and length 2048 is a raw light layer. The biome tail is 256 bytes on full
   chunks. Block entity NBT never enters persistent snapshots.
@@ -125,7 +125,7 @@ Without a matching HUD reply, neither side sends traffic records.
   trust-edges byte and four VarInt masks. Layer counts come from the first two
   masks. When caching is active these packets use terrain records; otherwise
   the play light codec retains the original header and implicit counts.
-- Protocols 5, 338 and 340 use case-sensitive custom payload names. `legacy:` is
+- Protocols 5 and 340 use case-sensitive custom payload names. `legacy:` is
   a configuration prefix only. It is never added to a Minecraft packet.
 
 ### Session negotiation
@@ -521,7 +521,7 @@ equal to low and exact consumption of the coded stream.
 After both peers agree on bit 10 or the Forge TCP HUD markers, both directions
 reserve packet ID -3 (`fd ff ff ff 0f`) inside Minecraft length framing.
 The records follow the connection's normal compression and encryption path.
-On protocols 338 and 340 with TCP compression enabled, pass the ID and body
+On protocol 340 with TCP compression enabled, pass the ID and body
 through Minecraft's packet compressor before adding the outer length.
 Read the ID after decompression. A client sends one byte after the ID
 when the HUD opens (1) or closes (0). This controls interest only. Each second

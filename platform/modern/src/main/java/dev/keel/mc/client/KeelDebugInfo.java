@@ -2,7 +2,7 @@ package dev.keel.mc.client;
 
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
-//? if >=26.2 {
+//? if utilpackage {
 /*import net.minecraft.util.Util;
 *///?} else {
 import net.minecraft.Util;

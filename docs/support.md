@@ -5,6 +5,12 @@
 Match the Minecraft version and loader on each machine. Keel does not
 translate between game versions or loaders.
 
+## Support goals
+
+We plan to maintain 1.7.10 and 1.12.2 and expand coverage across the
+Minecraft releases from 1.16.5 through 26.4. The table below tracks
+current builds. Use the exact game version listed for your loader.
+
 ## Loader versions
 
 Use 64-bit Java. A dash means there is no build for that loader. All
@@ -15,7 +21,6 @@ ending in `+1.21.1-fabric.jar`.
 | Minecraft | Java | Fabric Loader | Forge | NeoForge |
 |---|---:|---|---|---|
 | 1.7.10 | 8 | — | 10.13.4.1614 | — |
-| 1.12.1 | 8 | — | 14.22.1.2485 | — |
 | 1.12.2 | 8 | — | 14.23.5.2864 | — |
 | 1.16.5 | 8 | ≥ 0.17.3 | 36.2.42 | — |
 | 1.20.1 | 17 | ≥ 0.15.0 | ≥ 47.4.23, < 48 | 47.1.106 |
@@ -32,7 +37,6 @@ The protocol numbers below identify Minecraft Java Edition versions.
 | Minecraft | Protocol | Loaders | Java | Terrain layout | Nearby chunk priority | Batch ACK, pacing and flight deferral |
 |---|---:|---|---:|---|---|---|
 | 1.7.10 | 5 | Forge | 8 | Anvil, single and bulk chunks including wide GTNH layers | Per-player bulk list | No |
-| 1.12.1 | 338 | Forge | 8 | Palettes with inline light | Shared load and send queues | No |
 | 1.12.2 | 340 | Forge | 8 | Palettes with inline light | Shared load and send queues | No |
 | 1.16.5 | 754 | Fabric, Forge | 8 | Named NBT heightmaps, masked light packets | Newly tracked positions | No |
 | 1.20.1 | 763 | Fabric, Forge, NeoForge | 17 | Named NBT heightmaps | Newly tracked positions | No |
@@ -47,7 +51,7 @@ library. A missing native library leaves vanilla TCP available.
 
 ## Transport features
 
-| Feature | QUIC over UDP | Forge TCP on 1.7.10 and 1.12.x | Keel TCP from 1.16.5 | Vanilla TCP |
+| Feature | QUIC over UDP | Forge TCP on 1.7.10 and 1.12.2 | Keel TCP from 1.16.5 | Vanilla TCP |
 |---|---|---|---|---|
 | Negotiation | QUIC and Keel hello | Forge `REGISTER` | Minecraft login query and Keel hello | Minecraft login |
 | Compression | Streaming Zstd | Minecraft framing and original compression | Streaming Zstd | Minecraft defaults |
@@ -73,7 +77,7 @@ Minecraft packets may require [vanilla TCP](configuration.md#common-setups).
 Protocol 5 ends the QUIC attempt before starting TCP. Other supported clients
 can race the two connections after a default 250 ms head start for QUIC.
 
-- **Forge TCP on 5, 338 and 340** requires `tcp.enabled=true` and
+- **Forge TCP on 5 and 340** requires `tcp.enabled=true` and
   `chunkCache.enabled=true` on both sides. A terrain-only peer can still use
   the [terrain handshake](protocol.md#forge-tcp-terrain) without receiving HUD
   records. On protocol 5, bulk layers preserve the inflated terrain and metadata.
@@ -109,12 +113,11 @@ Windows x86-64 tests used isolated world copies, local test identities and
 loopback sockets. A probe inspected the graphical client's HUD table while the
 server console granted and revoked OP. Each pass required the personal table
 before authorization, the added server section with OP, and its removal after
-revocation. The five Java 8 builds also required a second authorized snapshot.
+revocation. Java 8 builds also required a second authorized snapshot.
 
 | Build | OP on QUIC | OP on Keel TCP | LAN host, Keel guest | LAN host, vanilla TCP guest |
 |---|---|---|---|---|
 | 1.7.10 Forge | Pass | Pass | Pass | Pass |
-| 1.12.1 Forge | Pass | Pass | Pass | — |
 | 1.12.2 Forge | Pass | Pass | Pass | Pass |
 | 1.16.5 Fabric | Pass | Pass | Pass | Pass |
 | 1.16.5 Forge | Pass | Pass | Pass | — |
@@ -142,7 +145,7 @@ guest with traffic in both directions and zero guests with totals retained
 after disconnect. This exercised the host display without LAN discovery,
 the publication button or an external port mapping.
 
-All five Java 8 clients also stayed on the personal table when given OP over
+All four Java 8 clients listed above stayed on the personal table when given OP over
 vanilla TCP. On Forge 1.7.10, Forge 1.12.2 and Fabric 1.16.5, clients also
 joined older servers that lacked the feed. Both QUIC and Keel TCP kept the
 personal table visible without adding a server section.

@@ -51,8 +51,14 @@ val testNetty40 by tasks.registering(Test::class) {
 }
 tasks.check { dependsOn(testNetty40) }
 
-for (version in listOf("4.1.9", "4.1.25")) {
-    val gameNetty = configurations.detachedConfiguration(dependencies.create("io.netty:netty-all:$version.Final@jar"))
+// 4.2 moved the VarInt frame codecs used by the test pipelines into a separate module.
+for (version in listOf("4.1.9", "4.1.25", "4.2.7", "4.2.15", "4.2.16", "4.2.19")) {
+    val gameNetty = if (version.startsWith("4.2.")) {
+        configurations.detachedConfiguration(
+            dependencies.create("io.netty:netty-handler:$version.Final"),
+            dependencies.create("io.netty:netty-codec-protobuf:$version.Final"),
+        )
+    } else configurations.detachedConfiguration(dependencies.create("io.netty:netty-all:$version.Final@jar"))
     val verify = tasks.register<Test>("testNetty${version.replace(".", "")}") {
         testClassesDirs = sourceSets.test.get().output.classesDirs
         classpath = sourceSets.test.get().runtimeClasspath.filter { !it.name.startsWith("netty-") } + gameNetty

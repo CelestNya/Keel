@@ -1,5 +1,9 @@
 import groovy.json.JsonSlurper
 
+plugins { base }
+
+tasks.check { dependsOn(gradle.includedBuild("build-logic").task(":test")) }
+
 // LaunchWrapper uses .lang files. Bare Fabric Loader can also read these directly
 // when no resource loader has registered the mod's language pack.
 tasks.register("generateHudLabels") {

@@ -108,7 +108,11 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
         }
         var server = player.level().getServer();
         keel$tick = server.getTickCount();
+        //? if ticknanos {
         long tickNanos = server.getAverageTickTimeNanos();
+        //?} else {
+        /*long tickNanos = (long) (server.getAverageTickTime() * 1_000_000.0);
+        *///?}
         keel$cursor = quic == null ? 0 : quic.wireBytesSent();
         var metrics = ConnectionMetrics.of(channel);
         if (keel$feedback == null) {

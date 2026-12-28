@@ -121,7 +121,7 @@ public final class KeelCommand {
     private static int report(CommandSourceStack source, boolean chunks, boolean performance) {
         var live = connections(source);
         reply(source, String.format(Locale.ROOT, "Keel: %d live, server mean %.2f ms/tick", live.size(),
-                //? if !configuration {
+                //? if !ticknanos {
                 /*source.getServer().getAverageTickTime()));
                 *///?} else {
                 source.getServer().getAverageTickTimeNanos() / 1e6));

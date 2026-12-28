@@ -1,10 +1,14 @@
 package dev.keel.mc.metrics;
 
 import net.minecraft.network.protocol.Packet;
+//? if configuration {
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+//?}
 import net.minecraft.network.protocol.game.*;
 import net.minecraft.network.protocol.login.ClientboundGameProfilePacket;
 
-/** Protocol 763 predates PacketType. Use class literals so names survive both production remappers. */
+/** Before PacketType, use class literals so names survive both production remappers. */
 final class LegacyPacketNames {
     private LegacyPacketNames() {}
 

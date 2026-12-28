@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
 
 /** Reversible coding of a 16x16x16 block palette or light layer. Confined to one channel. */
 public final class PaletteCodec {
-    /** Local hint for the prefix-free light layers and count-free palettes in protocol 338/340. */
+    /** Local hint for the prefix-free light layers and count-free palettes in protocol 340. */
     public static final int LEGACY_GRID = 0x8000;
     private static final int CELLS = 4096;
     private static final int HEADER = 4;

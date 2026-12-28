@@ -35,17 +35,27 @@ Register game versions, loaders and shared capabilities in
 [`Targets.kt`](build-logic/src/main/kotlin/keel/Targets.kt). Settings and both
 Stonecutter controllers read this table. Keep loader dependencies and version
 ranges in `platform/<controller>/versions/<minecraft>-<loader>/gradle.properties`.
-Use the existing Stonecutter constants for shared API differences. Keep
-one-off method changes local to the affected mixin. Stonecutter preprocesses
-`src/main` and the convention plugin adds the loader entrypoint and resources.
-Minecraft 1.20.1 also uses `src/1.20.1` for packet names and chunk tracking.
+Pin the Minecraft requirement to the target release. Define shared API
+boundaries in [MinecraftApi.kt](build-logic/src/main/kotlin/keel/MinecraftApi.kt)
+and expose them as Stonecutter constants in `Targets.kt`. Test both sides of
+each boundary in `MinecraftApiTest`. Keep one-off changes local to the affected
+mixin. The pre-PacketType lookup and pre-batch chunk tracking are selected
+independently. Only the latter needs `src/1.20.1`.
+
+`./gradlew build` runs the API boundary tests and checks each finished JAR
+with `verifyModJar`. This verifies the game version, loader registration and
+packaged mixin classes after remapping. Modern targets also compare the
+keyboard, HUD and login hooks with mapped Minecraft bytecode. These checks
+run without launching the game. Test production JARs with the
+[loader checklist](docs/measurement.md#checking-a-loader-build) before listing a new target.
 
 - Java 8 targets use `platform/legacy`. Test the finished production JARs on the
-  pinned loaders. Forge 1.7.10 and 1.12.x run LaunchWrapper transformations after
+  pinned loaders. Forge 1.7.10 and 1.12.2 run LaunchWrapper transformations after
   FML remapping. On 1.16.5 use intermediary names for Fabric and SRG for Forge.
   `platform/legacy/src/descriptors` supplies compile-only packet interface names
   for the tracking mixin's array parameters. Keep these classes out of production JARs.
-  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25 and 4.1.97.
+  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25, 4.1.97,
+  4.2.7, 4.2.15, 4.2.16 and 4.2.19.
   Verify both a cold login and a return visit to the same endpoint. See the
   [loader checklist](docs/measurement.md#checking-a-loader-build).
 - Modern Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.

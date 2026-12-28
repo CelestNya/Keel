@@ -1,0 +1,72 @@
+package keel
+
+import groovy.json.JsonSlurper
+import java.io.File
+import java.util.jar.JarFile
+
+/** Verify the loader-facing metadata after resource expansion and production remapping. */
+fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { jar ->
+    fun read(path: String): String {
+        val entry = checkNotNull(jar.getEntry(path)) { "Missing $path in $file" }
+        return jar.getInputStream(entry).bufferedReader().use { it.readText() }
+    }
+    fun json(path: String) = JsonSlurper().parseText(read(path)) as Map<*, *>
+    fun hasClass(name: String) = jar.getEntry(name.replace('.', '/') + ".class") != null
+    fun expectVersion(actual: Any?, expected: String) {
+        check(actual == expected) { "$file declares Minecraft '$actual', expected '$expected'" }
+    }
+
+    val modern = game.controller == "modern"
+    val platform = game.platform(loader)
+    val configs = when {
+        game.launchWrapper -> {
+            val info = JsonSlurper().parseText(read("mcmod.info")) as List<*>
+            expectVersion((info.single() as Map<*, *>)["mcversion"], game.minecraft)
+            val plugin = jar.manifest.mainAttributes.getValue("FMLCorePlugin")
+            check(plugin != null && hasClass(plugin)) { "Missing FML core plugin in $file" }
+            return@use
+        }
+        platform == "fabric" -> {
+            val metadata = json("fabric.mod.json")
+            expectVersion((metadata["depends"] as Map<*, *>)["minecraft"], game.minecraft)
+            metadata["mixins"] as List<*>
+        }
+        else -> {
+            val neo = platform == "neoforge"
+            val toml = read(if (neo) "META-INF/neoforge.mods.toml" else "META-INF/mods.toml")
+            val minecraft = toml.split("[[dependencies.keel]]").drop(1).single {
+                it.lineSequence().any { line -> line.trim() == "modId=\"minecraft\"" }
+            }
+            expectVersion(minecraft.lineSequence().map { it.trim() }.single { it.startsWith("versionRange=") }
+                .substringAfter('=').removeSurrounding("\""), "[${game.minecraft}]")
+            if (neo) toml.lineSequence().filter { it.startsWith("config=") }
+                .map { it.substringAfter('=').removeSurrounding("\"") }.toList()
+            else listOf(jar.manifest.mainAttributes.getValue("MixinConfigs"))
+        }
+    }
+    val expected = if (!modern) listOf("keel.legacy.mixins.json") else buildList {
+        add("keel.mixins.json")
+        if (platform != "forge") add("keel.$platform.mixins.json")
+    }
+    check(configs.toSet() == expected.toSet()) { "Expected $expected in $file, found $configs" }
+    for (path in expected) {
+        val config = json(path)
+        val mixins = listOf("mixins", "server", "client").flatMap { config[it] as? List<*> ?: emptyList<Any>() }
+        for (name in mixins) {
+            val type = "${config["package"]}.$name"
+            check(hasClass(type)) { "Missing $type referenced by $path in $file" }
+        }
+        if (path == "keel.mixins.json") {
+            for (name in listOf("PlayerChunkSenderMixin", "ChunkMapMixin", "TrackingOrderMixin")) {
+                val enabled = if (name == "TrackingOrderMixin") !game.api.chunkBatches else game.api.chunkBatches
+                check((name in mixins) == enabled) { "Incorrect $name selection in $file" }
+            }
+            check(hasClass("dev.keel.mc.metrics.LegacyPacketNames") == !game.api.packetTypes) {
+                "Incorrect packet name lookup in $file"
+            }
+        }
+        if (path == "keel.fabric.mixins.json") {
+            check(("FabricLoginMixin" in mixins) == !game.loginOptions) { "Incorrect login mixin in $file" }
+        }
+    }
+}

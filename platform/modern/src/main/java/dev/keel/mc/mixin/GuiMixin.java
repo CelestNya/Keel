@@ -2,7 +2,7 @@ package dev.keel.mc.mixin;
 
 import dev.keel.mc.client.RecoveryOverlay;
 import dev.keel.mc.client.TrafficOverlay;
-//? if >=1.21 {
+//? if deltatracker {
 import net.minecraft.client.DeltaTracker;
 //?}
 //? if extracthud {
@@ -29,7 +29,7 @@ abstract class GuiMixin {
     @Unique private final RecoveryOverlay keel$recovery = new RecoveryOverlay();
     @Unique private final TrafficOverlay keel$traffic = new TrafficOverlay();
 
-    //? if >=26.4 {
+    //? if extracthud && !deltatracker {
     /*@Inject(method = "extractRenderState", at = @At("TAIL"))
     private void keel$renderOverlays(GuiGraphicsExtractor graphics, CallbackInfo ci) {
     *///?} else if extracthud {
@@ -38,7 +38,7 @@ abstract class GuiMixin {
     *///?} else if srg {
     /*@Inject(method = "m_280421_", at = @At("TAIL"), remap = false)
     private void keel$renderOverlays(GuiGraphics graphics, float delta, CallbackInfo ci) {
-    *///?} else if <1.20.2 {
+    *///?} else if !deltatracker {
     /*@Inject(method = "render", at = @At("TAIL"))
     private void keel$renderOverlays(GuiGraphics graphics, float delta, CallbackInfo ci) {
     *///?} else {

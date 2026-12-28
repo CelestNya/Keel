@@ -46,16 +46,18 @@
 
 ## 版本与协议支持
 
+长期适配目标为 1.7.10、1.12.2 和 1.16.5 至 26.4 之间的正式版。下表列出开发分支目前已支持的版本。
+
 | Minecraft Java 版 | 加载器 | 64 位 Java |
 |---|---|---:|
-| 1.7.10、1.12.1、1.12.2 | Forge | 8 |
+| 1.7.10、1.12.2 | Forge | 8 |
 | 1.16.5 | Fabric、Forge | 8 |
 | 1.20.1 | Fabric、Forge、NeoForge | 17 |
 | 1.21.1 | Fabric、Forge、NeoForge | 21 |
 | 26.2、26.3 | Fabric | 25 |
 | 26.4 | Fabric、NeoForge | 25 |
 
-NeoForge 支持为实验性。Keel 不支持跨版本联机。上表对应开发分支，已发布版本请以发布说明为准。[加载器版本要求](docs/support.md#loader-versions) · [各协议支持的功能](docs/support.md#transport-features)
+NeoForge 支持为实验性。Keel 不支持跨版本联机。已发布版本请以发布说明为准。[加载器版本要求](docs/support.md#loader-versions) · [各协议支持的功能](docs/support.md#transport-features)
 
 ## 游戏内查看流量
 
@@ -70,7 +72,7 @@ NeoForge 支持为实验性。Keel 不支持跨版本联机。上表对应开发
 
 ## 常见问题
 
-**只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。1.7.10 和 1.12.x 的 Keel TCP 保留原版压缩，支持地形复用。[仅用 TCP 的设置](docs/configuration.md#common-setups)
+**只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。1.7.10 和 1.12.2 的 Keel TCP 保留原版压缩，支持地形复用。[仅用 TCP 的设置](docs/configuration.md#common-setups)
 
 **为什么 F3 显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
 

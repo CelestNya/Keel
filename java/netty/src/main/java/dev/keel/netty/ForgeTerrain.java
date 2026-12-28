@@ -10,7 +10,7 @@ import io.netty.channel.Channel;
 
 import java.nio.charset.StandardCharsets;
 
-/** Terrain-only TCP negotiation during the initial Forge REGISTER exchange on protocols 5, 338 and 340. */
+/** Terrain-only TCP negotiation during the initial Forge REGISTER exchange on protocols 5 and 340. */
 public final class ForgeTerrain {
     private static final byte[] REGISTER = "REGISTER".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] HANDSHAKE = "FML|HS".getBytes(StandardCharsets.US_ASCII);

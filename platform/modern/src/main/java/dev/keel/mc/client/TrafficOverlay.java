@@ -13,9 +13,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 //? if extracthud {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Util;
 *///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+//?}
+//? if utilpackage {
+/*import net.minecraft.util.Util;
+*///?} else {
 import net.minecraft.Util;
 //?}
 import net.minecraft.client.resources.language.I18n;
@@ -24,14 +27,16 @@ import net.minecraft.locale.Language;
 /** Personal and operator-only server stream comparisons. UDP includes transport overhead and stays separate. */
 public final class TrafficOverlay {
     public static final KeyMapping TOGGLE = new KeyMapping("key.keel.traffic", InputConstants.KEY_K,
-            //? if extracthud {
+            //? if debugcategory {
             /*KeyMapping.Category.DEBUG);
+            *///?} else if keycategories {
+            /*KeyMapping.Category.MISC);
             *///?} else {
             KeyMapping.CATEGORY_MISC);
             //?}
 
     public static final KeyMapping DIRECT = new KeyMapping("key.keel.direct", InputConstants.KEY_BACKSLASH,
-            //? if extracthud {
+            //? if keycategories {
             /*KeyMapping.Category.MISC);
             *///?} else {
             KeyMapping.CATEGORY_MISC);
@@ -48,6 +53,14 @@ public final class TrafficOverlay {
         visible = !visible;
     }
 
+    public static boolean screenOpen(Minecraft game) {
+        //? if extracthud {
+        /*return game.gui.screen() != null;
+        *///?} else {
+        return game.screen != null;
+        //?}
+    }
+
     static String label(String key, Object... args) {
         String translated = I18n.get(key, args);
         return key.equals(translated) ? FALLBACK.get(Minecraft.getInstance().options.languageCode, key, args) : translated;
@@ -56,11 +69,11 @@ public final class TrafficOverlay {
     //? if extracthud {
     /*public void render(GuiGraphicsExtractor graphics) {
         Minecraft game = Minecraft.getInstance();
-        boolean hidden = game.gui.hud.isHidden() || game.gui.screen() != null;
+        boolean hidden = game.gui.hud.isHidden() || screenOpen(game);
     *///?} else {
     public void render(GuiGraphics graphics) {
         Minecraft game = Minecraft.getInstance();
-        boolean hidden = game.options.hideGui || game.screen != null;
+        boolean hidden = game.options.hideGui || screenOpen(game);
     //?}
         // The direct binding is independent of debug-key dispatch.
         boolean click = false;
@@ -73,7 +86,7 @@ public final class TrafficOverlay {
         var channel = ((ConnectionAccessor) connection).keel$channel();
         var metrics = ConnectionMetrics.of(channel);
         MONITOR.sample(metrics, metrics == null && connection.isMemoryConnection(), Util.getMillis());
-        //? if <1.20.2 {
+        //? if !debugoverlay {
         /*hidden |= game.options.renderDebug;
         *///?} else {
         hidden |= game.getDebugOverlay().showDebugScreen();

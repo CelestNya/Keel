@@ -8,7 +8,7 @@ The defaults work for a direct connection with TCP and UDP on the game port.
 
 **Java 8 builds:** New configurations use `compression.level=6` and
 `compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
-On Forge 1.7.10 and 1.12.x, both peers need `tcp.enabled=true` and
+On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` and
 `chunkCache.enabled=true` to negotiate terrain reuse and the optional operator
 HUD over TCP. The local LAN host table works independently. These versions
 retain Minecraft framing and any vanilla zlib threshold. Both 1.16.5 builds
@@ -68,7 +68,7 @@ buffers and other game memory. Chunk unloading and simulation follow Minecraft's
 
 ## Server chunk scheduling
 
-On 1.7.10, `chunks.prioritize` orders the player's pending bulk list. On 1.12.x
+On 1.7.10, `chunks.prioritize` orders the player's pending bulk list. On 1.12.2
 it ranks the shared load and send queues. On 1.16.5 and 1.20.1 it orders newly
 tracked positions within the same server call. These versions lack chunk batch
 acknowledgements, so batch pacing and flight deferral require a newer target.
@@ -100,7 +100,7 @@ channels you have verified carry public, identical data for all players. With
 payloadCache.channels=example:public_recipes,example:public_tags
 ```
 
-Keel accepts up to 64 channel IDs. For 1.7.10 and 1.12.x, prefix the exact,
+Keel accepts up to 64 channel IDs. For 1.7.10 and 1.12.2, prefix the exact,
 case-sensitive channel name with `legacy:` (for example, `legacy:PublicRecipes`).
 Leave handshake and multiplexed channels such as `FML|HS` off the list.
 The client may store up to 512 KiB of block data

@@ -31,21 +31,21 @@ address and handshake state. The original synchronized list still owns the
 connection. TCP and QUIC share this path. Local channels and newer versions
 keep their original registration order.
 
-Forge 1.7.10 and 1.12.x use an FML core plugin. On 1.16.5, Fabric and Forge
+Forge 1.7.10 and 1.12.2 use an FML core plugin. On 1.16.5, Fabric and Forge
 use production-name mixins. All reuse Minecraft's initializers, loader handshakes
 and login ciphers. `LegacyPackets` measures serialized bytes before applying the
 negotiated transforms. It scopes snapshots by protocol, virtual host, endpoint,
 player name and dimension. `TrackingOrder` sorts the pending per-player list on
-1.7.10 and the shared load and delivery queues on 1.12.x. On 1.16.5 it defers
+1.7.10 and the shared load and delivery queues on 1.12.2. On 1.16.5 it defers
 only additions until the current tracking call returns. No packets are held
 across ticks. The game has no chunk batch acknowledgements on these versions.
 QUIC and 1.16.5 enhanced TCP default to Zstd level 6 with a 1 MiB window
-in each direction. Forge 1.7.10 and 1.12.x can negotiate [terrain over TCP](protocol.md#forge-tcp-terrain)
+in each direction. Forge 1.7.10 and 1.12.2 can negotiate [terrain over TCP](protocol.md#forge-tcp-terrain)
 without replacing Minecraft framing or compression. See the
 [Java 8 measurements](benchmarks/README.md#java-8-login-and-teleport) for context sizes.
 
 Each player list owns one `ServerTraffic` accumulator. LaunchWrapper injects
-the join and tick hooks on protocols 5, 338 and 340. Mixins supply them on
+the join and tick hooks on protocols 5 and 340. Mixins supply them on
 754 and later. The server thread samples remote sessions once a second and
 retains closed totals until that server stops. Only an immutable snapshot
 crosses to the LAN host's render thread. Remote viewers use the negotiated

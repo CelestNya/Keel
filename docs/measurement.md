@@ -4,12 +4,12 @@
 
 ## Java 8 builds
 
-On 1.7.10, 1.12.1, 1.12.2 and 1.16.5, check the launcher or server console.
+On 1.7.10, 1.12.2 and 1.16.5, check the launcher or server console.
 Forge 1.7.10 also writes `logs/fml-client-latest.log`; Forge 1.12.2 and both
 1.16.5 builds write `logs/latest.log`. Some FML log filters omit mod messages.
 
 Look for `QUIC connected to`, `Keel TCP terrain connected to` (Forge 1.7.10 and
-1.12.x) or `Keel TCP connected to` (1.16.5) at login. A server-list
+1.12.2) or `Keel TCP connected to` (1.16.5) at login. A server-list
 ping can open a separate connection. After disconnecting, search for `stream bytes`
 to confirm the transport and the total bytes sent and received at that endpoint.
 The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
@@ -59,7 +59,7 @@ Remote operators see a second section on any Keel TCP or QUIC connection that
 negotiated the feed. They need an entry in the server's OP list. Enabling commands
 for all LAN guests does not grant access. If the section is missing, check the
 transport with F3, confirm both peers have the feature and check the OP list.
-Forge TCP on 1.7.10 and 1.12.x also requires terrain caching on both sides.
+Forge TCP on 1.7.10 and 1.12.2 also requires terrain caching on both sides.
 
 The server counts remote sessions that join play, including their login bytes.
 It keeps totals after disconnects and resets them on restart. The connection
@@ -125,7 +125,7 @@ Use an isolated world and a dedicated server bound to `127.0.0.1`. Install the
 matching production JAR on both sides. Check `/keel status`, then join with a
 graphical client and confirm the player's transport in `/keel stats`. Repeat
 with `quic.enabled=false` on the client for **Keel TCP**,
-then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.x
+then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.2
 look for `Keel TCP terrain` in the log. These versions keep vanilla framing and
 can negotiate terrain and the operator feed on TCP. Restart the client between runs.
 

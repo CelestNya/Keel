@@ -46,16 +46,18 @@ When [32 players joined together](docs/benchmarks/multiplayer.md#transport-compa
 
 ## Version and protocol support
 
+Our long-term targets are 1.7.10, 1.12.2 and the releases from 1.16.5 through 26.4. The table lists the builds available on the development branch today.
+
 | Minecraft Java Edition | Loaders | 64-bit Java |
 |---|---|---:|
-| 1.7.10, 1.12.1, 1.12.2 | Forge | 8 |
+| 1.7.10, 1.12.2 | Forge | 8 |
 | 1.16.5 | Fabric, Forge | 8 |
 | 1.20.1 | Fabric, Forge, NeoForge | 17 |
 | 1.21.1 | Fabric, Forge, NeoForge | 21 |
 | 26.2, 26.3 | Fabric | 25 |
 | 26.4 | Fabric, NeoForge | 25 |
 
-NeoForge support is experimental. Keel does not translate between Minecraft versions. This table covers the development branch. Check the release notes for published builds. [Loader requirements](docs/support.md#loader-versions) · [Features by protocol](docs/support.md#transport-features)
+NeoForge support is experimental. Keel does not translate between Minecraft versions. Check the release notes for published builds. [Loader requirements](docs/support.md#loader-versions) · [Features by protocol](docs/support.md#transport-features)
 
 ## In-game traffic
 
@@ -70,7 +72,7 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 ## FAQ
 
-**Can I use a TCP-only tunnel?** Yes, if it forwards the byte stream unchanged. On 1.7.10 and 1.12.x, Keel TCP reuses terrain while keeping Minecraft's compression. [TCP-only settings](docs/configuration.md#common-setups)
+**Can I use a TCP-only tunnel?** Yes, if it forwards the byte stream unchanged. On 1.7.10 and 1.12.2, Keel TCP reuses terrain while keeping Minecraft's compression. [TCP-only settings](docs/configuration.md#common-setups)
 
 **Why does F3 show Vanilla TCP?** The connection is using standard Minecraft networking. Check that both sides have Keel, then run `/keel status` to check the native library and ports. [Troubleshooting](docs/configuration.md#troubleshooting)
 

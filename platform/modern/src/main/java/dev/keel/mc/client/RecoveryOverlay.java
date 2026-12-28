@@ -3,9 +3,12 @@ package dev.keel.mc.client;
 import net.minecraft.client.Minecraft;
 //? if extracthud {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Util;
 *///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+//?}
+//? if utilpackage {
+/*import net.minecraft.util.Util;
+*///?} else {
 import net.minecraft.Util;
 //?}
 

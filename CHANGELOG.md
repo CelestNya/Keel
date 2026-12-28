@@ -2,15 +2,15 @@
 
 ## 0.1.0 — Unreleased
 
-Keel supports [15 Minecraft and loader combinations](README.md#version-and-protocol-support),
-including Fabric 26.2 (protocol 776). NeoForge support is experimental.
+Keel supports [14 Minecraft and loader combinations](README.md#version-and-protocol-support).
+NeoForge support is experimental.
 
 ### Connections and compression
 
 - Added QUIC with path migration and recovery after short outages. Vanilla TCP remains available for players without Keel.
 - Added streaming Zstd over QUIC on all supported versions and over Keel TCP from 1.16.5 onward.
 - Added [compact uploads](docs/benchmarks/uplink.md) for repeated and partially changed short batches. Both peers must negotiate the feature.
-- Added terrain reuse over Forge TCP on 1.7.10, 1.12.1 and 1.12.2 while preserving Minecraft framing and compression.
+- Added terrain reuse over Forge TCP on 1.7.10 and 1.12.2 while preserving Minecraft framing and compression.
 - Added lossless encoding for terrain, light, entity updates and repeated mod channel names, including support for wide terrain layers in GT New Horizons.
 - Reduced [terrain processing time and sender dictionary storage](docs/benchmarks/p16.md#follow-up-on-all-15-targets).
 
@@ -26,6 +26,11 @@ including Fabric 26.2 (protocol 776). NeoForge support is experimental.
 
 - Fixed an intermittent Forge 1.7.10 login timeout on TCP and QUIC by registering connections after channel activation.
 - Negotiated Keel before Fabric API enables vanilla compression on 1.20.1, 1.21.1, 26.2 and 26.3. Keel skips its TCP upgrade if another mod has already enabled packet compression.
+
+### Compatibility
+
+- Retired the Forge 1.12.1 build. Minecraft 1.12.2 remains supported.
+- Restricted the Fabric 1.21.1 JAR to Minecraft 1.21.1. Its previous metadata allowed later 1.21.x releases with incompatible client hooks.
 
 ### Known issues
 
