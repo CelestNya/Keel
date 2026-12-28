@@ -18,6 +18,18 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
 
     val modern = game.controller == "modern"
     val platform = game.platform(loader)
+    if (modern && platform != "fabric") {
+        val pack = json("pack.mcmeta")["pack"] as Map<*, *>
+        val expected = requireNotNull(game.packFormat)
+        if (expected < 82) {
+            check(pack["pack_format"] == expected) { "Incorrect resource pack format in $file" }
+            if (expected >= 65) check(pack["supported_formats"] == listOf(expected, expected)) {
+                "Incorrect supported resource pack formats in $file"
+            }
+        } else check(pack["min_format"] == expected && pack["max_format"] == expected) {
+            "Incorrect resource pack format range in $file"
+        }
+    }
     val configs = when {
         game.launchWrapper -> {
             val info = JsonSlurper().parseText(read("mcmod.info")) as List<*>
@@ -33,7 +45,7 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
         }
         else -> {
             val neo = platform == "neoforge"
-            val toml = read(if (neo) "META-INF/neoforge.mods.toml" else "META-INF/mods.toml")
+            val toml = read(if (neo && game.api.neoForgeToml) "META-INF/neoforge.mods.toml" else "META-INF/mods.toml")
             val minecraft = toml.split("[[dependencies.keel]]").drop(1).single {
                 it.lineSequence().any { line -> line.trim() == "modId=\"minecraft\"" }
             }
@@ -57,6 +69,10 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
             check(hasClass(type)) { "Missing $type referenced by $path in $file" }
         }
         if (path == "keel.mixins.json") {
+            val needsPlugin = platform == "forge" && game.fml != null && game.fml in 49..59
+            val plugin = config["plugin"]
+            check(if (needsPlugin) plugin == "dev.keel.mc.mixin.MixinExtrasPlugin" && hasClass(plugin as String)
+                  else plugin == null) { "Incorrect MixinExtras bootstrap in $file" }
             for (name in listOf("PlayerChunkSenderMixin", "ChunkMapMixin", "TrackingOrderMixin")) {
                 val enabled = if (name == "TrackingOrderMixin") !game.api.chunkBatches else game.api.chunkBatches
                 check((name in mixins) == enabled) { "Incorrect $name selection in $file" }

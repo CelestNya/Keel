@@ -11,10 +11,33 @@ We plan to maintain 1.7.10 and 1.12.2 and expand coverage across the
 Minecraft releases from 1.16.5 through 26.4. The table below tracks
 current builds. Use the exact game version listed for your loader.
 
+## Build validation
+
+The 1.20.1–26.4 matrix includes 24 Fabric, 22 Forge and 24 NeoForge builds.
+The [Forge repository](https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json)
+lists no 1.20.5 or 1.21.2 release. Each build targets one exact game version,
+even when two releases share a protocol number.
+
+The automated checks inspect packaged mixins and loader metadata, compare
+injection points with mapped Minecraft classes and apply the Fabric mixins
+through Knot without starting a world.
+
+Windows x86-64 loopback tests also ran all 70 combinations with production
+JARs on dedicated servers and graphical clients. Each combination joined over
+QUIC, Keel TCP and ordinary TCP with Keel absent from the client. The tests
+checked chunk transmission after movement, a return visit with disk cache,
+and travel to the Nether and back. The 26.3 NeoForge client required a
+separate low-concurrency retry after Windows terminated the graphical client
+during parallel runs. Its early loading window was disabled for the retry.
+Five combinations were tested before the final shared class-loader fix and
+were subsequently covered by the full build and automated tests. These were
+1.21.4 Forge and NeoForge, 1.21.5 Fabric, and 26.1 Fabric and Forge. Other
+native platforms and network conditions were outside this test run. The
+[HUD results](#hud-validation) cover only the combinations in that test run.
+
 ## Loader versions
 
-Use 64-bit Java. A dash means there is no build for that loader. All
-NeoForge builds are experimental. For example, a Fabric server on
+Use 64-bit Java. A dash means there is no build for that loader. For example, a Fabric server on
 Minecraft 1.21.1 needs Fabric Loader 0.15.0 or newer and a Keel JAR
 ending in `+1.21.1-fabric.jar`.
 
@@ -24,10 +47,29 @@ ending in `+1.21.1-fabric.jar`.
 | 1.12.2 | 8 | — | 14.23.5.2864 | — |
 | 1.16.5 | 8 | ≥ 0.17.3 | 36.2.42 | — |
 | 1.20.1 | 17 | ≥ 0.15.0 | ≥ 47.4.23, < 48 | 47.1.106 |
+| 1.20.2 | 17 | ≥ 0.17.3 | ≥ 48.1.0, < 49 | 20.2.93 |
+| 1.20.3 | 17 | ≥ 0.17.3 | ≥ 49.0.2, < 50 | 20.3.8-beta |
+| 1.20.4 | 17 | ≥ 0.17.3 | ≥ 49.2.13, < 50 | 20.4.253 |
+| 1.20.5 | 21 | ≥ 0.17.3 | — | 20.5.21-beta |
+| 1.20.6 | 21 | ≥ 0.17.3 | ≥ 50.2.17, < 51 | 20.6.144 |
+| 1.21 | 21 | ≥ 0.17.3 | ≥ 51.0.33, < 52 | 21.0.167 |
 | 1.21.1 | 21 | ≥ 0.15.0 | ≥ 52.1.22, < 53 | ≥ 21.1.215, < 21.2 |
-| 26.2 | 25 | ≥ 0.20.1 | — | — |
-| 26.3 | 25 | ≥ 0.20.1 | — | — |
-| 26.4 | 25 | ≥ 0.20.1 | — | 26.4.0.34-beta |
+| 1.21.2 | 21 | ≥ 0.17.3 | — | 21.2.1-beta |
+| 1.21.3 | 21 | ≥ 0.17.3 | ≥ 53.1.16, < 54 | 21.3.100 |
+| 1.21.4 | 21 | ≥ 0.17.3 | ≥ 54.1.22, < 55 | 21.4.161 |
+| 1.21.5 | 21 | ≥ 0.17.3 | ≥ 55.1.18, < 56 | 21.5.101 |
+| 1.21.6 | 21 | ≥ 0.17.3 | ≥ 56.0.9, < 57 | 21.6.20-beta |
+| 1.21.7 | 21 | ≥ 0.17.3 | ≥ 57.0.3, < 58 | 21.7.25-beta |
+| 1.21.8 | 21 | ≥ 0.17.3 | ≥ 58.1.26, < 59 | 21.8.57 |
+| 1.21.9 | 21 | ≥ 0.17.3 | ≥ 59.0.5, < 60 | 21.9.16-beta |
+| 1.21.10 | 21 | ≥ 0.17.3 | ≥ 60.1.18, < 61 | 21.10.64 |
+| 1.21.11 | 21 | ≥ 0.17.3 | ≥ 61.2.6, < 62 | 21.11.48 |
+| 26.1 | 25 | ≥ 0.20.1 | ≥ 62.0.9, < 63 | 26.1.0.19-beta |
+| 26.1.1 | 25 | ≥ 0.20.1 | ≥ 63.0.2, < 64 | 26.1.1.15-beta |
+| 26.1.2 | 25 | ≥ 0.20.1 | ≥ 64.1.8, < 65 | 26.1.2.130 |
+| 26.2 | 25 | ≥ 0.20.1 | ≥ 65.1.10, < 66 | 26.2.0.95 |
+| 26.3 | 25 | ≥ 0.20.1 | ≥ 66.1.13, < 67 | 26.3.0.119 |
+| 26.4 | 25 | ≥ 0.20.1 | ≥ 67.0.8, < 68 | 26.4.0.34-beta |
 
 ## Game protocols
 
@@ -40,10 +82,29 @@ The protocol numbers below identify Minecraft Java Edition versions.
 | 1.12.2 | 340 | Forge | 8 | Palettes with inline light | Shared load and send queues | No |
 | 1.16.5 | 754 | Fabric, Forge | 8 | Named NBT heightmaps, masked light packets | Newly tracked positions | No |
 | 1.20.1 | 763 | Fabric, Forge, NeoForge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.20.2 | 764 | Fabric, Forge, NeoForge | 17 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.20.3 | 765 | Fabric, Forge, NeoForge | 17 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.20.4 | 765 | Fabric, Forge, NeoForge | 17 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.20.5 | 766 | Fabric, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.20.6 | 766 | Fabric, Forge, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.21 | 767 | Fabric, Forge, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
 | 1.21.1 | 767 | Fabric, Forge, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
-| 26.2 | 776 | Fabric | 25 | Numeric heightmaps, 64 biome cells per section | Pending batches | Yes |
-| 26.3 | 777 | Fabric | 25 | Numeric heightmaps, 64 biome cells per section | Pending batches | Yes |
-| 26.4 | 778 | Fabric, NeoForge | 25 | Numeric heightmaps, 4,096 biome cells per section | Pending batches | Yes |
+| 1.21.2 | 768 | Fabric, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.21.3 | 768 | Fabric, Forge, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.21.4 | 769 | Fabric, Forge, NeoForge | 21 | Unnamed NBT heightmaps | Pending batches | Yes |
+| 1.21.5 | 770 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 1.21.6 | 771 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 1.21.7 | 772 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 1.21.8 | 772 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 1.21.9 | 773 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 1.21.10 | 773 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 1.21.11 | 774 | Fabric, Forge, NeoForge | 21 | Numeric heightmaps, fixed-size palettes | Pending batches | Yes |
+| 26.1 | 775 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
+| 26.1.1 | 775 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
+| 26.1.2 | 775 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
+| 26.2 | 776 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
+| 26.3 | 777 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
+| 26.4 | 778 | Fabric, Forge, NeoForge | 25 | Fluid counts, 4,096 biome cells per section | Pending batches | Yes |
 
 A [release bundle](native-bundles.md#runtime-requirements)
 targets 12 native platforms. A local build normally includes just the build host's
@@ -60,7 +121,7 @@ library. A missing native library leaves vanilla TCP available.
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
 | Entity updates and repeated mod channel headers | Yes | No | Yes | No |
 | Nearby chunk priority | Yes | Yes | Yes | No Keel scheduling |
-| Batch pacing and flight prediction | 767, 776, 777, 778 | No | 767, 776, 777, 778 | No Keel scheduling |
+| Batch pacing and flight prediction | 764–778 | No | 764–778 | No Keel scheduling |
 | Adaptive terrain Zstd | Optional, except 763 | No | No | No |
 | Personal HUD on a Keel client | Measured and estimated | Measured and estimated | Measured and estimated | Measured only |
 | Remote OP table | Hello bit 10 | Separate HUD markers | Hello bit 10 | No |

@@ -5,11 +5,14 @@ import dev.keel.mc.client.TrafficOverlay;
 //? if deltatracker {
 import net.minecraft.client.DeltaTracker;
 //?}
-//? if extracthud {
+//? if separatehud {
 /*import net.minecraft.client.gui.Hud;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 *///?} else {
 import net.minecraft.client.gui.Gui;
+//?}
+//? if extracthud {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
 import net.minecraft.client.gui.GuiGraphics;
 //?}
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-//? if extracthud {
+//? if separatehud {
 /*@Mixin(Hud.class)
 *///?} else if srg {
 /*@Mixin(targets = "net.minecraftforge.client.gui.overlay.ForgeGui", remap = false)

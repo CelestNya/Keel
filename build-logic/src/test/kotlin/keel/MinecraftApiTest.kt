@@ -38,11 +38,23 @@ class MinecraftApiTest {
     }
 
     @Test
+    fun loaderMetadataAndClientApisChangeAtSeparateBoundaries() {
+        assertFalse(MinecraftApi("1.20.4").neoForgeToml)
+        assertTrue(MinecraftApi("1.20.5").neoForgeToml)
+        assertFalse(MinecraftApi("1.21.5").matrixStack2d)
+        assertTrue(MinecraftApi("1.21.6").matrixStack2d)
+        assertFalse(MinecraftApi("1.21.8").playerNameAndId)
+        assertTrue(MinecraftApi("1.21.9").playerNameAndId)
+        assertFalse(MinecraftApi("26.1.2").separateHud)
+        assertTrue(MinecraftApi("26.2").separateHud)
+    }
+
+    @Test
     fun stonecutterSelectsMixedApiGenerations() {
         val early = Game("1.20.4", listOf("fabric"), 17, Terrain.NBT).constants("fabric")
         assertTrue(early.getValue("configuration") && early.getValue("ticknanos"))
         assertFalse(early.getValue("packettypes") || early.getValue("deltatracker"))
-        val later = Game("1.21.10", listOf("fabric"), 21, Terrain.COMPACT).constants("fabric")
+        val later = gameFor("1.21.10-fabric").constants("fabric")
         assertTrue(later.getValue("keyevent") && later.getValue("deltatracker"))
         assertFalse(later.getValue("extracthud") || later.getValue("debugcategory"))
     }

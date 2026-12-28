@@ -220,6 +220,35 @@ class SemanticChunkTest {
     }
 
     @Test
+    void fixedPalettesWithoutFluidCountsPreserveTheLastEmptySection() {
+        ByteBuf data = Unpooled.buffer();
+        data.writeByte(39).writeInt(12).writeInt(-7);
+        data.writeByte(1).writeByte(2).writeByte(1).writeLong(43);
+        varInt(data, 6 + 2048 + 2 + 6);
+        data.writeShort(4096).writeByte(4).writeByte(2).writeByte(0).writeByte(1);
+        data.writeZero(2048).writeZero(2).writeZero(6).writeZero(7);
+        roundTrip(data, 0, ChunkCache.Format.FIXED_PALETTES);
+    }
+
+    @Test
+    void fixedPalettesPreserveZeroPaddingAndRejectNonzeroTrailingBytes() {
+        ByteBuf data = Unpooled.buffer();
+        data.writeByte(39).writeInt(12).writeInt(-7);
+        data.writeByte(1).writeByte(2).writeByte(1).writeLong(43);
+        varInt(data, 6 + 2048 + 2 + 6 + 4);
+        data.writeShort(4096).writeByte(4).writeByte(2).writeByte(0).writeByte(1);
+        data.writeZero(2048).writeZero(2).writeZero(6).writeZero(4).writeZero(7);
+        ByteBuf invalid = data.copy();
+        try {
+            invalid.setByte(invalid.writerIndex() - 8, 1);
+            assertNull(ChunkLayout.parse(invalid, 0, 0, ChunkCache.Format.FIXED_PALETTES));
+        } finally {
+            invalid.release();
+        }
+        roundTrip(data, 0, ChunkCache.Format.FIXED_PALETTES);
+    }
+
+    @Test
     void compactSectionsRoundTripWithFluidCountsAndFixedSizePalettes() {
         ByteBuf data = Unpooled.buffer();
         data.writeByte(39).writeInt(12).writeInt(-7);

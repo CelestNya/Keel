@@ -2,8 +2,8 @@
 
 ## 0.1.0 — Unreleased
 
-Keel supports [14 Minecraft and loader combinations](README.md#version-and-protocol-support).
-NeoForge support is experimental.
+Keel builds [74 Minecraft and loader combinations](README.md#version-and-protocol-support).
+New targets and all NeoForge builds are experimental.
 
 ### Connections and compression
 
@@ -29,6 +29,8 @@ NeoForge support is experimental.
 
 ### Compatibility
 
+- Added 60 builds across Minecraft 1.20.1–26.4. Fabric and NeoForge cover every release in that range. Forge has no upstream release for 1.20.5 or 1.21.2.
+- Added support for fixed-size palettes without a fluid count on 1.21.5–1.21.11, and for the separate fluid count on 26.1–26.1.2.
 - Retired the Forge 1.12.1 build. Minecraft 1.12.2 remains supported.
 - Restricted the Fabric 1.21.1 JAR to Minecraft 1.21.1. Its previous metadata allowed later 1.21.x releases with incompatible client hooks.
 

@@ -45,8 +45,10 @@ independently. Only the latter needs `src/1.20.1`.
 `./gradlew build` runs the API boundary tests and checks each finished JAR
 with `verifyModJar`. This verifies the game version, loader registration and
 packaged mixin classes after remapping. Modern targets also compare the
-keyboard, HUD and login hooks with mapped Minecraft bytecode. These checks
-run without launching the game. Test production JARs with the
+keyboard, HUD, login, networking and chunk hooks with mapped Minecraft bytecode.
+Each modern Fabric target runs `auditMixins` in a fresh JVM with Knot and the
+named development JAR. It loads the mixin targets without starting the game.
+Use the production JAR and the
 [loader checklist](docs/measurement.md#checking-a-loader-build) before listing a new target.
 
 - Java 8 targets use `platform/legacy`. Test the finished production JARs on the
@@ -54,18 +56,19 @@ run without launching the game. Test production JARs with the
   FML remapping. On 1.16.5 use intermediary names for Fabric and SRG for Forge.
   `platform/legacy/src/descriptors` supplies compile-only packet interface names
   for the tracking mixin's array parameters. Keep these classes out of production JARs.
-  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25, 4.1.97,
-  4.2.7, 4.2.15, 4.2.16 and 4.2.19.
+  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25,
+  4.1.82, 4.1.97, 4.1.115, 4.1.118, 4.2.7, 4.2.15, 4.2.16 and 4.2.19.
   Verify both a cold login and a return visit to the same endpoint. See the
   [loader checklist](docs/measurement.md#checking-a-loader-build).
 - Modern Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
-- Modern Forge and NeoForge 47 use `build.forge.gradle.kts`. Loom supplies the mapped
-  Minecraft compile classpath. The loader supplies FML and Sponge Mixin, and
-  JarJar embeds MixinExtras. Use `build` and test the resulting JAR in a real
-  loader installation; Loom's development runs do not launch Forge.
-- Both 1.20.1 FML targets run `remapForge` to translate Mojang member names and
-  Mixin selectors to SRG. Forge 1.21.1 uses Mojang names directly. Only use the
-  final files in `build/libs` for testing.
+- Modern Forge and the remaining NeoForge targets use `build.forge.gradle.kts`.
+  Loom provides the vanilla game classes. Match FML and Mixin to the loader's
+  userdev configuration. Forge versions before 60 bundle MixinExtras through
+  JarJar. Loom development runs do not launch FML.
+- Forge 47–49 and NeoForge 47 run `remapForge` to translate Mojang member
+  names and Mixin selectors to SRG. Later FML builds use Mojang names
+  directly. Minecraft 26.x uses the unobfuscated Loom plugin. Test the
+  final files in `build/libs` with a real loader installation.
 
 ## Guidelines
 

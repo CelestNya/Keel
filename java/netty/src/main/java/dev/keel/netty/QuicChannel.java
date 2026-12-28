@@ -79,6 +79,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
                                                ChannelHandler initializer, KeelConfig settings) {
         TerrainHistory history = settings.chunkDeltas() ? new TerrainHistory() : null;
+        ClassLoader current = Thread.currentThread().getContextClassLoader();
+        ClassLoader loader = current != null ? current : initializer.getClass().getClassLoader();
         return (connection, host, port) -> {
             EventLoop loop = group.next();
             if (loop.isShuttingDown()) {
@@ -90,7 +92,13 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             }
             channel.connection = connection;
             try {
-                loop.execute(() -> channel.start(settings, () -> true));
+                loop.execute(() -> {
+                    // JNI-attached threads have no context loader. If they start a
+                    // lazy Netty worker, mod loaders cannot resolve mixin classes.
+                    Thread thread = Thread.currentThread();
+                    if (thread.getContextClassLoader() == null && loader != null) thread.setContextClassLoader(loader);
+                    channel.start(settings, () -> true);
+                });
                 return channel;
             } catch (RejectedExecutionException e) {
                 return null; // Native code still owns the handle when acceptance fails.

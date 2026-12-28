@@ -25,7 +25,7 @@ stonecutter {
         create(":platform:$controller") {
             for (game in versions) for (loader in game.loaders) {
                 val node = version("${game.minecraft}-$loader", game.minecraft)
-                if (controller == "modern") node.buildscript = "build.${game.platform(loader)}.gradle.kts"
+                if (controller == "modern") node.buildscript = game.buildScript(loader)
             }
             vcsVersion = if (controller == "legacy") "1.16.5-forge" else "1.21.1-fabric"
         }

@@ -53,7 +53,7 @@ Lost reports delay reclamation until a later report or window eviction.
 
 TCP starts as vanilla, including authentication and any login encryption.
 Protocols 5 and 340 lack login queries and always use vanilla framing on TCP.
-On protocols 754, 763, 767, 776, 777 and 778 the server asks once during login verification,
+On protocols 754 and 763–778 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
 
@@ -62,6 +62,11 @@ query   := 04 | cb a5 02 | 08 | "keel:tcp" | window_log:u8 | max_peer_window_log
 decline := 02 | cb a5 02 | 00
 accept  := 02 | cb a5 02 | 01 | ClientHello (15 bytes, no extensions)
 ```
+
+NeoForge 1.20.2 and 1.20.3 require an index and a repeated channel identifier
+at the start of an unknown query payload. Their servers insert
+`00 | 08 | "keel:tcp"` immediately before the two window bytes. Keel clients
+recognize both forms. Other loaders and versions use the query shown above.
 
 An absent query or a negative answer leaves vanilla framing intact. A Keel
 client declines incompatible windows before switching. A positive answer is
@@ -432,12 +437,12 @@ at most 4096 bytes. It contains exactly the packet ID VarInt, chunk x and z
 length to fit the rest of the reconstructed packet. Use nonnegative VarInts
 of at most five bytes and validate every count against the available bytes.
 
-- **1.16.5, 1.20.1 and 1.21.1:** An NBT compound (10) of long arrays (12), each with
+- **1.16.5 and 1.20.1–1.21.4** use an NBT compound (10) of long arrays (12), each with
   a u16 name length, name bytes, i32 word count and big-endian words. End
   with tag zero. 1.16.5 and 1.20.1 include an empty root name (two zero bytes after tag 10).
   For 1.16.5 the first literal also includes the flag, mask and optional biome array
   described in [Java 8 packet layouts](#java-8-packet-layouts).
-- **26.2, 26.3 and 26.4:** A VarInt map count followed by numeric ID VarInts, each followed
+- **1.21.5–26.4** use a VarInt map count followed by numeric ID VarInts, each followed
   by a VarInt word count and big-endian words.
 
 Require at least one 37-word array. Transform every such array and preserve

@@ -1,15 +1,20 @@
 import keel.gameFor
 
-// Forge 52 uses Mojang names. Both 47.x loaders use Mojang classes with SRG members.
+// Forge through 49 uses SRG members. NeoForge after 47 and Forge 50+ use Mojang names.
 plugins {
     id("keel.minecraft")
 }
 
 val minecraft = sc.current.version
-val mappingsVersion = gameFor(name).mcp
-val srg = mappingsVersion != null
+val gameVersion = gameFor(name)
 val fork = project.name.endsWith("-neoforge")
-apply(plugin = "net.fabricmc.fabric-loom-remap")
+val neo = fork && gameVersion.platform("neoforge") == "neoforge"
+val forgeMajor = if (neo) null else requireNotNull(gameVersion.fml)
+val bundleExtras = forgeMajor != null && forgeMajor < 60
+val mappingsVersion = gameVersion.mcp.takeUnless { neo }
+val srg = mappingsVersion != null
+val unobfuscated = gameVersion.unobfuscated
+apply(plugin = if (unobfuscated) "net.fabricmc.fabric-loom" else "net.fabricmc.fabric-loom-remap")
 val loom = extensions.getByType<net.fabricmc.loom.api.LoomGradleExtensionAPI>()
 
 repositories {
@@ -19,8 +24,9 @@ repositories {
         metadataSources { artifact() }
     }
     if (fork) maven("https://maven.neoforged.net/releases/") {
-        content { includeGroup("net.neoforged.fancymodloader") }
-        metadataSources { artifact() }
+        content { includeGroup("net.neoforged.fancymodloader"); includeGroup("net.neoforged") }
+        // Earlier NeoForge releases publish a POM and a universal classifier without a plain JAR.
+        metadataSources { mavenPom(); ignoreGradleMetadataRedirection(); artifact() }
     }
 }
 
@@ -29,22 +35,33 @@ val mcp = configurations.create("mcp") { isTransitive = false }
 val tools = configurations.create("tools")
 dependencies {
     add("minecraft", "com.mojang:minecraft:$minecraft")
-    add("mappings", loom.officialMojangMappings())
+    if (!unobfuscated) add("mappings", loom.officialMojangMappings())
     if (fork) {
-        val fml = property("deps.fml")
-        compileOnly("net.neoforged.fancymodloader:language-java:$fml@jar")
+        val fml = property("deps.fml").toString()
+        if (!neo || fml.startsWith("1.")) compileOnly("net.neoforged.fancymodloader:language-java:$fml@jar")
         compileOnly("net.neoforged.fancymodloader:loader:$fml@jar")
+        if (neo) {
+            compileOnly("net.neoforged:neoforge:${property("deps.neoforge")}:universal@jar")
+            // The @Mod annotation references Dist from the loader's merge tool API.
+            compileOnly("net.neoforged:mergetool:2.0.0:api@jar")
+        }
     } else {
         val forge = property("deps.forge")
         compileOnly("net.minecraftforge:javafmllanguage:$forge@jar")
         compileOnly("net.minecraftforge:fmlloader:$forge@jar")
     }
-    // Forge's @Redirect and @ModifyArg take one @At, unlike Fabric's array-valued annotations.
-    compileOnly("org.spongepowered:mixin:${if (srg) "0.8.5" else "0.8.7"}@jar")
+    // Match the annotation descriptors supplied by the loader, including Fabric's Mixin fork on NeoForge.
+    val mixin = when {
+        forgeMajor == null -> property("deps.mixin")
+        forgeMajor <= 50 -> "org.spongepowered:mixin:0.8.5"
+        else -> "org.spongepowered:mixin:0.8.7"
+    }
+    compileOnly("$mixin@jar")
     // Loom adds EnvType annotations to the merged compile jar. Never package the loader.
     compileOnly("net.fabricmc:fabric-loader:0.17.3@jar")
     compileOnly("io.github.llamalad7:mixinextras-common:0.5.0") { isTransitive = false }
-    extras("io.github.llamalad7:mixinextras-forge:0.5.0")
+    compileOnly(libs.asm.tree)
+    if (bundleExtras) extras("io.github.llamalad7:mixinextras-forge:0.5.0")
     if (srg) {
         mcp("de.oceanlabs.mcp:mcp_config:$mappingsVersion@zip")
         tools("net.fabricmc:tiny-remapper:0.15.0")
@@ -54,10 +71,13 @@ dependencies {
 
 // Loom provides the mapped vanilla compile classpath only. Fabric intermediary
 // names must never be written to a Forge distribution.
-tasks.named("remapJar") { enabled = false }
+if (!unobfuscated) tasks.named("remapJar") { enabled = false }
 tasks.jar {
-    manifest.attributes("MixinConfigs" to "keel.mixins.json")
-    from(extras) { into("META-INF/jarjar") }
+    if (!neo) {
+        manifest.attributes("MixinConfigs" to "keel.mixins.json")
+        if (bundleExtras) from(extras) { into("META-INF/jarjar") }
+        else exclude("META-INF/jarjar/**")
+    }
     if (!srg) {
         archiveClassifier.set("")
         destinationDirectory.set(layout.buildDirectory.dir("libs"))

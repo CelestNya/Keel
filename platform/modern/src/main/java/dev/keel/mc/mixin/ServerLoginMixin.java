@@ -42,7 +42,11 @@ abstract class ServerLoginMixin
     public boolean keel$loginReady() {
         var channel = ((ConnectionAccessor) connection).keel$channel();
         if (connection.isMemoryConnection() || !TcpLogin.enabled(channel, KeelMod.config())) return true;
-        if (keel$query == null) keel$query = TcpLogin.query(channel, KeelMod.config());
+        if (keel$query == null) keel$query = TcpLogin.query(channel, KeelMod.config()
+                //? if neo_query_envelope {
+                /*, true
+                *///?}
+        );
         return keel$query.isDone();
     }
 

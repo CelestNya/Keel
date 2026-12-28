@@ -1,6 +1,6 @@
 package dev.keel.mc.neoforge.mixin;
 
-//? if moddev {
+//? if neofml {
 /*import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +15,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketException;
 
 // LAN clients combine the datagram's source IP with the port in the announcement.
-//? if >=26.4 {
+//? if >=1.21.6 {
 /^@Mixin(net.neoforged.neoforge.server.dedicated.DedicatedLanServerPinger.class)
 ^///?} else {
 @Mixin(net.minecraft.client.server.LanServerPinger.class)

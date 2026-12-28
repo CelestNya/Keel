@@ -21,3 +21,24 @@ dependencies {
 loom.runs.configureEach {
     runDirectory = rootProject.layout.projectDirectory.dir(if (unobfuscated) "run/$minecraft" else "run")
 }
+
+sourceSets.test { java.srcDir(project.parent!!.file("src/fabric/test")) }
+
+// Use the named JAR and matching Loom game classes. Give Knot an isolated working
+// directory and JVM so the audit never starts a game or touches a player's profile.
+val auditMixins = tasks.register<JavaExec>("auditMixins") {
+    group = "verification"
+    description = "Apply the Fabric client and common mixins without starting Minecraft."
+    val archive = tasks.jar.flatMap { it.archiveFile }
+    classpath = sourceSets.test.get().output.classesDirs + configurations.runtimeClasspath.get() + files(archive)
+    mainClass.set("dev.keel.mc.fabric.MixinAudit")
+    javaLauncher = javaToolchains.launcherFor { languageVersion = java.toolchain.languageVersion }
+    workingDir = layout.buildDirectory.dir("mixinAudit").get().asFile
+    maxHeapSize = "512m"
+    systemProperty("fabric.development", "true")
+    val result = layout.buildDirectory.file("mixinAudit/passed")
+    outputs.file(result)
+    doFirst { workingDir.mkdirs() }
+    doLast { result.get().asFile.writeText("OK\n") }
+}
+tasks.check { dependsOn(auditMixins) }

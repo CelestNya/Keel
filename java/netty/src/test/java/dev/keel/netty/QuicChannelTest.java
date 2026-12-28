@@ -75,6 +75,34 @@ class QuicChannelTest {
     }
 
     @Test
+    void acceptedChannelRestoresContextLoaderOnLazyWorker() throws Exception {
+        ClassLoader expected = Thread.currentThread().getContextClassLoader();
+        assertNotNull(expected);
+        NioEventLoopGroup serverLoops = new NioEventLoopGroup(1, task -> {
+            Thread thread = new Thread(task, "keel-test-null-context");
+            thread.setContextClassLoader(null);
+            return thread;
+        });
+        CompletableFuture<ClassLoader> context = new CompletableFuture<>();
+        ChannelInitializer<Channel> initializer = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                context.complete(Thread.currentThread().getContextClassLoader());
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(serverLoops, new InetSocketAddress(host, 0), initializer, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), channel -> {}).sync().channel();
+            try {
+                assertSame(expected, context.get(5, TimeUnit.SECONDS));
+            } finally {
+                client.close().syncUninterruptibly();
+            }
+        } finally {
+            serverLoops.shutdownGracefully(0, 3, TimeUnit.SECONDS).syncUninterruptibly();
+        }
+    }
+
+    @Test
     void terrainClassificationRequiresAnEntireLengthPrefixedRecord() {
         ByteBuf buf = Unpooled.buffer().writeByte(0).skipBytes(1);
         try {

@@ -59,6 +59,8 @@ abstract class PacketEncoderMixin {
             /*var format = ChunkCache.Format.BLOCK_BIOMES;
             *///?} else if terrain_compact {
             /*var format = ChunkCache.Format.COMPACT;
+            *///?} else if terrain_fixed_palettes {
+            /*var format = ChunkCache.Format.FIXED_PALETTES;
             *///?} else if terrain_named_nbt {
             /*var format = ChunkCache.Format.NAMED_NBT;
             *///?} else {

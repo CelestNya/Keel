@@ -4,7 +4,7 @@ import dev.keel.mc.client.KeelDebugInfo;
 import net.minecraft.client.gui.components.DebugScreenOverlay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-//? if extracthud {
+//? if >=1.21.9 {
 /*import org.spongepowered.asm.mixin.injection.ModifyArg;
 *///?} else {
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -37,6 +37,14 @@ abstract class DebugScreenOverlayMixin {
     private List<String> keel$appendNetwork(List<String> lines) {
         KeelDebugInfo.append(lines);
         return lines;
+    }
+    *///?} else if >=1.21.9 {
+    /*@ModifyArg(method = "render", index = 1, at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/gui/components/DebugScreenOverlay;renderLines(Lnet/minecraft/client/gui/GuiGraphics;Ljava/util/List;Z)V"))
+    private List<String> keel$appendNetwork(List<String> lines) {
+        var copy = new java.util.ArrayList<>(lines);
+        KeelDebugInfo.append(copy);
+        return copy;
     }
     *///?} else {
     @Inject(method = "getGameInformation", at = @At("RETURN"))

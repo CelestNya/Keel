@@ -52,12 +52,12 @@ Our long-term targets are 1.7.10, 1.12.2 and the releases from 1.16.5 through 26
 |---|---|---:|
 | 1.7.10, 1.12.2 | Forge | 8 |
 | 1.16.5 | Fabric, Forge | 8 |
-| 1.20.1 | Fabric, Forge, NeoForge | 17 |
-| 1.21.1 | Fabric, Forge, NeoForge | 21 |
-| 26.2, 26.3 | Fabric | 25 |
-| 26.4 | Fabric, NeoForge | 25 |
+| 1.20.1–1.20.4 | Fabric, Forge, NeoForge | 17 |
+| 1.20.5, 1.21.2 | Fabric, NeoForge | 21 |
+| 1.20.6, 1.21–1.21.1, 1.21.3–1.21.11 | Fabric, Forge, NeoForge | 21 |
+| 26.1–26.4 | Fabric, Forge, NeoForge | 25 |
 
-NeoForge support is experimental. Keel does not translate between Minecraft versions. Check the release notes for published builds. [Loader requirements](docs/support.md#loader-versions) · [Features by protocol](docs/support.md#transport-features)
+New builds and all NeoForge targets are experimental. See [build validation](docs/support.md#build-validation) for test coverage. Keel does not translate between Minecraft versions. Check the release notes for published builds. [Loader requirements](docs/support.md#loader-versions) · [Features by protocol](docs/support.md#transport-features)
 
 ## In-game traffic
 

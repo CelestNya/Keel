@@ -95,14 +95,17 @@ final class ChunkLayout {
                 || format == ChunkCache.Format.PALETTED || format == ChunkCache.Format.HEIGHTMAPS
                 || format == ChunkCache.Format.LIGHT_MASKS) return legacy(in, format);
         boolean blockBiomes = format == ChunkCache.Format.BLOCK_BIOMES;
-        boolean compact = blockBiomes || format == ChunkCache.Format.COMPACT;
+        boolean fluidCount = blockBiomes || format == ChunkCache.Format.COMPACT;
+        boolean compact = fluidCount || format == ChunkCache.Format.FIXED_PALETTES;
         ChunkLayout layout = new ChunkLayout();
         layout.header = new ChunkHeader(in, compact);
         layout.append(in.readerIndex(), false);
         ByteBuf sections = in.readSlice(layout.header.sectionBytes);
         int tiny = 0;
-        while (sections.readableBytes() >= 8) {
-            if (compact) {
+        // 1.21.5 removed both word counts. 26.1 added a second short for fluids.
+        int minimum = compact && !fluidCount ? 6 : 8;
+        while (sections.readableBytes() >= minimum) {
+            if (fluidCount) {
                 // Group the block count with preceding small ranges. The new fluid
                 // count then keeps the palette width at byte 2 of the codec input.
                 sections.skipBytes(2);
@@ -126,9 +129,10 @@ final class ChunkLayout {
             }
         }
         if (sections.isReadable()) {
-            // 1.20.1 reserves a VarInt for the entry count but writes the smaller
-            // word count for single-value palettes. Keep all trailing zero bytes.
-            require(format == ChunkCache.Format.NAMED_NBT && sections.readerIndex() != 0);
+            // Minecraft can reserve more section bytes than it writes. Preserve
+            // the trailing zero padding, including the fixed-palette format.
+            require((format == ChunkCache.Format.NAMED_NBT || format == ChunkCache.Format.FIXED_PALETTES)
+                    && sections.readerIndex() != 0);
             tiny += sections.readableBytes();
             while (sections.isReadable()) require(sections.readByte() == 0);
         }

@@ -19,13 +19,15 @@ public final class RecoveryOverlay {
 
     //? if extracthud {
     /*public void render(GuiGraphicsExtractor graphics) {
-        Minecraft game = Minecraft.getInstance();
-        boolean hidden = game.gui.hud.isHidden();
     *///?} else {
     public void render(GuiGraphics graphics) {
-        Minecraft game = Minecraft.getInstance();
-        boolean hidden = game.options.hideGui;
     //?}
+        Minecraft game = Minecraft.getInstance();
+        //? if separatehud {
+        /*boolean hidden = game.gui.hud.isHidden();
+        *///?} else {
+        boolean hidden = game.options.hideGui;
+        //?}
         if (game.getConnection() == null || hidden || !TrafficOverlay.MONITOR.notice(Util.getMillis())) {
             message = null;
             return;

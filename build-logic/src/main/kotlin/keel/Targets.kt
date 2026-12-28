@@ -1,6 +1,6 @@
 package keel
 
-enum class Terrain { ANVIL, PALETTED, HEIGHTMAPS, NAMED_NBT, NBT, COMPACT, BLOCK_BIOMES }
+enum class Terrain { ANVIL, PALETTED, HEIGHTMAPS, NAMED_NBT, NBT, FIXED_PALETTES, COMPACT, BLOCK_BIOMES }
 
 /** Shared inputs for settings, Stonecutter preprocessing and mod packaging. */
 data class Game(
@@ -28,6 +28,14 @@ data class Game(
     // NeoForge 47 still uses Forge entrypoints, metadata and SRG mappings.
     fun platform(loader: String) = if (loader == "neoforge" && fml == 47) "forge" else loader
 
+    // Keep the two ModDev reference builds on patched Minecraft. Other FML targets
+    // share Loom's mapped vanilla classpath with the corresponding Fabric build.
+    fun buildScript(loader: String) = when {
+        loader == "fabric" -> "build.fabric.gradle.kts"
+        loader == "neoforge" && minecraft in listOf("1.21.1", "26.4") -> "build.neoforge.gradle.kts"
+        else -> "build.forge.gradle.kts"
+    }
+
     fun constants(loader: String) = Terrain.entries.associate { "terrain_" + it.name.lowercase() to (it == terrain) } + mapOf(
         "launchwrapper" to launchWrapper,
         "cpwfml" to cpwFml,
@@ -36,6 +44,9 @@ data class Game(
         "packettypes" to api.packetTypes,
         "ticknanos" to api.tickNanos,
         "debugoverlay" to api.debugOverlay,
+        "matrixstack2d" to api.matrixStack2d,
+        "nameandid" to api.playerNameAndId,
+        "separatehud" to api.separateHud,
         "deltatracker" to api.deltaTracker,
         "keyevent" to api.keyEvent,
         "keycategories" to api.keyCategories,
@@ -43,7 +54,8 @@ data class Game(
         "utilpackage" to api.utilPackage,
         "identifier" to api.identifier,
         "srg" to (platform(loader) == "forge" && mcp != null),
-        "moddev" to (platform(loader) == "neoforge"),
+        "neofml" to (platform(loader) == "neoforge"),
+        "neo_query_envelope" to (platform(loader) == "neoforge" && minecraft in listOf("1.20.2", "1.20.3")),
         "extracthud" to extractHud,
         "recordpos" to recordPos,
         "recordlight" to recordLight,
@@ -52,7 +64,7 @@ data class Game(
 }
 
 private val forge = listOf("forge")
-private val fabric = listOf("fabric")
+private val fabricAndNeo = listOf("fabric", "neoforge")
 private val allLoaders = listOf("fabric", "forge", "neoforge")
 
 val games = listOf(
@@ -60,14 +72,35 @@ val games = listOf(
     Game("1.12.2", forge, 8, Terrain.PALETTED, netty = "4.1.9", launchWrapper = true),
     Game("1.16.5", listOf("forge", "fabric"), 8, Terrain.HEIGHTMAPS, netty = "4.1.25"),
     Game("1.20.1", allLoaders, 17, Terrain.NAMED_NBT, fml = 47, packFormat = 15, mcp = "1.20.1-20230612.114412"),
+    Game("1.20.2", allLoaders, 17, Terrain.NBT, fml = 48, packFormat = 18, mcp = "1.20.2-20230921.100330"),
+    Game("1.20.3", allLoaders, 17, Terrain.NBT, fml = 49, packFormat = 22, mcp = "1.20.3-20231205.124940"),
+    Game("1.20.4", allLoaders, 17, Terrain.NBT, fml = 49, packFormat = 22, mcp = "1.20.4-20231207.112700"),
+    Game("1.20.5", fabricAndNeo, 21, Terrain.NBT, packFormat = 32),
+    Game("1.20.6", allLoaders, 21, Terrain.NBT, fml = 50, packFormat = 32),
+    Game("1.21", allLoaders, 21, Terrain.NBT, fml = 51, packFormat = 34),
     Game("1.21.1", allLoaders, 21, Terrain.NBT, fml = 52, packFormat = 34),
-    Game("26.2", fabric, 25, Terrain.COMPACT, unobfuscated = true,
+    Game("1.21.2", fabricAndNeo, 21, Terrain.NBT, packFormat = 42),
+    Game("1.21.3", allLoaders, 21, Terrain.NBT, fml = 53, packFormat = 42),
+    Game("1.21.4", allLoaders, 21, Terrain.NBT, fml = 54, packFormat = 46),
+    Game("1.21.5", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 55, packFormat = 55),
+    Game("1.21.6", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 56, packFormat = 63),
+    Game("1.21.7", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 57, packFormat = 64),
+    Game("1.21.8", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 58, packFormat = 64),
+    Game("1.21.9", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 59, packFormat = 69),
+    Game("1.21.10", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 60, packFormat = 69),
+    Game("1.21.11", allLoaders, 21, Terrain.FIXED_PALETTES, fml = 61, packFormat = 75),
+    Game("26.1", allLoaders, 25, Terrain.COMPACT, fml = 62, packFormat = 84, unobfuscated = true,
         extractHud = true, recordPos = true),
-    Game("26.3", fabric, 25, Terrain.COMPACT, unobfuscated = true,
+    Game("26.1.1", allLoaders, 25, Terrain.COMPACT, fml = 63, packFormat = 84, unobfuscated = true,
+        extractHud = true, recordPos = true),
+    Game("26.1.2", allLoaders, 25, Terrain.COMPACT, fml = 64, packFormat = 84, unobfuscated = true,
+        extractHud = true, recordPos = true),
+    Game("26.2", allLoaders, 25, Terrain.COMPACT, fml = 65, packFormat = 88, unobfuscated = true,
+        extractHud = true, recordPos = true),
+    Game("26.3", allLoaders, 25, Terrain.COMPACT, fml = 66, packFormat = 97, unobfuscated = true,
         extractHud = true, recordPos = true, recordLight = true),
-    Game("26.4", listOf("fabric", "neoforge"), 25, Terrain.BLOCK_BIOMES, unobfuscated = true,
-        extractHud = true, recordPos = true,
-        recordLight = true, loginOptions = true, binaryPatches = true),
+    Game("26.4", allLoaders, 25, Terrain.BLOCK_BIOMES, fml = 67, packFormat = 104, unobfuscated = true,
+        extractHud = true, recordPos = true, recordLight = true, loginOptions = true, binaryPatches = true),
 )
 
 fun gameFor(target: String) = games.single { it.minecraft == target.substringBeforeLast('-') }

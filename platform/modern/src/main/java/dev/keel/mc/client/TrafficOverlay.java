@@ -54,7 +54,7 @@ public final class TrafficOverlay {
     }
 
     public static boolean screenOpen(Minecraft game) {
-        //? if extracthud {
+        //? if separatehud {
         /*return game.gui.screen() != null;
         *///?} else {
         return game.screen != null;
@@ -68,13 +68,15 @@ public final class TrafficOverlay {
 
     //? if extracthud {
     /*public void render(GuiGraphicsExtractor graphics) {
-        Minecraft game = Minecraft.getInstance();
-        boolean hidden = game.gui.hud.isHidden() || screenOpen(game);
     *///?} else {
     public void render(GuiGraphics graphics) {
-        Minecraft game = Minecraft.getInstance();
-        boolean hidden = game.options.hideGui || screenOpen(game);
     //?}
+        Minecraft game = Minecraft.getInstance();
+        //? if separatehud {
+        /*boolean hidden = game.gui.hud.isHidden() || screenOpen(game);
+        *///?} else {
+        boolean hidden = game.options.hideGui || screenOpen(game);
+        //?}
         // The direct binding is independent of debug-key dispatch.
         boolean click = false;
         while (DIRECT.consumeClick()) click = true;
@@ -113,7 +115,7 @@ public final class TrafficOverlay {
         }
         float scale = table.scale(graphics.guiWidth(), graphics.guiHeight());
         if (scale <= 0) return;
-        //? if extracthud {
+        //? if matrixstack2d {
         /*graphics.nextStratum();
         graphics.pose().pushMatrix().scale(scale, scale);
         *///?} else {
@@ -136,7 +138,7 @@ public final class TrafficOverlay {
                 //?}
             }
         }
-        //? if extracthud {
+        //? if matrixstack2d {
         /*graphics.pose().popMatrix();
         *///?} else {
         graphics.pose().popPose();

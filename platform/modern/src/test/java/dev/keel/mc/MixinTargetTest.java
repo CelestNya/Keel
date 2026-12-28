@@ -5,6 +5,8 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -60,20 +62,17 @@ class MixinTargetTest {
         var signature = selector(hook) + descriptor;
         var method = keyboard.methods.stream().filter(m -> signature.equals(m.name + m.desc))
                 .findFirst().orElseThrow(() -> new AssertionError(signature));
-        for (var instruction : method.instructions) {
-            if (instruction instanceof MethodInsnNode call
-                    && target.equals("L" + call.owner + ";" + call.name + call.desc)) return;
-        }
-        fail("Missing debug key call " + target);
+        assertTrue(invokes(method, target), "Missing debug key call " + target);
     }
 
     @Test
     void hudCallbackCapturesTheRenderArguments() throws IOException {
         var hook = hook("GuiMixin", "keel$renderOverlays");
         var method = selector(hook);
-        // Both FML 47 targets compile against vanilla. ForgeGui overrides Gui.render in production.
+        // SRG targets compile against vanilla. ForgeGui overrides Gui.render in production.
         if (method.equals("m_280421_")) method = "render";
-        var gui = read("net/minecraft/client/gui/" + (method.equals("render") ? "Gui" : "Hud"));
+        var gui = read(MixinTargetTest.class.getResource("/net/minecraft/client/gui/Hud.class") == null
+                ? "net/minecraft/client/gui/Gui" : "net/minecraft/client/gui/Hud");
         var args = Type.getArgumentTypes(hook.desc);
         var signature = method + Type.getMethodDescriptor(Type.VOID_TYPE, Arrays.copyOf(args, args.length - 1));
         assertTrue(gui.methods.stream().anyMatch(m -> signature.equals(m.name + m.desc)), signature);
@@ -84,5 +83,87 @@ class MixinTargetTest {
         var method = selector(hook("ServerLoginMixin", "keel$negotiate"));
         var login = read("net/minecraft/server/network/ServerLoginPacketListenerImpl");
         assertTrue(login.methods.stream().anyMatch(m -> method.equals(m.name) && m.desc.endsWith(")V")), method);
+    }
+
+    @Test
+    void terrainFormatMatchesTheGameWriters() throws IOException {
+        var encoder = hook("PacketEncoderMixin", "keel$encoded");
+        var format = Arrays.stream(encoder.instructions.toArray())
+                .filter(i -> i instanceof FieldInsnNode field && field.owner.equals("dev/keel/netty/chunk/ChunkCache$Format"))
+                .map(i -> ((FieldInsnNode) i).name).findFirst().orElseThrow();
+        boolean fluid = format.equals("COMPACT") || format.equals("BLOCK_BIOMES");
+        boolean fixed = fluid || format.equals("FIXED_PALETTES");
+        assertEquals(fluid ? 2 : 1, writerCalls("LevelChunkSection", "writeShort"), format);
+        assertEquals(1, writerCalls("PalettedContainer$Data", fixed ? "writeFixedSizeLongArray" : "writeLongArray"), format);
+        var packet = read("net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData");
+        var maps = packet.fields.stream().filter(field -> field.name.equals("heightmaps")).findFirst().orElseThrow();
+        assertEquals(fixed ? "Ljava/util/Map;" : "Lnet/minecraft/nbt/CompoundTag;", maps.desc, format);
+    }
+
+    private static long writerCalls(String owner, String name) throws IOException {
+        return read("net/minecraft/world/level/chunk/" + owner).methods.stream()
+                .filter(method -> method.name.equals("write"))
+                .flatMap(method -> Arrays.stream(method.instructions.toArray()))
+                .filter(i -> i instanceof MethodInsnNode call && call.name.equals(name)).count();
+    }
+
+    @Test
+    void networkAndDebugInjectionPointsExistInTheGame() throws IOException {
+        for (String name : List.of("ConnectionMixin", "ConnectionPipelineMixin", "ConnectionEncryptionMixin",
+                "PacketEncoderMixin", "PacketDecoderMixin", "PlayerListMixin", "ServerConnectionListenerMixin",
+                "ServerKeepAliveMixin", "ServerLoginMixin", "DebugScreenOverlayMixin", "OptionsMixin", "CommandsMixin")) {
+            checkInjections(name);
+        }
+    }
+
+    @Test
+    void chunkSchedulingInjectionPointsExistInTheGame() throws IOException {
+        if (MixinTargetTest.class.getResource("/net/minecraft/server/network/PlayerChunkSender.class") == null) {
+            checkInjections("TrackingOrderMixin");
+        } else {
+            checkInjections("PlayerChunkSenderMixin");
+            checkInjections("ChunkMapMixin");
+        }
+    }
+
+    private static void checkInjections(String name) throws IOException {
+        var mixin = read("dev/keel/mc/mixin/" + name);
+        var annotation = mixin.invisibleAnnotations.stream().filter(a -> a.desc.endsWith("/Mixin;")).findFirst().orElseThrow();
+        var owner = (Type) ((List<?>) attribute(annotation, "value")).get(0);
+        var game = read(owner.getInternalName());
+        for (var hook : mixin.methods) {
+            if (hook.visibleAnnotations == null) continue;
+            for (var injection : hook.visibleAnnotations) {
+                if (injection.values == null || !injection.values.contains("at")) continue;
+                var points = attribute(injection, "at");
+                // Forge and Fabric use different annotation shapes for @At.
+                var sites = points instanceof List<?> list ? list : List.of(points);
+                for (var selector : (List<?>) attribute(injection, "method")) {
+                    var targets = game.methods.stream().filter(m -> selector.equals(m.name)
+                            || selector.equals(m.name + m.desc)).toList();
+                    var label = name + "." + hook.name + " -> " + game.name + "." + selector;
+                    assertFalse(targets.isEmpty(), label);
+                    for (var entry : sites) {
+                        var at = (AnnotationNode) entry;
+                        if ("INVOKE".equals(attribute(at, "value"))) {
+                            var call = attribute(at, "target");
+                            assertTrue(targets.stream().anyMatch(m -> invokes(m, call)), label + " missing " + call);
+                        } else if ("CONSTANT".equals(attribute(at, "value"))) {
+                            assertTrue(targets.stream().flatMap(m -> Arrays.stream(m.instructions.toArray()))
+                                    .anyMatch(i -> i instanceof LdcInsnNode literal && Long.valueOf(15000L).equals(literal.cst)),
+                                    label + " missing keepalive timeout");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean invokes(MethodNode method, Object target) {
+        for (var instruction : method.instructions) {
+            if (instruction instanceof MethodInsnNode call
+                    && target.equals("L" + call.owner + ";" + call.name + call.desc)) return true;
+        }
+        return false;
     }
 }

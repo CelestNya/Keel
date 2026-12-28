@@ -2,7 +2,8 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.keel.mc.mixin",
-  "compatibilityLevel": "JAVA_${java}",
+  "compatibilityLevel": "JAVA_${mixinJava}",
+  ${mixinPlugin}
   "mixins": [
     ${chunkMixins},
     "CommandsMixin",

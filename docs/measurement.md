@@ -26,7 +26,7 @@ Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 Press **F3** after joining to check the active connection. Toggle the traffic HUD
 with `F3` + `K` or `\`. The personal section refreshes once a second and shows a rolling five-second
 rate. Session totals include traffic while hidden. The key bindings are under
-Miscellaneous, except for the debug combination on 26.2 through 26.4, which uses the Debug category.
+Miscellaneous, except for the debug combination on 1.21.11 through 26.4, which uses the Debug category.
 
 The table compares the estimated vanilla stream with the measured stream. Download
 and upload rates use binary byte units per second. Bandwidth combines both directions
@@ -116,7 +116,7 @@ processing and tick scheduling. Compare them with RTT, server tick time and queu
 The client's F3 reconstruction time excludes mesh generation and rendering.
 
 Minecraft 1.20.1 and earlier have no batch acknowledgements. Check the time to first chunk
-and the transformed chunk count instead. On Fabric 1.20.1, packet types without
+and the transformed chunk count instead. On Fabric 1.20.1–1.20.4, packet types without
 a Keel name can appear under the loader's intermediary class name.
 
 ### Checking a loader build

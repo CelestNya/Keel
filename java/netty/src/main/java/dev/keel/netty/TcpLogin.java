@@ -42,6 +42,11 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
 
     /** The server tick continues to enforce vanilla's login deadline while waiting. */
     public static CompletableFuture<Void> query(Channel channel, KeelConfig config) {
+        return query(channel, config, false);
+    }
+
+    /** Early NeoForge expects an index and channel identifier inside unknown query payloads. */
+    public static CompletableFuture<Void> query(Channel channel, KeelConfig config, boolean neoForgeEnvelope) {
         CompletableFuture<Void> waiting = new CompletableFuture<>();
         channel.eventLoop().execute(() -> {
             if (!channel.isActive()) return;
@@ -53,9 +58,12 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
             }
             try {
                 channel.pipeline().addAfter("splitter", NAME, new TcpLogin(config, waiting));
-                ByteBuf query = channel.alloc().buffer(16);
-                query.writeByte(7 + KEY.length).writeByte(4).writeMedium(TRANSACTION)
-                        .writeByte(KEY.length).writeBytes(KEY).writeByte(config.compressionWindowLog())
+                int extra = neoForgeEnvelope ? 2 + KEY.length : 0;
+                ByteBuf query = channel.alloc().buffer(8 + KEY.length + extra);
+                query.writeByte(7 + KEY.length + extra).writeByte(4).writeMedium(TRANSACTION)
+                        .writeByte(KEY.length).writeBytes(KEY);
+                if (neoForgeEnvelope) query.writeByte(0).writeByte(KEY.length).writeBytes(KEY);
+                query.writeByte(config.compressionWindowLog())
                         .writeByte(config.maxPeerWindowLog());
                 send(channel, query);
             } catch (RuntimeException error) {
@@ -75,8 +83,9 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
         int start = packet.readerIndex();
         int id = packet.isReadable() ? packet.getUnsignedByte(start) : -1;
         boolean server = waiting != null;
+        int windows = server ? -1 : queryWindows(packet);
         if (id != (server ? 2 : 4) || packet.readableBytes() < 5
-                || packet.getUnsignedMedium(start + 1) != TRANSACTION || (!server && !ourQuery(packet))) {
+                || packet.getUnsignedMedium(start + 1) != TRANSACTION || (!server && windows < 0)) {
             if (!server && (id == 0 || id == 2 || id == 3)) ctx.pipeline().remove(this);
             ctx.fireChannelRead(packet.retain());
             return;
@@ -87,8 +96,8 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
             waiting.complete(null);
             return;
         }
-        if (!server && (packet.getUnsignedByte(start + 5 + KEY.length) > config.maxPeerWindowLog()
-                || packet.getUnsignedByte(start + 6 + KEY.length) < config.compressionWindowLog())) {
+        if (!server && (packet.getUnsignedByte(windows) > config.maxPeerWindowLog()
+                || packet.getUnsignedByte(windows + 1) < config.compressionWindowLog())) {
             send(channel, channel.alloc().buffer(6).writeByte(5).writeByte(2).writeMedium(TRANSACTION).writeByte(0));
             return;
         }
@@ -127,12 +136,22 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
         }
     }
 
-    private static boolean ourQuery(ByteBuf packet) {
+    private static int queryWindows(ByteBuf packet) {
         int start = packet.readerIndex();
-        if (packet.readableBytes() != 7 + KEY.length || packet.getByte(start + 4) != KEY.length) return false;
+        int length = packet.readableBytes();
+        if ((length != 7 + KEY.length && length != 9 + 2 * KEY.length)
+                || packet.getByte(start + 4) != KEY.length) return -1;
         for (int i = 0; i < KEY.length; i++) {
-            if (packet.getByte(start + 5 + i) != KEY[i]) return false;
+            if (packet.getByte(start + 5 + i) != KEY[i]) return -1;
         }
-        return true;
+        int windows = start + 5 + KEY.length;
+        if (length == 9 + 2 * KEY.length) {
+            if (packet.getByte(windows) != 0 || packet.getByte(windows + 1) != KEY.length) return -1;
+            for (int i = 0; i < KEY.length; i++) {
+                if (packet.getByte(windows + 2 + i) != KEY[i]) return -1;
+            }
+            windows += 2 + KEY.length;
+        }
+        return windows;
     }
 }

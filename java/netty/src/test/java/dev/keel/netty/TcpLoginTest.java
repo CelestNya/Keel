@@ -211,6 +211,41 @@ class TcpLoginTest {
         assertPacket(client, new byte[]{3, (byte) 128, 2});
     }
 
+    @Test void earlyNeoForgeQueryContainsItsRequiredEnvelopeAndNegotiates() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        CompletableFuture<Void> waiting = TcpLogin.query(server, KeelConfig.DEFAULTS, true);
+        ByteBuf query = wire(server);
+        ByteBuf inspect = query.duplicate();
+        assertEquals(25, inspect.readUnsignedByte());
+        assertEquals(4, inspect.readUnsignedByte());
+        assertEquals(0xcba502, inspect.readUnsignedMedium());
+        byte[] id = new byte[inspect.readUnsignedByte()];
+        inspect.readBytes(id);
+        assertEquals("keel:tcp", new String(id, java.nio.charset.StandardCharsets.US_ASCII));
+        assertEquals(0, inspect.readUnsignedByte());
+        byte[] nestedId = new byte[inspect.readUnsignedByte()];
+        inspect.readBytes(nestedId);
+        assertArrayEquals(id, nestedId);
+        assertEquals(2, inspect.readableBytes());
+        assertFalse(client.writeInbound(query));
+        assertFalse(server.writeInbound(wire(client)));
+        assertTrue(waiting.isDone());
+        assertTrue(KeelSession.active(server));
+        assertFalse(client.writeInbound(wire(server)));
+        assertTrue(KeelSession.active(client));
+    }
+
+    @Test void earlyNeoForgeQueryAcceptsAClientThatDeclinesIt() {
+        CompletableFuture<Void> waiting = TcpLogin.query(server, KeelConfig.DEFAULTS, true);
+        ByteBuf query = wire(server);
+        int transaction = query.getUnsignedMedium(2);
+        query.release();
+        assertFalse(server.writeInbound(Unpooled.buffer().writeByte(5).writeByte(2).writeMedium(transaction).writeByte(0)));
+        assertTrue(waiting.isDone());
+        assertFalse(KeelSession.active(server));
+        assertEquals("Vanilla TCP", ConnectionMetrics.of(server).transport());
+    }
+
     @Test void vanillaServerAndForeignLoginQueriesNeverSwitchTheClient() {
         TcpLogin.listen(client, KeelConfig.DEFAULTS);
         ByteBuf foreign = wireAfterQuery();

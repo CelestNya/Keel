@@ -121,7 +121,7 @@ first compressed frame arrived together. A channel owns one native session.
 Pending write promises follow their compressed batches through Netty's
 coalescing queue. The queue drains at 256 KiB or flush without a timer.
 
-With Fabric Networking API on 1.20.1, 1.21.1, 26.2 and 26.3, the first
+With Fabric Networking API on 1.20.1–26.3, the first
 query tick can enable zlib before Minecraft verifies login. The optional
 Fabric hook starts negotiation before this tick. Both login sites share
 one result, including a decline. An active Keel session skips the early
@@ -178,8 +178,10 @@ the next sender. Active senders always have separate buffers.
 
 `ChunkLayout` scans a view of the encoded packet. It skips the heightmap
 long arrays and walks the block-state and biome palettes of each vertical
-section. It preserves 1.20.1's trailing zero padding. With fixed-size arrays,
-the biome palette covers 64 cells per section on 26.2 and 26.3 and 4,096 on 26.4.
+section. It preserves 1.20.1's trailing zero padding. From 1.21.5, the
+palette width determines the packed array size. A single-value section can
+take just six bytes. Version 26.1 adds a two-byte fluid count. The biome
+palette covers 64 cells per section through 26.3 and 4,096 on 26.4.
 It groups adjacent tiny sections. The platform supplies sky and
 block light array counts, allowing the parser to locate the two lists from
 the end without interpreting block entities. Each light layer starts a fresh

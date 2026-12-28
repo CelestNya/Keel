@@ -15,6 +15,12 @@ val loaderSources = project.parent!!.layout.projectDirectory.dir("src/$platform"
 val modId = property("mod.id").toString()
 val modVersion = property("mod.version").toString()
 val javaVersion = game.java
+// Forge's Mixin 0.8.5 and 0.8.7 do not define JAVA_21 and JAVA_25 respectively.
+val mixinJava = when {
+    platform != "forge" || game.fml == null -> javaVersion
+    game.fml <= 50 -> 17
+    else -> 21
+}
 val netty40 = game.netty40
 
 group = property("mod.group").toString()
@@ -39,7 +45,7 @@ java {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    options.release = javaVersion
+    options.release = mixinJava
     options.encoding = "UTF-8"
 }
 
@@ -55,20 +61,38 @@ val metadata = mutableMapOf(
     "minecraft" to property("deps.minecraft_range"),
     "loader" to property("deps.loader_range"),
     "java" to javaVersion,
+    "mixinJava" to mixinJava,
+    "mixinPlugin" to if (platform == "forge" && game.fml != null && game.fml in 49..59)
+        "\"plugin\": \"dev.keel.mc.mixin.MixinExtrasPlugin\"," else "",
     "fabricLoginMixin" to if (game.loginOptions) "" else "\"FabricLoginMixin\"",
     "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
 )
 
 game.fml?.let { metadata["fml"] = it }
-game.packFormat?.let { metadata["packFormat"] = it }
+game.packFormat?.let {
+    metadata["packFormat"] = when {
+        it < 65 -> "\"pack_format\": $it"
+        it < 82 -> "\"pack_format\": $it, \"supported_formats\": [$it, $it]"
+        else -> "\"min_format\": $it, \"max_format\": $it"
+    }
+}
+if (platform == "neoforge") {
+    val major = (findProperty("deps.fml") as? String)?.substringBefore('.') ?: "4"
+    metadata["neoFml"] = major
+    metadata["neoRequired"] = if (major == "1") "mandatory=true" else "type=\"required\""
+}
 
 tasks.processResources {
     from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }
     if (loader == "fabric") from(rootProject.tasks.named("generateHudLabels")) { into("dev/keel/hud") }
+    if (platform == "neoforge" && game.controller == "modern") {
+        from(project.parent!!.layout.projectDirectory.file("src/forge/resources/pack.mcmeta"))
+    }
     inputs.properties(metadata)
     filesMatching(listOf("fabric.mod.json", "mcmod.info", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "pack.mcmeta", "*.mixins.json")) {
         expand(metadata)
     }
+    if (platform == "neoforge" && !game.api.neoForgeToml) rename("neoforge.mods.toml", "mods.toml")
 }
 
 // Only Keel's own modules belong in the mod jar. Minecraft provides Netty.
