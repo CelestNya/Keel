@@ -4,151 +4,82 @@
 
 # Keel（龙骨）
 
-**让 Minecraft 联机更省流量、地形加载更快，丢包时也能降低游戏延迟。**
+**让 Minecraft Java 版联机更省流量，弱网下也能更快加载地形。**
 
-[实测数据](#性能实测) · [安装](#安装) · [下载版本](https://github.com/TechCat-Team/Keel/releases) · [版本支持](#版本与协议支持) · [常用设置](#常用设置) · [English](README.md)
+[**下载 Keel**](https://github.com/TechCat-Team/Keel/releases) · [安装](#安装) · [支持版本](#版本与协议支持) · [性能实测](#性能实测) · [常见问题](#常见问题) · [English](README.md)
 
 </div>
 
-Keel（龙骨）是 Minecraft Java 版的联机优化模组。它会压缩连续的数据包、复用访问过的地形、优先发送身边的区块。视距和游戏规则保持不变。用 QUIC 联机时，短暂断网后还能尝试恢复原会话。
+## 核心功能
+
+- **节省流量**。Keel 把机器和实体的重复更新放在一起压缩，重访同一区域时复用已缓存的地形。
+- **优先加载附近区块**。服务器先发送玩家身边的地形，视距和游戏规则保持不变。
+- **短时断线恢复**。使用 QUIC 时，网络短暂中断后，Keel 会尝试恢复原会话，成功后无需重新进服。
 
 ## 性能实测
 
-**同样收到 84,600 次方块实体更新，Keel 只用了约 1/33 的下行流量。** 在 ATM10 工业基地，机器连续运转 90 秒，原版网络传输了 25.82 MiB，Keel 只传了 0.78 MiB。
+### 流量与加载时间
 
-![原版与 Keel 默认连接对比。ATM10 基地下行从 293.77 降到 8.90 KiB/s。2 Mbps 下再次进服，加载期间 P95 延迟从 1,917 降到 184 毫秒，249 个区块的加载时间从 5.31 缩短到 1.82 秒。](docs/benchmarks/highlights.zh-CN.svg)
+在 [ATM10 工业基地](docs/benchmarks/README.md#all-the-mods-10)，两次实测都收到了 84,600 次方块实体更新。机器连续运转 90 秒，Keel 的下行流量约为原版的 **1/33**。
 
-[ATM10 工业基地](#atm10-流量实测)沿用此前两次独立进服的实测。[原版世界复测](docs/benchmarks/README.md#fabric-1211-simulated-links)使用 Fabric 1.21.1，模拟 2 Mbps 带宽和 80 毫秒往返延迟。图中 Keel 通过默认优先的 QUIC 连接，复用已缓存地形，每组取 9 次的中位数。
+![ATM10 基地下行从 293.77 降至 8.90 KiB/s。2 Mbps 下再次进服，加载 249 个区块从 5.31 秒缩短到 1.82 秒，加载期间 P95 延迟从 1,917 降到 184 毫秒。](docs/benchmarks/highlights.zh-CN.svg)
 
-- **首次进服**加载 249 个区块，双向流量减少 **41.2%**，加载耗时从 5.31 秒缩短到 **3.00 秒**。再次进服时，双向流量减少 **77.5%**。
-- **只映射 TCP** 也能加速。[同一弱网下](docs/benchmarks/README.md#tcp-only-hosting)，再次进服只需 **2.01 秒**加载这批区块，双向流量比原版少 **77.0%**。
-- **[模拟 3% 丢包](#丢包实测)**，下行 1 Mbps、基础往返延迟 180 毫秒时，Keel QUIC 比原版 TCP 少用 **66.2%** 的时间加载 249 个区块，加载期间游戏内 P95 延迟降低 **93.6%**。
-- **32 人同时进服**，每人加载 249 个区块。全服双向流量从 47.52 MiB 降到 **26.19 MiB**，进服阶段服务端累计 CPU 时间减少 **55.7%**。
+图中加载和延迟数据来自[另一组 Fabric 测试](docs/benchmarks/README.md#fabric-1211-simulated-links)。在 2 Mbps、往返延迟 80 毫秒的模拟链路上，Keel QUIC 首次加载 249 个区块用时 **3.00 秒**，再次进服复用缓存后用时 **1.82 秒**。
 
-[多人服务器负载](#多人服务器实测) · [全部测试与原始数据](docs/benchmarks/README.md) · [如何测试自己的服务器](docs/measurement.md)
+### 丢包实测
+
+在下图的测试中，0% 和 1% 丢包时 Keel TCP 加载最快，3%、5% 和 10% 时 Keel QUIC 加载最快。五档测试里，**QUIC 在加载期间的游戏内 P95 延迟都最低**。
+
+![模拟 3% 丢包时，QUIC 相比原版 TCP 加载耗时减少 66.2%，P95 延迟降低 93.6%。10% 丢包时原版五轮都超时，两种 Keel 连接均完成五轮。](docs/benchmarks/netem.zh-CN.svg)
+
+每档各测五轮，不复用磁盘缓存。图中取完成轮次的中位数。原版在 10% 丢包时全部超时。[查看 75 轮测试记录和方法](docs/benchmarks/README.md#packet-loss-on-linux)
+
+### 多人服务器实测
+
+[32 人同时进服](docs/benchmarks/multiplayer.md#transport-comparison)时，Keel QUIC 将双向流量从 47.52 MiB 降至 **26.19 MiB**，进服阶段服务端累计 CPU 时间减少 **55.7%**。全员加载耗时比原版多 17 毫秒，服务器内存占用有所增加。
 
 ## 安装
 
-本文介绍**开发分支**的功能。已发布版本的功能请以对应的发布说明为准。
-
-1. 根据下表选择与游戏版本、加载器匹配的 JAR，放入客户端和服务端各自的 `mods/` 目录。两端使用同一版本的 Keel。对局域网开放时，房主和好友都要安装才能启用优化。
-2. 保留游戏的 TCP 端口。使用 QUIC 时，防火墙和端口映射还要放行同端口号的 UDP，通常为 `25565`。只支持 TCP 的映射也可使用增强 TCP。
-3. 重启两端并加入游戏。按 **F3** 查看当前连接，按 **F3 + K** 或单按 `\` 开关流量面板。
+1. 在[发布页](https://github.com/TechCat-Team/Keel/releases)按游戏版本和加载器选择 JAR，例如 `+1.21.1-fabric.jar`。**客户端和服务端**的 `mods/` 目录都要装相同版本的 Keel。局域网联机时，房主和想启用优化的访客都要安装。
+2. 保留原有 TCP 端口。要使用 QUIC，还需在防火墙和端口映射中放行同端口的 UDP，通常为 `25565`。
+3. 重启两端，照常进服。按 **F3** 查看连接方式。显示 **QUIC** 或 **Keel TCP** 就表示优化已生效。
 
 ## 版本与协议支持
 
-安装包后缀包含游戏版本和加载器，例如 `+1.21.1-fabric.jar`。请使用 64 位 Java。表中“—”表示该组合没有对应构建，NeoForge 均为实验性支持。
+| Minecraft Java 版 | 加载器 | 64 位 Java |
+|---|---|---:|
+| 1.7.10、1.12.1、1.12.2 | Forge | 8 |
+| 1.16.5 | Fabric、Forge | 8 |
+| 1.20.1 | Fabric、Forge、NeoForge | 17 |
+| 1.21.1 | Fabric、Forge、NeoForge | 21 |
+| 26.2、26.3 | Fabric | 25 |
+| 26.4 | Fabric、NeoForge | 25 |
 
-| Minecraft | 协议号 | Java | Fabric Loader | Forge | NeoForge |
-|---|---:|---:|---|---|---|
-| 1.7.10 | 5 | 8 | — | 10.13.4.1614 | — |
-| 1.12.1 | 338 | 8 | — | 14.22.1.2485 | — |
-| 1.12.2 | 340 | 8 | — | 14.23.5.2864 | — |
-| 1.16.5 | 754 | 8 | ≥ 0.17.3 | 36.2.42 | — |
-| 1.20.1 | 763 | 17 | ≥ 0.15.0 | ≥ 47.4.23, < 48 | 47.1.106 |
-| 1.21.1 | 767 | 21 | ≥ 0.15.0 | ≥ 52.1.22, < 53 | ≥ 21.1.215, < 21.2 |
-| 26.2 | 776 | 25 | ≥ 0.20.1 | — | — |
-| 26.3 | 777 | 25 | ≥ 0.20.1 | — | — |
-| 26.4 | 778 | 25 | ≥ 0.20.1 | — | 26.4.0.34-beta |
+NeoForge 支持为实验性。Keel 不支持跨版本联机。上表对应开发分支，已发布版本请以发布说明为准。[加载器版本要求](docs/support.md#loader-versions) · [各协议支持的功能](docs/support.md#transport-features)
 
-Keel 不提供跨版本转换。发行包内置 [12 个平台的原生库](docs/native-bundles.md#runtime-requirements)，本地默认构建只包含当前平台的库。详见[各协议的功能与限制](docs/support.md)。
+## 游戏内查看流量
 
-## 如何确认已生效？
-
-游戏内的 F3 界面会显示下表中的连接名称。管理员也可以用 `/keel stats` 查看每位玩家的连接。
-
-| 连接方式 | 适用版本 | 主要功能 |
-|---|---|---|
-| QUIC | 全部 | UDP 传输、流式 Zstd、上行小包压缩、地形复用、实体更新压缩、短时断线恢复 |
-| Keel TCP | 1.16.5 及以上 | 流式 Zstd、上行小包压缩、地形复用、实体更新压缩 |
-| Keel TCP | 1.7.10、1.12.1、1.12.2 | 复用地形，保留原版分帧与压缩。两端均需启用 `tcp.enabled` 和 `chunkCache.enabled` |
-| Vanilla TCP | 全部 | 使用原版网络。仅一端安装或增强传输不可用时仍可联机，其他模组的要求照常适用 |
-
-默认情况下，所有增强连接都会优先发送附近区块。1.21.1、26.2、26.3 和 26.4 还会参考原版区块批次回执（ACK）控制发送速度，预测飞行方向，最多推迟 10 刻发送即将离开视距的后方区块。
-
-**断线恢复**仅适用于 QUIC。超时或连接重置后，默认最多再尝试恢复 15 秒。期间角色仍留在世界中，可能受到伤害。主动退出、被踢或服务器重启会结束会话。
-
-### 流量面板
-
-- **个人**可查看最近 5 秒的平均速率和本次连接的累计流量。增强连接会同时显示原版预估值与实测值。橙色负数表示该时段实测流量高于预估值，常见于小包或模组同步。
-- **局域网房主**对局域网开放后可直接查看全服数据，每秒在本地刷新。人数只统计远程玩家，未安装 Keel 的访客也会计入。
-- **远程 OP** 在双方协商成功后可看到全服数据，面板打开时约每 5 秒更新一次。服务端按 OP 名单授权。局域网开启“允许作弊”后，普通访客仍看不到全服数据。
-
-全服面板显示使用 Keel 的人数和远程总人数、总带宽、累计收发量及预估节省量。玩家离开后，累计流量保留至本次开服结束。详见[统计口径与权限](docs/measurement.md#operator-traffic)。
-
-## ATM10 流量实测
-
-《All the Mods 10》5.3 的机器会反复发送相似的状态更新。原版逐包压缩，Keel 可以跨包复用这些数据。在新世界的探索录制中，Keel 也节省了近一半的下行流量。
-
-| 场景 | 测量方法 | 原版 Zlib | Keel | 下行节省 |
-|---|---|---:|---:|---:|
-| 工业基地，含登录和加载的 150 秒 | 分别进服实测 | 52.90 MiB | 7.91 MiB | **85.04%** |
-| ↳ 其中稳定运行的 90 秒 | 分别进服实测 | 293.77 KiB/s | 8.90 KiB/s | **96.97%** |
-| 新世界，完整会话约 98 秒 | 同一批数据包回放 | 21.91 MiB | 11.12 MiB | **49.25%** |
-| ↳ 其中创造模式飞行的 25 秒 | 同一批数据包回放 | 4.90 MiB | 1.86 MiB | **62.04%** |
+按 **F3 + K** 或反斜杠键（`\`）开关流量面板。面板显示最近五秒的平均速率和本次连接的累计流量。局域网房主和有权限的服务器管理员还能查看[全服统计](docs/measurement.md#operator-traffic)。
 
 <p align="center">
-  <img src="docs/benchmarks/atm10-hud.jpg" width="540" alt="ATM10 游戏内的 Keel 流量面板：实测下载 8.26 KiB/s，原版预估 298 KiB/s"><br>
-  <sub>另一场游戏中的流量面板。图中 97.2% 是最近 5 秒相对原版预估速率的下行节省率。</sub>
+  <img src="docs/benchmarks/atm10-hud.jpg" width="540" alt="ATM10 流量面板，实测下行 8.26 KiB/s，原版预估 298 KiB/s"><br>
+  <sub>截图来自另一次联机。面板中的节省率以原版流量估算值为基准。</sub>
 </p>
 
-测试使用 Minecraft 1.21.1、NeoForge 21.1.215，视距与模拟距离均为 10。统计包含应用层分帧，不含传输协议开销。详见[测试条件与弱网结果](docs/benchmarks/README.md)。
+管理员用 `/keel stats` 查看每位玩家的连接和流量。遇到卡顿时，先用 `/keel diagnose` 检查服务器和区块加载情况。
 
-## 丢包实测
+## 常见问题
 
-**在这条模拟链路上，0% 和 1% 丢包时 Keel TCP 加载最快，3%、5% 和 10% 时 Keel QUIC 加载最快。** 五档测试里，QUIC 的游戏内 P95 延迟都最低。以 3% 丢包为例，三组各完成五轮。
+**只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。1.7.10 和 1.12.x 的 Keel TCP 保留原版压缩，支持地形复用。[仅用 TCP 的设置](docs/configuration.md#common-setups)
 
-| 3% 丢包 | 原版 TCP | Keel TCP | Keel QUIC |
-|---|---:|---:|---:|
-| 加载 249 个区块 | 22.32 秒 | 11.53 秒 | **7.53 秒** |
-| 加载期间游戏内 P95 延迟 | 8,881 毫秒 | 2,841 毫秒 | **571 毫秒** |
+**为什么 F3 显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
 
-![在 0%、1%、3%、5%、10% 五档模拟丢包率下，对比原版 TCP、Keel TCP 和 Keel QUIC 的加载耗时与游戏内 P95 延迟。10% 丢包时原版五轮全部超时。](docs/benchmarks/netem.zh-CN.svg)
+**断线后角色安全吗？** QUIC 检测到超时或连接重置后，默认最多尝试恢复 15 秒。角色仍可能受伤。主动退出、被踢或服务器重启会结束会话。
 
-测试使用 NeoForge 1.21.1 和 Linux `tc netem`，下行 1 Mbps、上行 256 Kbps、基础往返延迟 180 毫秒，两个方向分别按图中概率随机丢包。每档各跑五轮，不复用磁盘缓存。加载从收到首个玩家位置包计至收齐第 249 个区块，不含握手和渲染。
+**配置文件在哪？** 首次启动后编辑 `config/keel.properties`，重启对应端生效。公网服务器请保持 [`online-mode=true`](docs/protocol.md#security)。地形缓存默认开启，客户端可能向服务器发送缓存标识。[缓存与隐私](docs/configuration.md#storage-and-privacy)
 
-图中取完成轮次的中位数。原版在 5% 丢包时有一轮超时，10% 时五轮全部超时，所以原版曲线只画到 5%。两种 Keel 连接各完成了 25 轮。[查看各档数据、超时记录和全部 75 轮结果](docs/benchmarks/README.md#packet-loss-on-linux)
+## 更多文档
 
-## 多人服务器实测
-
-在 Fabric 1.21.1 的同一份存档上，32 个客户端各加载相同的 249 个区块，全程未复用客户端磁盘缓存。Keel 完成 **7,968 次区块传输**，比原版少传了 **21.33 MiB**，全员加载耗时只差约 17 毫秒。
-
-| 32 人同时加载 | 原版 | Keel 默认 | 变化 |
-|---|---:|---:|---:|
-| 双向流量 | 47.52 MiB | 26.19 MiB | **−44.9%** |
-| 进服累计 CPU 时间 | 6.89 秒 | 3.05 秒 | **−55.7%** |
-| 全员加载耗时 | 1.478 秒 | 1.495 秒 | +17 毫秒 |
-| 加载期间平均 MSPT | 5.94 毫秒 | 7.36 毫秒 | +1.4 毫秒 |
-| 在线时服务端工作集 | 1,947.8 MiB | 2,131.9 MiB | +184.1 MiB |
-
-这组数据来自 `668ee74` 的本机回环测试，使用独立进程模拟玩家，Keel 采用默认配置并通过 QUIC 连接。每组预热后取两轮平均。CPU 时间累加服务端各线程的用时，MSPT 衡量服务器处理一刻的耗时。两轮加载和移动期间，Keel 采样的 **420 刻全部低于 50 毫秒**，最慢一刻为 12.55 毫秒。内存取移动结束后玩家仍在线时的进程工作集。详见 [8、16、32 人对照和逐轮数据](docs/benchmarks/multiplayer.md#transport-comparison)。
-
-### 更多实测
-
-- [短时断网恢复](docs/benchmarks/p16.md#java-8-outage-recheck)测试中，模拟 UDP 中断 **10 秒**后，5 个 Java 8 构建均恢复了原 QUIC 会话，玩家无需重新登录即可继续传送。
-- [Fabric 1.21.1 的 32 人测试](docs/benchmarks/multiplayer.md#concurrent-quic-joins)中，对比 Keel 新旧两版的 QUIC 调度，全员加载时间从 1.84 秒缩短到 1.54 秒，平均每刻耗时从 6.49 毫秒升至 7.29 毫秒。服务器平均每刻耗时达到 35 毫秒时，Keel 会取消这项额外发送额度。
-- [上行小包压缩](docs/benchmarks/uplink.md)在 4 个版本的 8 份录制中将上行字节数减少了 32.0%–56.2%。每次对照都用新旧两种 Keel 编码回放相同的数据包。
-- [地形优化](docs/benchmarks/p16.md)在 16 份录制中将编码耗时缩短了 13.4%–24.0%，解码耗时缩短了 16.2%–21.5%。服务端每条连接的字典数组少占 24.5–40 KiB。
-
-## 常用设置
-
-公网服务器请保持 `online-mode=true`。Keel 保留 Minecraft 登录加密，QUIC 临时证书本身无法验证服务器身份。详见[安全说明](docs/protocol.md#security)。
-
-首次启动会生成 `config/keel.properties`。如需调整，请修改对应端的配置文件，保存后重启。
-
-| 需求 | 操作 |
-|---|---|
-| 服务器只支持 TCP | 将 `quic.enabled` 设为 `false`，保留 `tcp.enabled=true`。 |
-| UDP 使用独立端口 | 两端将 `quic.port` 设为相同端口并放行 UDP。默认 `0` 跟随游戏端口。 |
-| 使用会解析游戏包且未适配 Keel 的代理 | 将 `quic.enabled` 和 `tcp.enabled` 都设为 `false`，使用原版 TCP。 |
-| 关闭跨登录地形缓存 | 客户端设置 `chunkCache.persistent=false`。退出游戏后可删除 `.keel/terrain/` 清空已有缓存。 |
-| 排查卡顿 | 服务端用 `/keel diagnose` 查看每 tick 耗时、排队和区块确认。用 `/keel payloads` 找出流量较大的模组通道。 |
-
-地形缓存默认开启，客户端会向该服发送附近已缓存数据的标识。模组通道缓存默认关闭，`payloadCache.channels` 仅用于可信的公开数据。1.7.10 和 1.12.x 的通道名称区分大小写，配置时在实际名称前加 `legacy:`。
-请勿将聊天、凭据或玩家专属数据加入列表，也不要公开上传 `.nttrace` 录制文件。
-
-## 帮助与参考
-
-- [完整配置与故障排查](docs/configuration.md) · [命令与测量方法](docs/measurement.md) · [已知问题](CHANGELOG.md#known-issues)
-- [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/TechCat-Team/Keel/issues/new/choose) · [私下报告安全问题](SECURITY.md)
-- [构建与贡献](CONTRIBUTING.md) · [架构](docs/architecture.md) · [传输协议](docs/protocol.md) · [MIT 许可证](LICENSE)
+- [配置与故障排查](docs/configuration.md) · [命令与测量](docs/measurement.md) · [全部实测与原始数据](docs/benchmarks/README.md)
+- [更新日志](CHANGELOG.md) · [已知问题](CHANGELOG.md#known-issues) · [反馈问题](https://github.com/TechCat-Team/Keel/issues/new/choose) · [私下报告安全问题](SECURITY.md)
+- [构建与贡献](CONTRIBUTING.md) · [架构](docs/architecture.md) · [传输协议](docs/protocol.md) · [原生库支持](docs/native-bundles.md#runtime-requirements) · [MIT 许可证](LICENSE)

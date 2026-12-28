@@ -1,13 +1,33 @@
 # Minecraft versions and network support
 
-[Installation](../README.md#installation) · [Loader versions](../README.md#version-and-protocol-support) · [简体中文](../README.zh-CN.md#版本与协议支持) · [Configuration](configuration.md) · [Wire protocol](protocol.md)
+[Installation](../README.md#installation) · [Loader versions](#loader-versions) · [简体中文](../README.zh-CN.md#版本与协议支持) · [Configuration](configuration.md) · [Wire protocol](protocol.md)
 
-Use a JAR ending in `+<minecraft>-<loader>.jar` for each machine. Match the
-game version and loader separately. The table lists Minecraft Java Edition
-protocol numbers. [Keel's wire protocol](protocol.md) is revision 1. Keel does
-not translate between game versions or loaders.
+Match the Minecraft version and loader on each machine. Keel does not
+translate between game versions or loaders.
+
+## Loader versions
+
+Use 64-bit Java. A dash means there is no build for that loader. All
+NeoForge builds are experimental. For example, a Fabric server on
+Minecraft 1.21.1 needs Fabric Loader 0.15.0 or newer and a Keel JAR
+ending in `+1.21.1-fabric.jar`.
+
+| Minecraft | Java | Fabric Loader | Forge | NeoForge |
+|---|---:|---|---|---|
+| 1.7.10 | 8 | — | 10.13.4.1614 | — |
+| 1.12.1 | 8 | — | 14.22.1.2485 | — |
+| 1.12.2 | 8 | — | 14.23.5.2864 | — |
+| 1.16.5 | 8 | ≥ 0.17.3 | 36.2.42 | — |
+| 1.20.1 | 17 | ≥ 0.15.0 | ≥ 47.4.23, < 48 | 47.1.106 |
+| 1.21.1 | 21 | ≥ 0.15.0 | ≥ 52.1.22, < 53 | ≥ 21.1.215, < 21.2 |
+| 26.2 | 25 | ≥ 0.20.1 | — | — |
+| 26.3 | 25 | ≥ 0.20.1 | — | — |
+| 26.4 | 25 | ≥ 0.20.1 | — | 26.4.0.34-beta |
 
 ## Game protocols
+
+The protocol numbers below identify Minecraft Java Edition versions.
+[Keel's wire protocol](protocol.md) is revision 1.
 
 | Minecraft | Protocol | Loaders | Java | Terrain layout | Nearby chunk priority | Batch ACK, pacing and flight deferral |
 |---|---:|---|---:|---|---|---|
@@ -21,7 +41,7 @@ not translate between game versions or loaders.
 | 26.3 | 777 | Fabric | 25 | Numeric heightmaps, 64 biome cells per section | Pending batches | Yes |
 | 26.4 | 778 | Fabric, NeoForge | 25 | Numeric heightmaps, 4,096 biome cells per section | Pending batches | Yes |
 
-All three NeoForge builds are experimental. A [release bundle](native-bundles.md#runtime-requirements)
+A [release bundle](native-bundles.md#runtime-requirements)
 targets 12 native platforms. A local build normally includes just the build host's
 library. A missing native library leaves vanilla TCP available.
 
