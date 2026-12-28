@@ -20,9 +20,9 @@
 
 ### 流量与加载时间
 
-在 [ATM10 工业基地](docs/benchmarks/README.md#all-the-mods-10)，两次实测都收到了 84,600 次方块实体更新。机器连续运转 90 秒，Keel 的下行流量约为原版的 **1/33**。
+在 [ATM10 中期工业基地](docs/benchmarks/README.md#all-the-mods-10)，机器稳定运转 90 秒，两次实测都收到了 84,604 次方块实体更新。相比原版 TCP，Keel QUIC 的**双向流量合计减少 96.45%**，其中下行减少 96.45%，上行减少 86.14%。
 
-![ATM10 基地下行从 293.77 降至 8.90 KiB/s。2 Mbps 下再次进服，加载 249 个区块从 5.31 秒缩短到 1.82 秒，加载期间 P95 延迟从 1,917 降到 184 毫秒。](docs/benchmarks/highlights.zh-CN.svg)
+![ATM10 基地双向流量从 296.37 降至 10.53 KiB/s。2 Mbps 下再次进服，加载 249 个区块从 5.31 秒缩短到 1.82 秒，加载期间 P95 延迟从 1,917 降到 184 毫秒。](docs/benchmarks/highlights.zh-CN.svg)
 
 图中加载和延迟数据来自[另一组 Fabric 测试](docs/benchmarks/README.md#fabric-1211-simulated-links)。在 2 Mbps、往返延迟 80 毫秒的模拟链路上，Keel QUIC 首次加载 249 个区块用时 **3.00 秒**，再次进服复用缓存后用时 **1.82 秒**。
 

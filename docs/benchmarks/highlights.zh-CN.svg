@@ -85,15 +85,15 @@
   <text class="meta" x="144" y="50">Minecraft 1.21.1</text>
   <path class="line" d="M280 112V350 M560 112V350"/>
   <g transform="translate(32 0)">
-    <text class="label" y="133">基地平均下行</text>
+    <text class="label" y="133">基地双向流量</text>
     <text class="muted" y="161">ATM10 · 90 秒</text>
-    <text class="change" y="223">−96.97<tspan class="unit">%</tspan></text>
+    <text class="change" y="223">−96.45<tspan class="unit">%</tspan></text>
     <text class="muted" y="263">原版</text>
-    <text x="216" y="263" text-anchor="end">293.77 KiB/s</text>
+    <text x="216" y="263" text-anchor="end">296.37 KiB/s</text>
     <rect class="vanilla" width="216" height="7" y="275" rx="2"/>
     <text class="value" y="319">Keel 默认</text>
-    <text class="value" x="216" y="319" text-anchor="end">8.90 KiB/s</text>
-    <rect class="keel" width="6.55" height="7" y="331" rx="2"/>
+    <text class="value" x="216" y="319" text-anchor="end">10.53 KiB/s</text>
+    <rect class="keel" width="7.68" height="7" y="331" rx="2"/>
   </g>
   <g transform="translate(312 0)">
     <text class="label" y="133">加载时 P95 延迟</text>

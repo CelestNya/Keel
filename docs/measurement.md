@@ -156,12 +156,14 @@ To measure actual savings without recording packet contents:
 
 1. Use copies of the same world and player state. Keep the modpack, compression threshold, view distance, route and player count fixed.
 2. Set both `quic.enabled=false` and `tcp.enabled=false` on both sides. Restart, join and verify **Vanilla TCP** in `/keel stats`.
-3. Record client received totals at the start and end of each interval. Separate login from ordinary play. Record chunk counts and activity alongside the totals.
+3. Record client received and sent totals at the start and end of each interval. Separate login from ordinary play. Record chunk counts and activity alongside the totals.
 4. Restore the normal settings, restart and repeat with **QUIC** or **Keel TCP**. Note whether a disk cache was available. To measure a return visit, reconnect normally with the same profile and address.
 5. Divide each byte difference by the elapsed seconds. Calculate `100 × (1 − Keel rate / vanilla rate)`. Use the same direction and layer for both runs. Displayed counters are rounded.
 
-The [ATM10 measurements](benchmarks/README.md#checking-the-vanilla-baseline) include
-a separate full Zlib calculation to check the estimate. That extra counter is specific to the test.
+For bidirectional savings, add the received and sent byte differences for each run
+before dividing by its duration. The [ATM10 industrial base test](benchmarks/README.md#industrial-base-two-live-connections)
+includes both counters. An [earlier test](benchmarks/README.md#checking-the-vanilla-baseline)
+used a separate full Zlib calculation to check the HUD estimate.
 
 ## Packet traces
 

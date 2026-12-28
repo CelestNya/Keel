@@ -20,9 +20,9 @@
 
 ### Bandwidth and load time
 
-At an [ATM10 industrial base](docs/benchmarks/README.md#all-the-mods-10), Keel used about **1/33 of the vanilla download**. Both clients received 84,600 block entity updates over 90 seconds of steady operation.
+At an [ATM10 industrial base](docs/benchmarks/README.md#all-the-mods-10), Keel QUIC reduced **combined upload and download traffic by 96.45%** compared with vanilla TCP. Both clients received 84,604 block entity updates over 90 seconds of steady operation.
 
-![ATM10 downlink fell from 293.77 to 8.90 KiB/s. At 2 Mbps with cached terrain, 249 chunks loaded in 1.82 instead of 5.31 seconds and P95 ping fell from 1,917 to 184 ms.](docs/benchmarks/highlights.svg)
+![ATM10 bidirectional traffic fell from 296.37 to 10.53 KiB/s. At 2 Mbps with cached terrain, 249 chunks loaded in 1.82 instead of 5.31 seconds and P95 ping fell from 1,917 to 184 ms.](docs/benchmarks/highlights.svg)
 
 The loading and ping figures come from a [separate Fabric test](docs/benchmarks/README.md#fabric-1211-simulated-links). At 2 Mbps and 80 ms round-trip time, Keel QUIC loaded 249 chunks in **3.00 s** on a first visit and **1.82 s** on a return visit with cached terrain.
 

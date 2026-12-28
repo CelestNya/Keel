@@ -2,7 +2,7 @@
 
 [Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#性能实测) · [How to measure your server](../measurement.md)
 
-![Keel on Minecraft 1.21.1. Downlink fell 96.97% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 90.4% and load time fell 65.7%.](highlights.svg)
+![Keel on Minecraft 1.21.1. Bidirectional traffic fell 96.45% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 90.4% and load time fell 65.7%.](highlights.svg)
 
 The chart compares vanilla networking with QUIC, Keel's first choice on a
 default installation. Each pair starts at zero and uses its own scale.
@@ -24,7 +24,7 @@ Historical comparisons include the retired Forge 1.12.1 build. See the
 | How does Keel handle poor connections? | [Simulated links](#fabric-1211-simulated-links) and [Java 8 outages](p16.md#java-8-outage-recheck) | Traffic, latency and recovery |
 | What happens on older Forge versions? | [GT New Horizons](p16.md#gt-new-horizons-284) and [Java 8 sessions](p16.md#live-java-8-sessions) | Login, terrain reuse and TCP compatibility |
 
-The ATM10, entity and Java 8 tests predate the terrain and compact upload
+The ATM10 flight replay, earlier base test, entity and Java 8 tests predate the terrain and compact upload
 changes. The simulated links below use the TCP pacing fix. Live runs include
 differences in game activity. Replays hold the packet input fixed.
 
@@ -38,12 +38,49 @@ differences in game activity. Replays hold the packet input fixed.
 | Server | View distance 10, simulation distance 10, vanilla compression threshold 256 bytes |
 | Keel | Streaming Zstd level 3, 4 MiB window, terrain and play compression enabled, adaptive compression and public payload caching off |
 
-Both tests count **server-to-client application stream bytes**, including framing.
-They exclude transport headers, transport handshakes, acknowledgements and retransmissions.
-One MiB is 1,048,576 bytes. Percentages use unrounded values.
-These measurements describe traffic volume; they do not measure FPS, end-to-end latency or memory requirements.
+The live tests count application stream bytes including framing. The flight replay
+counts downlink only. Stream totals exclude transport headers, handshakes,
+acknowledgements and retransmissions. Percentages use unrounded values.
 
 ### Industrial base: two live connections
+
+We retested the mid-game industrial base on 2026-12-29 with Keel commit
+`1fb0a62`. Both sessions started from copies of the same `chaoji` world
+and player state. The player stood at (−409.76, 65.69, −506.09) while the
+machines ran. Both endpoints disabled `quic.enabled` and `tcp.enabled` for
+vanilla TCP. Keel QUIC used the existing client terrain cache.
+
+Each mode ran once. The client sampled its received and sent stream counters every second.
+The first 60 seconds covered login and initial loading. The steady window
+ran from 60 to 150 seconds after the client network pipeline became active.
+
+| Direction | Vanilla TCP | Keel QUIC | Bytes saved | Rate reduction |
+|---|---:|---:|---:|---:|
+| Downlink | 27,303,353 B | 969,417 B | 26,333,936 B | 96.45% |
+| Uplink | 9,451 B | 1,310 B | 8,141 B | 86.14% |
+| **Both directions** | **27,312,804 B** | **970,727 B** | **26,342,077 B** | **96.45%** |
+
+The combined rate fell from **296.37 to 10.53 KiB/s**. Both clients received
+84,604 block entity updates and zero full chunks during the window. Each had
+already received 453 full chunks. The server recorded the same update counts.
+The endpoints sampled independently. Their combined byte totals differed by
+16 B on TCP and 630 B on QUIC.
+
+Uplink traffic varied even while the player stood still. In the first 30 seconds
+of the window, vanilla sent 6,887 B and Keel sent 88 B. In the final 60 seconds
+(90–150 s), uplink fell from 2,564 B to 1,222 B (52.34%) and combined traffic
+fell from 18,265,077 B to 772,078 B (95.77%). Across the 18 five-second intervals,
+combined savings ranged from 95.20% to 98.12%, with a median of 95.70%.
+
+The [per-second counters](atm10-5.3-bidirectional.csv) are cumulative from the
+client's perspective. Subtract the first row of each run from its last row.
+For the combined rate, add the changes in `stream_rx` and `stream_tx` and divide
+by the elapsed time (89.999 s on TCP and 90.001 s on QUIC). Savings equal
+`100 × (1 − QUIC rate / TCP rate)`. The separate UDP counters include QUIC
+overhead. The client received 1,065,965 B and sent 70,021 B of UDP payload
+in the same window. Only QUIC has these transport counters.
+
+### Earlier industrial base test: downlink
 
 Both runs started from copies of the same world and player state. The TCP run kept
 the entire modpack and disabled `quic.enabled` and `tcp.enabled` on both sides.
