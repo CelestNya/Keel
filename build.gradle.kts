@@ -54,3 +54,19 @@ tasks.register<Sync>("collectModJars") {
     }
     into(layout.buildDirectory.dir("bundles"))
 }
+
+// Settings creates these nodes from keel.games. Export them without configuring
+// every Loom project so a local release preview needs no Minecraft downloads.
+tasks.register("releaseTargets") {
+    group = "distribution"
+    val names = listOf("legacy", "modern").flatMap { controller ->
+        project(":platform:$controller").subprojects.map { it.name }
+    }.sorted()
+    val output = layout.buildDirectory.file("release/targets.txt")
+    inputs.property("targets", names)
+    outputs.file(output)
+    doLast {
+        check(names.isNotEmpty() && names.distinct().size == names.size)
+        output.get().asFile.writeText(names.joinToString("\n", postfix = "\n"))
+    }
+}

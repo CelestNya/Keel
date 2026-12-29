@@ -1,0 +1,137 @@
+name: Release Keel
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version to simulate, for example v0.1.0-alpha.1 (never publishes)'
+        type: string
+        required: true
+      targets:
+        description: 'Optional comma-separated targets for this simulation'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  KEEL_TARGETS: ${{ inputs.targets || vars.KEEL_TARGETS }}
+  KEEL_PUBLISH: ${{ vars.KEEL_PUBLISH }}
+  MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+  CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+
+jobs:
+  prepare:
+    if: github.event_name != 'push' || (github.event.created && !github.event.deleted)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      live: ${{ steps.release.outputs.live }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/release
+      - id: release
+        shell: bash
+        run: |
+          version=$(python3 -B .github/release/release.py validate --tag "$TAG")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          live=false
+          if [[ "$GITHUB_EVENT_NAME" == push && "$KEEL_PUBLISH" == true ]]; then live=true; fi
+          echo "live=$live" >> "$GITHUB_OUTPUT"
+          echo "Keel $version / live publication: $live" >> "$GITHUB_STEP_SUMMARY"
+
+  bundles:
+    needs: prepare
+    uses: ./.github/workflows/bundles.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  check:
+    needs: [prepare, bundles]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: keel-bundles
+          path: build/bundles
+      - name: Validate archives and generate offline requests
+        run: python3 -B .github/release/release.py dry-run --tag "$TAG" --targets build/bundles/targets.txt
+      - name: Save the dry-run plan with the workflow run
+        uses: actions/upload-artifact@v7
+        with:
+          name: keel-release-plan
+          path: build/release/plan.json
+          overwrite: true
+          if-no-files-found: error
+      - name: Check remote catalogs before publishing
+        if: needs.prepare.outputs.live == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+        run: python3 -B .github/release/release.py preflight --tag "$TAG" --targets build/bundles/targets.txt
+
+  github-release:
+    needs: [prepare, check]
+    if: needs.prepare.outputs.live == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: keel-bundles
+          path: build/bundles
+      - name: Upload verified assets and publish the draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B .github/release/release.py github --tag "$TAG" --targets build/bundles/targets.txt
+
+  modrinth:
+    needs: github-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: keel-bundles
+          path: build/bundles
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: python3 -B .github/release/release.py modrinth --tag "$TAG" --targets build/bundles/targets.txt
+
+  curseforge:
+    needs: github-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: keel-bundles
+          path: build/bundles
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+        run: python3 -B .github/release/release.py curseforge --tag "$TAG" --targets build/bundles/targets.txt

@@ -2,6 +2,11 @@ name: Cross-platform jars
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -47,13 +52,19 @@ jobs:
             echo "FREEBSD_SYSROOTS=$PWD"
           } >> "$GITHUB_ENV"
       - name: Build and test the 12-target jars
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          ./gradlew build collectModJars -Pkeel.natives=release
+          args=()
+          if [[ -n "$VERSION" ]]; then args+=("-Pmod.version=$VERSION"); fi
+          ./gradlew build collectModJars releaseTargets -Pkeel.natives=release "${args[@]}"
+          cp build/release/targets.txt build/bundles/
           wc -c build/bundles/*.jar
       - uses: actions/upload-artifact@v7
         with:
           name: keel-bundles
-          path: build/bundles/*.jar
+          path: build/bundles/
+          overwrite: true
           if-no-files-found: error
 
   smoke:

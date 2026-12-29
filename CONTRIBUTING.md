@@ -2,6 +2,8 @@
 
 [Architecture](docs/architecture.md) · [Wire protocol](docs/protocol.md) · [Measurement tools](docs/measurement.md)
 
+See [Releasing Keel](docs/releasing.md) for offline previews, tag publishing and recovery.
+
 ## Development setup
 
 - JDK 21+ for the IDE. Gradle itself runs on JDK 25 and downloads it automatically.

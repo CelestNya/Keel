@@ -13,6 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  release-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -B -m unittest discover -s .github/release
+
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
