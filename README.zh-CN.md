@@ -2,7 +2,7 @@
 
 <img src="docs/keel-banner-zh-CN.webp" width="100%" alt="Keel（龙骨）— MC 联机更省流量，弱网也能玩">
 
-[**下载 Keel**](https://github.com/TechCat-Team/Keel/releases) · [安装](#安装) · [支持版本](#版本与协议支持) · [性能实测](#性能实测) · [常见问题](#常见问题) · [English](README.md)
+[**下载 Keel**](https://github.com/chaoji233/Keel/releases) · [安装](#安装) · [支持版本](#版本与协议支持) · [性能实测](#性能实测) · [常见问题](#常见问题) · [English](README.md)
 
 </div>
 
@@ -36,7 +36,7 @@
 
 ## 安装
 
-1. 在[发布页](https://github.com/TechCat-Team/Keel/releases)按游戏版本和加载器选择 JAR，例如 `+1.21.1-fabric.jar`。**客户端和服务端**的 `mods/` 目录都要装相同版本的 Keel。局域网联机时，房主和想启用优化的访客都要安装。
+1. 在[发布页](https://github.com/chaoji233/Keel/releases)按游戏版本和加载器选择 JAR，例如 `+1.21.1-fabric.jar`。**客户端和服务端**的 `mods/` 目录都要装相同版本的 Keel。局域网联机时，房主和想启用优化的访客都要安装。
 2. 保留原有 TCP 端口。要使用 QUIC，还需在防火墙和端口映射中放行同端口的 UDP，通常为 `25565`。
 3. 重启两端，照常进服。按 **F3** 查看连接方式。显示 **QUIC** 或 **Keel TCP** 就表示优化已生效。
 
@@ -82,5 +82,5 @@
 ## 更多文档
 
 - [配置与故障排查](docs/configuration.md) · [命令与测量](docs/measurement.md) · [全部实测与原始数据](docs/benchmarks/README.md)
-- [更新日志](CHANGELOG.md) · [已知问题](CHANGELOG.md#known-issues) · [反馈问题](https://github.com/TechCat-Team/Keel/issues/new/choose) · [私下报告安全问题](SECURITY.md)
+- [更新日志](CHANGELOG.md) · [已知问题](CHANGELOG.md#known-issues) · [反馈问题](https://github.com/chaoji233/Keel/issues/new/choose) · [私下报告安全问题](SECURITY.md)
 - [构建与贡献](CONTRIBUTING.md) · [架构](docs/architecture.md) · [传输协议](docs/protocol.md) · [原生库支持](docs/native-bundles.md#runtime-requirements) · [MIT 许可证](LICENSE)

@@ -75,7 +75,7 @@ def simulate(action, release, jars, directory, destination, report):
 
 
 def run(args, report):
-    repo = os.getenv("GITHUB_REPOSITORY", "TechCat-Team/Keel")
+    repo = os.getenv("GITHUB_REPOSITORY", "chaoji233/Keel")
     release = Release.read(args.tag, Path("CHANGELOG.md").read_text(), repo)
     if args.action == "validate":
         print(release.version)

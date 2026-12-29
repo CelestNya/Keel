@@ -72,7 +72,7 @@ per-run P95s. Reductions use unrounded means and the matching vanilla control.
 - Minecraft 1.21.1, Fabric Loader 0.17.3, Windows x64, Ryzen 9 9950X, JDK 21,
   G1, 2–5 GiB server heap and eight processors visible to the server JVM.
 - Three fresh server processes ran in order. The first had no Keel and used
-  the vanilla 256-byte Zlib threshold. The next two used `668ee74` with
+  the vanilla 256-byte Zlib threshold. The next two used `bfbd18b` with
   default server settings. Headless clients in a separate process selected
   QUIC and then Keel TCP directly to isolate the two transports.
 - Each server started from a copy of the same pregenerated world, with view
@@ -99,8 +99,10 @@ disk cache, rendering or public network was involved.
 
 [All 42 measured rounds](scheduler-1.21.1.csv) cover normal load, tick
 pressure and recovery. This separate experiment used QUIC throughout.
-We compared the baseline (`6641ff8`), the low-RTT experiment (`rtt_only`)
-and the same experiment with a 35 ms server tick guard (`668ee74`).
+We compared the baseline, the low-RTT experiment (`rtt_only`) and the same
+experiment with a 35 ms server tick guard. The CSV and tables use the
+original build labels `6641ff8` for the baseline (commit `97ad189`) and
+`668ee74` for the guarded build (commit `bfbd18b`).
 All builds used BBR, Zstd level 3 and a 4 MiB window. We started six fresh
 servers. The first three ran the baseline, RTT only and guarded builds.
 The next three ran the guarded, baseline and RTT only builds. After one
@@ -164,7 +166,7 @@ link and does not predict internet performance.
 
 ## Earlier Zstd window experiment
 
-This experiment used the previous `02aebe9` baseline. It was separate
+This experiment used the previous `6393280` baseline. It was separate
 from the scheduler tests above. The first Keel TCP comparison changed only the server's outgoing window.
 Each trial used 32 clients and four areas spaced 320 blocks apart.
 After login the server teleported everyone to the next area three

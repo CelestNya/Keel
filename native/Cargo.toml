@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
-repository = "https://github.com/TechCat-Team/Keel"
+repository = "https://github.com/chaoji233/Keel"
 publish = false
 
 [workspace.dependencies]

@@ -5,6 +5,11 @@
   "name": "${name}",
   "description": "${description}",
   "authors": ["${author}"],
+  "contact": {
+    "homepage": "${sources}",
+    "sources": "${sources}",
+    "issues": "${sources}/issues"
+  },
   "license": "${license}",
   "icon": "assets/keel/icon.png",
   "entrypoints": { "main": ["dev.keel.legacy.KeelFabric"] },

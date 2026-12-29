@@ -29,7 +29,7 @@ class Rejected(RuntimeError):
 
 def request(service, url, method="GET", data=None, content_type="application/json"):
     token = os.environ[service.upper() + "_TOKEN"]
-    headers = {"User-Agent": "TechCat-Team/Keel release (https://github.com/TechCat-Team/Keel)"}
+    headers = {"User-Agent": "chaoji233/Keel release (https://github.com/chaoji233/Keel)"}
     if service == "curseforge":
         headers["X-Api-Token"] = token
     else:

@@ -1,10 +1,12 @@
 modLoader="javafml"
 loaderVersion="${loader}"
 license="${license}"
+issueTrackerURL="${sources}/issues"
 [[mods]]
 modId="${id}"
 version="${modVersion}"
 displayName="${name}"
+displayURL="${sources}"
 logoFile="keel-logo.png"
 authors="${author}"
 description='''${description}'''

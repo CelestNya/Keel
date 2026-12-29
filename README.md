@@ -2,7 +2,7 @@
 
 <img src="docs/keel-banner-en.webp" width="100%" alt="Keel — Less bandwidth for Minecraft multiplayer">
 
-[**Download Keel**](https://github.com/TechCat-Team/Keel/releases) · [Installation](#installation) · [Versions](#version-and-protocol-support) · [Benchmarks](#benchmarks) · [FAQ](#faq) · [简体中文](README.zh-CN.md)
+[**Download Keel**](https://github.com/chaoji233/Keel/releases) · [Installation](#installation) · [Versions](#version-and-protocol-support) · [Benchmarks](#benchmarks) · [FAQ](#faq) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -36,7 +36,7 @@ When [32 players joined together](docs/benchmarks/multiplayer.md#transport-compa
 
 ## Installation
 
-1. [Download the JAR](https://github.com/TechCat-Team/Keel/releases) for your Minecraft version and loader, for example `+1.21.1-fabric.jar`. Put the same Keel version in `mods/` on **both client and server**. For LAN play, install it on the host and each guest who wants to use Keel.
+1. [Download the JAR](https://github.com/chaoji233/Keel/releases) for your Minecraft version and loader, for example `+1.21.1-fabric.jar`. Put the same Keel version in `mods/` on **both client and server**. For LAN play, install it on the host and each guest who wants to use Keel.
 2. Keep the Minecraft TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in your firewall and port forwarding rules.
 3. Restart both sides and join as usual. Press **F3** in the world. **QUIC** or **Keel TCP** means Keel is active.
 
@@ -82,5 +82,5 @@ Server operators can run `/keel stats` to check each player's connection and tra
 ## More documentation
 
 - [Configuration](docs/configuration.md) · [Commands and measurements](docs/measurement.md) · [All benchmarks and raw data](docs/benchmarks/README.md)
-- [Changelog](CHANGELOG.md) · [Known issues](CHANGELOG.md#known-issues) · [Report a bug](https://github.com/TechCat-Team/Keel/issues/new/choose) · [Report a security issue privately](SECURITY.md)
+- [Changelog](CHANGELOG.md) · [Known issues](CHANGELOG.md#known-issues) · [Report a bug](https://github.com/chaoji233/Keel/issues/new/choose) · [Report a security issue privately](SECURITY.md)
 - [Build and contribute](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Wire protocol](docs/protocol.md) · [Native platforms](docs/native-bundles.md#runtime-requirements) · [MIT license](LICENSE)

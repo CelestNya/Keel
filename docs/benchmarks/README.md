@@ -45,7 +45,7 @@ acknowledgements and retransmissions. Percentages use unrounded values.
 ### Industrial base: two live connections
 
 We retested the mid-game industrial base on 2026-12-29 with Keel commit
-`1fb0a62`. Both sessions started from copies of the same `chaoji` world
+`f06bd32`. Both sessions started from copies of the same `chaoji` world
 and player state. The player stood at (−409.76, 65.69, −506.09) while the
 machines ran. Both endpoints disabled `quic.enabled` and `tcp.enabled` for
 vanilla TCP. Keel QUIC used the existing client terrain cache.
@@ -205,7 +205,8 @@ The old TCP pacing rule treated a smoothed batch acknowledgement over
 100 ms as pressure even on a quiet, distant connection. The [updated
 scheduler](../architecture.md#batch-pacing) accounts for the login round
 trip and keeps a tighter limit while the queue drains. The control is
-`a917cf0`. Both columns use Keel TCP with the same compression settings.
+`5dc6e61` (recorded as `a917cf0` in the CSV files). Both columns use Keel TCP
+with the same compression settings.
 
 | Link | Cache | Load before → after (ms) | Play ping P95 before → after (ms) |
 |---|---|---:|---:|
@@ -310,7 +311,7 @@ figures describe only the four runs that finished.
 
 ### How we tested packet loss
 
-- Minecraft 1.21.1, NeoForge 21.1.215, [Keel `992af63`](https://github.com/TechCat-Team/Keel/commit/992af6302d848631b56baec9ca4bdfb737a0edda),
+- Minecraft 1.21.1, NeoForge 21.1.215, [Keel `b0d2f8d`](https://github.com/chaoji233/Keel/commit/b0d2f8da8bebaea1d1c854bcfaebd15d2e5812b6),
   OpenJDK 21.0.13 on an Ubuntu 26.04 x86-64 VM with 16 vCPUs and 30 GiB RAM.
   Five isolated network namespaces ran concurrently. Each had a dedicated
   server and one headless client at a time. Workers `w0`–`w2` ran vanilla
