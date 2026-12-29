@@ -30,6 +30,11 @@ New targets and all NeoForge builds are experimental.
 ### Compatibility
 
 - Fixed a crash when creating or loading worlds with Pluto 0.0.9 on Forge 1.19.2. Keel preserves Pluto's spiral chunk order when Pluto replaces the vanilla tracking calls.
+- Fixed encrypted QUIC logins to Forge 1.19.2 hosts running Pluto 0.0.9. Pluto still handles TCP encryption.
+- Fixed a second compression layer during Forge 1.19.2 login with the Fabric Networking API Reforged bundled by ServerTick Reforged.
+- Added the Keel icon and a banner adapted from the README to Catalogue on Forge and NeoForge.
+- Kept Simple Voice Chat on its existing UDP port when QUIC binds the LAN port. The host can check both ports with `/keel status`.
+- Keel now skips the TCP upgrade if a mod removes the framing handlers. On modern servers, `/keel status` reports why affected connections stayed on vanilla TCP.
 - Added Minecraft 26.4.1 builds for Fabric, Forge and NeoForge (Java 25, protocol 779).
 - Added 60 builds across Minecraft 1.20.1–26.4. Fabric and NeoForge cover every release in that range. Forge has no upstream release for 1.20.5 or 1.21.2.
 - Added 21 builds across Minecraft 1.17–1.20: 11 Fabric and 10 Forge. Forge starts at 1.17.1.

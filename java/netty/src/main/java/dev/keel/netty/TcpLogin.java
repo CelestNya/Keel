@@ -35,9 +35,25 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
 
     /** Arm only after a login hello, never during a status ping or play. */
     public static void listen(Channel channel, KeelConfig config) {
-        if (enabled(channel, config) && channel.pipeline().get(NAME) == null) {
+        if (enabled(channel, config) && channel.pipeline().get(NAME) == null && compatible(channel)) {
             channel.pipeline().addAfter("splitter", NAME, new TcpLogin(config, null));
         }
+    }
+
+    // Keel needs both framing anchors and must negotiate before vanilla compression.
+    // Existing login ciphers stay outside those anchors and are safe to keep.
+    private static boolean compatible(Channel channel) {
+        String reason;
+        if (channel.pipeline().get("compress") != null || channel.pipeline().get("decompress") != null) {
+            reason = "compression already active";
+        } else if (channel.pipeline().get("splitter") == null || channel.pipeline().get("prepender") == null) {
+            reason = "missing packet framing handlers";
+        } else {
+            return true;
+        }
+        ConnectionMetrics metrics = ConnectionMetrics.of(channel);
+        if (metrics != null) metrics.tcpFallback(reason);
+        return false;
     }
 
     /** The server tick continues to enforce vanilla's login deadline while waiting. */
@@ -49,10 +65,7 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
     public static CompletableFuture<Void> query(Channel channel, KeelConfig config, boolean neoForgeEnvelope) {
         CompletableFuture<Void> waiting = new CompletableFuture<>();
         channel.eventLoop().execute(() -> {
-            if (!channel.isActive()) return;
-            // Our query is already framed. A mod that installed vanilla compression
-            // first expects a data-length field, so stay on the existing TCP stream.
-            if (channel.pipeline().get("compress") != null || channel.pipeline().get("decompress") != null) {
+            if (!channel.isActive() || !compatible(channel)) {
                 waiting.complete(null);
                 return;
             }
@@ -92,6 +105,12 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
         }
         Channel channel = ctx.channel();
         ctx.pipeline().remove(this);
+        // A mod can replace handlers between the hello and this query. Let Minecraft
+        // answer the unknown query normally before either side switches framing.
+        if (!server && !compatible(channel)) {
+            ctx.fireChannelRead(packet.retain());
+            return;
+        }
         if (server && packet.readableBytes() == 5 && packet.getByte(start + 4) == 0) {
             waiting.complete(null);
             return;

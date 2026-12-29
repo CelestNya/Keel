@@ -8,6 +8,10 @@ public interface TerrainSource {
 
     String keel$udpPorts();
 
+    boolean keel$retainVoicePort(int requested, int current);
+
+    int keel$voicePort();
+
     //? if <1.18 {
     /*java.util.List<net.minecraft.network.Connection> keel$connections();
     *///?}

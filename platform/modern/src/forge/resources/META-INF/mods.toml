@@ -9,7 +9,7 @@ version="${modVersion}"
 displayName="${name}"
 authors="${author}"
 displayURL="${sources}"
-logoFile="assets/keel/icon.png"
+logoFile="keel-logo.png"
 description="${description}"
 displayTest="IGNORE_ALL_VERSION"
 
@@ -26,3 +26,7 @@ mandatory=true
 versionRange="${loader}"
 ordering="NONE"
 side="BOTH"
+
+[modproperties.${id}]
+catalogueImageIcon="keel-icon.png"
+catalogueBackground="keel-banner.png"

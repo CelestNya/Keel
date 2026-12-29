@@ -46,6 +46,14 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
         else -> {
             val neo = platform == "neoforge"
             val toml = read(if (neo && game.api.neoForgeToml) "META-INF/neoforge.mods.toml" else "META-INF/mods.toml")
+            for ((property, path) in mapOf("logoFile" to "keel-logo.png", "catalogueImageIcon" to "keel-icon.png",
+                    "catalogueBackground" to "keel-banner.png")) {
+                check("$property=\"$path\"" in toml && jar.getEntry(path) != null) { "Missing $property in $file" }
+            }
+            jar.getInputStream(jar.getEntry("keel-banner.png")).use {
+                val image = javax.imageio.ImageIO.read(it)
+                check(image.width == 512 && image.height == 256) { "Invalid Catalogue banner size in $file" }
+            }
             val minecraft = toml.split("[[dependencies.keel]]").drop(1).single {
                 it.lineSequence().any { line -> line.trim() == "modId=\"minecraft\"" }
             }
@@ -88,9 +96,7 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
             check(hasClass("dev.keel.mc.metrics.LegacyPacketNames") == !game.api.packetTypes) {
                 "Incorrect packet name lookup in $file"
             }
-        }
-        if (path == "keel.fabric.mixins.json") {
-            check(("FabricLoginMixin" in mixins) == !game.loginOptions) { "Incorrect login mixin in $file" }
+            check(("FabricLoginMixin" in mixins) == game.fabricLogin(loader)) { "Incorrect login mixin in $file" }
         }
     }
 }

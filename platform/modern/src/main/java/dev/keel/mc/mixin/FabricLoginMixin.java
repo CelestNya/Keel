@@ -1,7 +1,6 @@
-package dev.keel.mc.fabric.mixin;
+package dev.keel.mc.mixin;
 
 import dev.keel.mc.fabric.LoginGate;
-import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.KeelSession;
 import net.minecraft.network.Connection;
 import net.minecraft.server.network.ServerLoginPacketListenerImpl;
@@ -16,7 +15,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Fabric Networking API moves compression before the vanilla login query site. */
 @Pseudo
+//? if forge {
+/*@Mixin(targets = "net.fabricmc.networking.impl.networking.server.ServerLoginNetworkAddon", remap = false)
+*///?} else {
 @Mixin(targets = "net.fabricmc.fabric.impl.networking.server.ServerLoginNetworkAddon", remap = false)
+//?}
 abstract class FabricLoginMixin {
     // Fabric API before the unobfuscated releases uses the name "handler".
     @Shadow(aliases = "handler") @Final private ServerLoginPacketListenerImpl listener;

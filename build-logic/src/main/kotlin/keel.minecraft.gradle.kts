@@ -31,6 +31,7 @@ base.archivesName = modId
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
     if (platform != "fabric") java.exclude("**/ClientLanguageMixin.java")
+    if (!game.fabricLogin(loader)) java.exclude("**/FabricLoginMixin.java", "**/LoginGate.java")
     if (game.api.packetTypes) java.exclude("**/LegacyPacketNames.java")
     if (trackingOrder) {
         java.exclude("**/PlayerChunkSenderMixin.java", "**/ChunkMapMixin.java")
@@ -64,7 +65,7 @@ val metadata = mutableMapOf(
     "mixinJava" to mixinJava,
     "mixinPlugin" to if (platform == "forge" && game.fml != null && (game.shadeExtras || game.fml in 49..59))
         "\"plugin\": \"dev.keel.mc.mixin.MixinExtrasPlugin\"," else "",
-    "fabricLoginMixin" to if (game.loginOptions) "" else "\"FabricLoginMixin\"",
+    "fabricLoginMixin" to if (game.fabricLogin(loader)) "\"FabricLoginMixin\"," else "",
     "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
 )
 
@@ -83,7 +84,13 @@ if (platform == "neoforge") {
 }
 
 tasks.processResources {
-    from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }
+    if (platform == "fabric" || game.launchWrapper) {
+        from(rootProject.tasks.named("generateModIcon")) { into("assets/$modId") }
+    } else {
+        // Catalogue only accepts filenames at the root of the mod JAR.
+        from(rootProject.tasks.named("generateModIcon")) { rename { "keel-icon.png" } }
+        from(rootProject.file("platform/catalogue")) { include("keel-logo.png", "keel-banner.png") }
+    }
     if (loader == "fabric") from(rootProject.tasks.named("generateHudLabels")) { into("dev/keel/hud") }
     if (platform == "neoforge" && game.controller == "modern") {
         from(project.parent!!.layout.projectDirectory.file("src/forge/resources/pack.mcmeta"))

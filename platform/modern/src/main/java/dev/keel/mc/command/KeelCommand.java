@@ -78,13 +78,25 @@ public final class KeelCommand {
         reply(source, "Keel " + NativeLibrary.classifier() + " | native: " + (loaded ? "loaded" : "unavailable")
                 + " | QUIC UDP: " + (settings.quicEnabled() ? ports : "disabled")
                 + " | Keel TCP: " + (loaded && settings.tcpEnabled() ? "enabled" : "disabled"));
-        int quic = 0, enhanced = 0, vanilla = 0;
+        int voicePort = listener == null ? 0 : ((TerrainSource) listener).keel$voicePort();
+        if (voicePort > 0) reply(source, "Simple Voice Chat: kept separate UDP port " + voicePort);
+        int quic = 0, enhanced = 0, vanilla = 0, pluto = 0;
+        Map<String, Integer> fallbacks = new LinkedHashMap<>();
         for (ConnectionMetrics metrics : connections(source).keySet()) {
-            if (metrics.quic() != null) quic++;
-            else if (metrics.optimized()) enhanced++;
-            else vanilla++;
+            if (metrics.quic() != null) {
+                quic++;
+                if (metrics.plutoEncryption()) pluto++;
+            } else if (metrics.optimized()) {
+                enhanced++;
+            } else {
+                vanilla++;
+                String reason = metrics.tcpFallback();
+                if (reason != null) fallbacks.merge(reason, 1, Integer::sum);
+            }
         }
         reply(source, "Remote connections: QUIC " + quic + " | Keel TCP " + enhanced + " | Vanilla TCP " + vanilla);
+        if (pluto > 0) reply(source, "Pluto: QUIC encryption compatibility active on " + pluto + " connection(s)");
+        fallbacks.forEach((reason, count) -> reply(source, "Keel TCP skipped: " + reason + " (" + count + ")"));
         return quic + enhanced + vanilla;
     }
 

@@ -6,6 +6,15 @@ import org.junit.jupiter.api.Test
 
 class MinecraftApiTest {
     @Test
+    fun earlyLoginIncludesTheReforgedNetworkingAddon() {
+        assertTrue(gameFor("1.19.2-forge").fabricLogin("forge"))
+        assertFalse(gameFor("1.19.3-forge").fabricLogin("forge"))
+        assertTrue(gameFor("1.19.2-fabric").fabricLogin("fabric"))
+        assertTrue(gameFor("26.3-fabric").fabricLogin("fabric"))
+        assertFalse(gameFor("26.4-fabric").fabricLogin("fabric"))
+    }
+
+    @Test
     fun configurationAndBatchesPrecedePacketTypes() {
         val before = MinecraftApi("1.20.1")
         assertFalse(before.configuration || before.chunkBatches || before.debugOverlay)

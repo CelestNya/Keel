@@ -19,7 +19,7 @@ import java.util.concurrent.CompletableFuture;
 /** Suppress the vanilla compression packet and its zlib setup callback together. */
 @Mixin(ServerLoginPacketListenerImpl.class)
 abstract class ServerLoginMixin
-        //? if fabric && !loginoptions {
+        //? if fabriclogin {
         implements dev.keel.mc.fabric.LoginGate
         //?}
 {

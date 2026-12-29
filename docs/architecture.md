@@ -121,9 +121,10 @@ first compressed frame arrived together. A channel owns one native session.
 Pending write promises follow their compressed batches through Netty's
 coalescing queue. The queue drains at 256 KiB or flush without a timer.
 
-With Fabric Networking API on 1.17–26.3, the first
-query tick can enable zlib before Minecraft verifies login. The optional
-Fabric hook starts negotiation before this tick. Both login sites share
+With Fabric Networking API on 1.17–26.3, the first query tick can enable
+zlib before Minecraft verifies login. ServerTick Reforged on Forge 1.19.2
+bundles a relocated copy of this API. Keel hooks the matching addon on
+each loader to negotiate before this tick. Both login sites share
 one result, including a decline. An active Keel session skips the early
 compression packet and its callback. If a TCP pipeline already contains
 `compress` or `decompress` when the query task runs, it keeps the existing

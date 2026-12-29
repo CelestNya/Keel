@@ -51,6 +51,22 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
 
     @Unique
     private final List<QuicServer> keel$quicServers = new ArrayList<>();
+    @Unique private volatile int keel$voicePort;
+
+    @Override
+    public boolean keel$retainVoicePort(int requested, int current) {
+        synchronized (keel$quicServers) {
+            // A configured port alone is insufficient: the bind may have failed.
+            if (current <= 0 || current == requested
+                    || keel$quicServers.stream().noneMatch(endpoint -> endpoint.port() == requested)) {
+                return false;
+            }
+            keel$voicePort = current;
+            return true;
+        }
+    }
+
+    @Override public int keel$voicePort() { return keel$voicePort; }
 
     @Override
     public String keel$udpPorts() {
@@ -115,6 +131,7 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
         synchronized (keel$quicServers) {
             keel$quicServers.forEach(QuicServer::close);
             keel$quicServers.clear();
+            keel$voicePort = 0;
         }
     }
 }

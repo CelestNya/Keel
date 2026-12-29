@@ -6,6 +6,7 @@
   ${mixinPlugin}
   "mixins": [
     ${chunkMixins},
+    ${fabricLoginMixin}
     "CommandsMixin",
     "ConnectionAccessor",
     "ConnectionEncryptionMixin",
@@ -18,7 +19,7 @@
     "ServerLoginMixin",
     "ServerConnectionListenerMixin"
   ],
-  "client": ["ConnectionMixin", "DebugScreenOverlayMixin", "GuiMixin", "KeyboardHandlerMixin", "OptionsMixin"],
+  "client": ["ConnectionMixin", "DebugScreenOverlayMixin", "GuiMixin", "KeyboardHandlerMixin", "OptionsMixin", "VoiceChatLanMixin"],
   "server": [],
   "injectors": {
     "defaultRequire": 1

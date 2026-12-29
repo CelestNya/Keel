@@ -114,6 +114,37 @@ class MixinTargetTest {
                 .filter(i -> i instanceof MethodInsnNode call && call.name.equals(name)).count();
     }
 
+    //? if forge && =1.19.2 {
+    /*@Test
+    void optionalPlutoEncryptionHookDelegatesToMinecraft() throws IOException {
+        var hook = hook("ConnectionEncryptionMixin", "keel$plutoEncryption");
+        var inject = injection(hook);
+        assertEquals("setupEncryption(Ljavax/crypto/SecretKey;)V", selector(hook));
+        assertEquals(false, attribute(inject, "remap"));
+        assertEquals(0, attribute(inject, "require"));
+        assertEquals(0, attribute(inject, "expect"));
+        assertEquals(true, attribute(inject, "cancellable"));
+        assertTrue(invokes(hook, "Lnet/minecraft/network/Connection;setEncryptionKey"
+                + "(Ljavax/crypto/Cipher;Ljavax/crypto/Cipher;)V"));
+    }
+
+    *///?}
+    @Test
+    void optionalVoiceChatHookRunsBeforeTheHostDisconnects() throws IOException {
+        var mixin = read("dev/keel/mc/mixin/VoiceChatLanMixin");
+        assertTrue(mixin.invisibleAnnotations.stream().anyMatch(a -> a.desc.endsWith("/Pseudo;")));
+        var target = mixin.invisibleAnnotations.stream().filter(a -> a.desc.endsWith("/Mixin;"))
+                .findFirst().orElseThrow();
+        assertEquals(List.of("de.maxhenkel.voicechat.voice.client.ClientManager"), attribute(target, "targets"));
+        var hook = hook("VoiceChatLanMixin", "keel$keepVoicePort");
+        var inject = injection(hook);
+        assertEquals("onPublishServer(I)V", selector(hook));
+        assertEquals("HEAD", attribute((AnnotationNode) ((List<?>) attribute(inject, "at")).get(0), "value"));
+        assertEquals(true, attribute(inject, "cancellable"));
+        assertEquals(0, attribute(inject, "require"));
+        assertEquals(0, attribute(inject, "expect"));
+    }
+
     @Test
     void networkAndDebugInjectionPointsExistInTheGame() throws IOException {
         for (String name : List.of("ConnectionMixin", "ConnectionPipelineMixin", "ConnectionEncryptionMixin",
@@ -159,6 +190,8 @@ class MixinTargetTest {
                     var targets = game.methods.stream().filter(m -> selector.equals(m.name)
                             || selector.equals(m.name + m.desc)).toList();
                     var label = name + "." + hook.name + " -> " + game.name + "." + selector;
+                    // This method is merged into Connection only when Pluto's encryption mixin is enabled.
+                    if (name.equals("ConnectionEncryptionMixin") && hook.name.equals("keel$plutoEncryption")) continue;
                     assertFalse(targets.isEmpty(), label);
                     for (var entry : sites) {
                         var at = (AnnotationNode) entry;

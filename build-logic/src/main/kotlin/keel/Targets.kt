@@ -29,6 +29,10 @@ data class Game(
     // NeoForge 47 still uses Forge entrypoints, metadata and SRG mappings.
     fun platform(loader: String) = if (loader == "neoforge" && fml == 47) "forge" else loader
 
+    // ServerTick Reforged bundles a relocated Fabric Networking API on Forge 1.19.2.
+    fun fabricLogin(loader: String) = controller == "modern" && !loginOptions &&
+        (loader == "fabric" || (loader == "forge" && minecraft == "1.19.2"))
+
     // Keep the ModDev reference builds on patched Minecraft. Other FML targets
     // share Loom's mapped vanilla classpath with the corresponding Fabric build.
     fun buildScript(loader: String) = when {
@@ -61,6 +65,7 @@ data class Game(
         "recordpos" to recordPos,
         "recordlight" to recordLight,
         "loginoptions" to loginOptions,
+        "fabriclogin" to fabricLogin(loader),
     )
 }
 

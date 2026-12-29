@@ -70,6 +70,8 @@ public final class ConnectionMetrics {
     private volatile long streamBytesReceived;
     private volatile long lastInteraction;
     private volatile long tcpQueryNanos;
+    private volatile String tcpFallback;
+    private volatile boolean plutoEncryption;
     private TraceWriter trace;
     private TraceSettings traceSettings;
     private volatile boolean tracing;
@@ -280,6 +282,12 @@ public final class ConnectionMetrics {
     public boolean optimized() {
         return KeelSession.active(channel);
     }
+
+    void tcpFallback(String reason) { tcpFallback = reason; }
+    public String tcpFallback() { return tcpFallback; }
+
+    public void markPlutoEncryption() { plutoEncryption = true; }
+    public boolean plutoEncryption() { return plutoEncryption; }
 
     /** The client HUD subscribes only on negotiated channels. */
     public ServerTraffic.Snapshot serverTraffic(boolean visible) {

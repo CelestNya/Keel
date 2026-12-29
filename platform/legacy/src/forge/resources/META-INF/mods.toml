@@ -5,7 +5,7 @@ license="${license}"
 modId="${id}"
 version="${modVersion}"
 displayName="${name}"
-logoFile="assets/keel/icon.png"
+logoFile="keel-logo.png"
 authors="${author}"
 description='''${description}'''
 [[dependencies.keel]]
@@ -14,3 +14,7 @@ mandatory=true
 versionRange="${minecraft}"
 ordering="NONE"
 side="BOTH"
+
+[modproperties.${id}]
+catalogueImageIcon="keel-icon.png"
+catalogueBackground="keel-banner.png"

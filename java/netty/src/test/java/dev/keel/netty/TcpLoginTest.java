@@ -80,8 +80,41 @@ class TcpLoginTest {
             assertFalse(KeelSession.active(server));
             assertNull(server.readOutbound());
             assertTrue(server.isOpen());
+            assertEquals("compression already active", ConnectionMetrics.of(server).tcpFallback());
             server.pipeline().remove(name);
         }
+    }
+
+    @Test void missingFramingHandlersLeaveTcpLoginToMinecraft() {
+        server.pipeline().remove("prepender");
+        CompletableFuture<Void> waiting = TcpLogin.query(server, KeelConfig.DEFAULTS);
+        server.runPendingTasks();
+        assertTrue(waiting.isDone());
+        assertNull(server.readOutbound());
+        assertTrue(server.isOpen());
+        assertEquals("missing packet framing handlers", ConnectionMetrics.of(server).tcpFallback());
+
+        client.pipeline().remove("splitter");
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        assertTrue(client.isOpen());
+        assertEquals("missing packet framing handlers", ConnectionMetrics.of(client).tcpFallback());
+    }
+
+    @Test void clientRechecksPipelineBeforeAcceptingAnUpgrade() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        query();
+        client.pipeline().remove("prepender");
+        assertTrue(client.writeInbound(wire(server)));
+        ByteBuf query = client.readInbound();
+        try {
+            assertEquals(4, query.getUnsignedByte(query.readerIndex()));
+        } finally {
+            query.release();
+        }
+        assertFalse(KeelSession.active(client));
+        assertTrue(client.isOpen());
+        assertNull(client.readOutbound());
+        assertEquals("missing packet framing handlers", ConnectionMetrics.of(client).tcpFallback());
     }
 
     private CompletableFuture<Void> query() {
