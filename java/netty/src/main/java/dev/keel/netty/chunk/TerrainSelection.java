@@ -39,7 +39,15 @@ final class TerrainSelection {
             .comparingLong((Entry e) -> e.rank).thenComparingLong(e -> e.seen));
     private long sequence;
 
+    boolean contains(TerrainRange range) {
+        return !byDigest.isEmpty() && byDigest.containsKey(range.identifier());
+    }
+
     void remember(TerrainCell cell, byte[] data) {
+        remember(cell, data, null);
+    }
+
+    void remember(TerrainCell cell, byte[] data, TerrainRange pinned) {
         int variety = variety(data);
         if (variety < MIN_VARIETY) {
             return;
@@ -51,7 +59,7 @@ final class TerrainSelection {
         if (byRank.size() == TerrainStore.LIMIT && rank < byRank.first().rank) {
             return;
         }
-        TerrainRange range = new TerrainRange(cell, data);
+        TerrainRange range = pinned != null && pinned.data() == data ? pinned.at(cell) : new TerrainRange(cell, data);
         ByteBuffer key = range.identifier();
         Entry previous = byDigest.get(key);
         // Keep frequently revisited terrain through a short trip without permanently pinning it.

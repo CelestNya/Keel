@@ -3,12 +3,15 @@ package dev.keel.core.chunk;
 /** Ordered vanilla batch ACKs include client processing, network and server tick alignment. */
 public final class BatchFeedback {
     private static final long ACK_MARGIN_MICROS = 100_000;
+    private static final long HALF_TICK_MICROS = ChunkPacer.TICK_MICROS / 2;
     private static final int HEAVY_PRESSURE = 6;
     private final long[] starts = new long[16];
     private int read;
     private int pending;
     private int lastTick;
     private int busyTicks;
+    private long minAckMicros = Long.MAX_VALUE;
+    private int steadyAcks;
     private volatile long ackMicros;
     private volatile long peakMicros;
     private volatile long batches;
@@ -80,6 +83,8 @@ public final class BatchFeedback {
         if (sample <= 0) return;
         if (Float.isFinite(requested) && requested > 0) demand = Math.min(64, requested);
         peakMicros = Math.max(peakMicros, sample);
+        minAckMicros = Math.min(minAckMicros, sample);
+        steadyAcks = sample <= minAckMicros + HALF_TICK_MICROS ? Math.min(3, steadyAcks + 1) : 0;
         sample = Math.min(500_000, sample);
         ackMicros = ackMicros == 0 ? sample : (3 * ackMicros + sample) / 4;
     }
@@ -91,10 +96,21 @@ public final class BatchFeedback {
 
     /** Use the unloaded TCP login exchange as an RTT estimate. */
     public int limitTcp(int tick, int limit, int waiting, long tickNanos, long queryNanos, boolean interacting) {
-        // Keep the stricter absolute delay budget while player actions share the stream.
-        if (interacting || queryNanos <= 0) return limit(tick, limit, waiting, tickNanos, 0, interacting);
+        if (queryNanos <= 0) return limit(tick, limit, waiting, tickNanos, 0, interacting);
         // Leave headroom below the 500 ms sample ceiling even if login stalled.
         long baseMicros = Math.min(350_000, queryNanos / 1000);
+        if (interacting) {
+            // The ACK includes tick alignment. Only relax the two-chunk cap when
+            // both the login and actual batch timings support a distant path.
+            long threshold = ACK_MARGIN_MICROS;
+            if (steadyAcks == 3 && baseMicros >= ACK_MARGIN_MICROS + HALF_TICK_MICROS
+                    && minAckMicros >= ACK_MARGIN_MICROS + HALF_TICK_MICROS) {
+                threshold = Math.min(baseMicros + ChunkPacer.TICK_MICROS, minAckMicros + HALF_TICK_MICROS);
+                // Probe with one extra chunk, even on a high-latency narrow link.
+                if (pending > 0) limit = Math.min(limit, 3);
+            }
+            return applyLimit(tick, limit, waiting, tickNanos, threshold, true);
+        }
         // Once the four-chunk cap is active, let the queue drain before opening it again.
         boolean draining = tick - lastTick == 1 && busyTicks >= HEAVY_PRESSURE;
         long threshold = Math.max(ACK_MARGIN_MICROS, baseMicros + (draining ? 20_000 : ACK_MARGIN_MICROS));
@@ -118,7 +134,10 @@ public final class BatchFeedback {
         return cap;
     }
 
-    public void idle() { backlog = 0; }
+    public void idle() {
+        backlog = 0;
+        steadyAcks = 0;
+    }
     public boolean allowExpensiveCompression() { return busyTicks < 3; }
     public long ackMicros() { return ackMicros; }
     public long peakMicros() { return peakMicros; }

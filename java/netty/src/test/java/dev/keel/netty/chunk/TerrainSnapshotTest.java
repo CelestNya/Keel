@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -26,6 +27,50 @@ class TerrainSnapshotTest {
 
     private void visit(int x, int z) {
         snapshot.observe(TerrainCell.at(x, z), new byte[0][]);
+    }
+
+    @Test void lateOfferOmitsPreviouslyReceivedRangesAndKeepsTheRemainingTokenOrder() {
+        byte[] data = new byte[2048];
+        new Random(42).nextBytes(data);
+        TerrainRange received = new TerrainRange(origin.cell(), data.clone());
+        TerrainRange next = range(1, 1);
+        snapshot.activate(offers::add);
+        snapshot.observe(origin.cell(), new byte[][]{data});
+        snapshot.load(Arrays.asList(origin, received, next));
+        assertEquals(Arrays.asList(origin, next), offers.get(0));
+        assertSame(next.data(), snapshot.resolve(-2));
+        assertThrows(CorruptedFrameException.class, () -> snapshot.resolve(-3));
+    }
+
+    @Test void emptyOfferDoesNotConsumeTheOnlyChanceToAdvertise() {
+        byte[] data = new byte[2048];
+        new Random(43).nextBytes(data);
+        TerrainRange received = new TerrainRange(origin.cell(), data.clone());
+        TerrainRange far = range(300, 0);
+        snapshot.activate(offers::add);
+        snapshot.load(Collections.unmodifiableList(Arrays.asList(received, far)));
+        snapshot.observe(origin.cell(), new byte[][]{data});
+        assertTrue(offers.isEmpty());
+        visit(300, 0);
+        assertEquals(Collections.singletonList(far), offers.get(0));
+        assertSame(far.data(), snapshot.resolve(-1));
+    }
+
+    @Test void diskHitsReuseVerifiedIdsAndRefreshLocationWithoutMovingPinnedTokens() {
+        byte[] data = new byte[2048];
+        new Random(44).nextBytes(data);
+        TerrainRange pinned = new TerrainRange(origin.cell(), data);
+        snapshot.activate(offers::add);
+        snapshot.load(Collections.singletonList(pinned));
+        visit(0, 0);
+        snapshot.observe(origin.cell(), new byte[][]{data}, new int[]{-1});
+        assertSame(pinned, snapshot.entries().get(0));
+        TerrainCell moved = TerrainCell.at(200, 200);
+        snapshot.observe(moved, new byte[][]{data}, new int[]{-1});
+        TerrainRange latest = snapshot.entries().get(0);
+        assertSame(moved, latest.cell());
+        assertEquals(pinned.identifier(), latest.identifier());
+        assertSame(data, snapshot.resolve(-1));
     }
 
     @Test

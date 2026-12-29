@@ -26,6 +26,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
     private final PaletteCodec palette = new PaletteCodec();
     private final CRC32 checksum = new CRC32();
     private ChunkDictionary dictionary;
+    private int[] diskTokens;
     private AnvilLayers layers;
     private int remaining = READ_BUDGET;
     private boolean failed;
@@ -165,6 +166,10 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                 }
                 if (terrain && remember != null) {
                     remember[i] = bytes;
+                    // Only exact disk references can reuse an already verified
+                    // content digest. A patch always creates a new literal.
+                    if (id < 0 && diskTokens == null) diskTokens = new int[ChunkLayout.MAX_PARTS];
+                    if (diskTokens != null) diskTokens[i] = (descriptor & ChunkLayout.DELTA) == 0 ? id : 0;
                 }
                 checksum.update(bytes);
                 packet.writeBytes(bytes);
@@ -187,7 +192,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                 stats.originalAnvilSize = size;
             }
             if (remember != null) {
-                snapshot.observe(ChunkLayout.cell(packet, format), remember);
+                snapshot.observe(ChunkLayout.cell(packet, format), remember, diskTokens);
             }
             stats.record(count, hits, persistentHits, patches, size - encoded, dictionary.retainedBytes());
             complete = true;

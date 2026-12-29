@@ -5,6 +5,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BatchFeedbackTest {
+    @Test void tcpInteractionsResumeCautiouslyOnClearDistantPaths() {
+        BatchFeedback feedback = new BatchFeedback();
+        feedback.sent(0);
+        feedback.sent(50_000_000);
+        feedback.sent(100_000_000);
+        feedback.sent(150_000_000);
+        feedback.sent(200_000_000);
+        feedback.acknowledged(150_000_000, 9);
+        assertEquals(2, feedback.limitTcp(1, 9, 50, 0, 135_000_000, true));
+        feedback.acknowledged(200_000_000, 9);
+        feedback.acknowledged(250_000_000, 9);
+        assertEquals(3, feedback.limitTcp(2, 9, 50, 0, 135_000_000, true));
+        assertEquals(1, feedback.limitTcp(3, 1, 50, 0, 135_000_000, true));
+        assertEquals(2, feedback.limitTcp(4, 9, 50, 0, 105_000_000, true));
+        assertEquals(2, feedback.limitTcp(5, 9, 50, 0, 0, true));
+        feedback.acknowledged(350_000_000, 9);
+        assertEquals(2, feedback.limitTcp(6, 9, 50, 0, 135_000_000, true));
+        assertEquals(2, feedback.limitTcp(7, 9, 50, 0, Long.MAX_VALUE, true));
+    }
+
     @Test void droppedAndCollidingPositionsCannotCreateFalseTimings() {
         BatchFeedback feedback = new BatchFeedback();
         feedback.requested(42, 10);

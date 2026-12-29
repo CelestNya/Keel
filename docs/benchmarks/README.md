@@ -17,6 +17,7 @@ Historical comparisons include the retired Forge 1.12.1 build. See the
 |---|---|---|
 | What does a server gain and what does it cost? | [8, 16 and 32 players](multiplayer.md#transport-comparison) | Vanilla, Keel QUIC and Keel TCP traffic, load time, CPU, MSPT and memory |
 | How does Keel handle busy ticks? | [32-player scheduler tests](multiplayer.md#concurrent-quic-joins) | QUIC startup with and without simulated tick pressure |
+| How responsive is Keel TCP during loading? | [Player actions](#loading-during-player-actions) | Load time and action latency |
 | How much data does a modpack send? | [All the Mods 10](#all-the-mods-10) | Vanilla and Keel at an industrial base and in a new world |
 | How much do streaming and sparse updates save? | [Forge TCP and update replays](updates.md) | Identical inputs with and without each transform |
 | How much do small uploads cost? | [Compact uplink](uplink.md) | Original and compact Keel framing on identical packets |
@@ -200,49 +201,10 @@ They exclude transport overhead and retransmissions. Uploads can grow
 on a return visit because the client advertises cached terrain. On fast
 links, fewer bytes do not always mean a faster load.
 
-### TCP-only hosting
-
-The old TCP pacing rule treated a smoothed batch acknowledgement over
-100 ms as pressure even on a quiet, distant connection. The [updated
-scheduler](../architecture.md#batch-pacing) accounts for the login round
-trip and keeps a tighter limit while the queue drains. The control is
-`5dc6e61` (recorded as `a917cf0` in the CSV files). Both columns use Keel TCP
-with the same compression settings.
-
-| Link | Cache | Load before → after (ms) | Play ping P95 before → after (ms) |
-|---|---|---:|---:|
-| 2 Mbit/s / 80 ms | First | 3,079 → 3,079 | 315 → 298 |
-| 2 Mbit/s / 80 ms | Return | 2,815 → 2,010 | 187 → 231 |
-| 5 Mbit/s / 120 ms | First | 2,871 → 1,624 | 155 → 177 |
-| 5 Mbit/s / 120 ms | Return | 2,913 → 1,611 | 140 → 143 |
-| 20 Mbit/s / 50 ms | First | 1,470 → 1,473 | 81 → 81 |
-| 20 Mbit/s / 50 ms | Return | 1,467 → 1,435 | 77 → 78 |
-| 100 Mbit/s / 10 ms | First | 1,411 → 1,419 | 52 → 53 |
-| 100 Mbit/s / 10 ms | Return | 1,421 → 1,467 | 48 → 59 |
-
-At 5 Mbit/s, return visits finished **44.7% sooner**. At 2 Mbit/s they
-finished **28.6% sooner**, but P95 ping during loading rose by 44 ms.
-At 100 Mbit/s the return visit took 46 ms longer.
-
-During player actions TCP retains the absolute 100 ms threshold. A separate
-[40-run interaction check](tcp-actions-1.21.1.csv) sent a stop-digging
-action every second ping without changing the world. Each cell is the
-median of five runs per build, link and cache state (seeds 41–45).
-
-| Link | Cache | Action ACK P95 before → after (ms) | Load before → after (ms) |
-|---|---|---:|---:|
-| 2 Mbit/s / 80 ms | First | 155 → 155 | 6,028 → 6,030 |
-| 2 Mbit/s / 80 ms | Return | 148 → 140 | 4,798 → 5,004 |
-| 5 Mbit/s / 120 ms | First | 185 → 184 | 6,023 → 6,013 |
-| 5 Mbit/s / 120 ms | Return | 185 → 185 | 6,092 → 6,065 |
-
 ### Test setup and raw results
 
-[All 252 main runs](links-1.21.1.csv) cover seven groups at four link
-settings, with nine runs per cell. The CSV labels the build with TCP
-round-trip compensation as `fixed` and the control as `a917cf0`. The
-[earlier 108 runs](vanilla-1.21.1.csv) used a different build and were
-excluded from these calculations.
+The tables above use the 180 [runs](links-1.21.1.csv) labelled `vanilla`
+or `fixed`, with nine runs per connection type, cache state and link.
 
 - Windows x64, Ryzen 9 9950X, JDK 21, Fabric Loader 0.17.3. The vanilla
   group had no Keel on the server. Each group ran a dedicated loopback
@@ -265,6 +227,22 @@ excluded from these calculations.
   chunk 249. It excludes negotiation and rendering. The probe sent play
   pings every 100 ms and waited for outstanding replies. Tables report
   column medians, including the median of per-run P95s.
+
+### Loading during player actions
+
+At 5 Mbit/s and 120 ms RTT, the Keel TCP probe sent a stop-digging action
+every 200 ms while loading 249 chunks. Each row shows three-run medians.
+
+| Visit | Load time | Action ACK P95 | Play ping P95 |
+|---|---:|---:|---:|
+| First | 4.77 s | 185 ms | 141 ms |
+| Return | 4.95 s | 185 ms | 140 ms |
+
+### Client cache replay
+
+Decoding 2,048 exact disk hits took **3.81 ms** and allocated **0.48 MB**
+on the decoding thread. The replay excluded disk I/O, stream compression
+and rendering.
 
 ### Entity and light updates
 

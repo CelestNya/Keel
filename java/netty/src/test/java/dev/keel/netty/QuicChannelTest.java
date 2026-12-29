@@ -577,16 +577,17 @@ class QuicChannelTest {
 
     @Test
     void tcpCanWinWhileQuicStillHasTimeLeft(@TempDir Path dir) throws Exception {
+        // An ephemeral TCP port may already be in use by an unrelated UDP listener.
         try (ServerSocket tcp = new ServerSocket(0, 1, host);
-             DatagramSocket silent = new DatagramSocket(tcp.getLocalPort(), host)) {
+             DatagramSocket silent = new DatagramSocket(0, host)) {
             AtomicInteger active = new AtomicInteger();
-            ChannelFuture attempt = connect(silent.getLocalPort(), channel ->
+            ChannelFuture attempt = connect(tcp.getLocalPort(), channel ->
                     channel.pipeline().addLast(new ChannelInboundHandlerAdapter() {
                         @Override public void channelActive(ChannelHandlerContext ctx) {
                             active.incrementAndGet();
                             ctx.fireChannelActive();
                         }
-                    }), raceConfig(dir, 0));
+                    }), raceConfig(dir, silent.getLocalPort()));
             assertTrue(attempt.await(3, TimeUnit.SECONDS), "TCP waited for the 10s QUIC timeout");
             Channel winner = attempt.sync().channel();
             try (Socket peer = tcp.accept()) {

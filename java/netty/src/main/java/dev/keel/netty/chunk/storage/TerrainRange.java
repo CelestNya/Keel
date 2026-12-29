@@ -9,9 +9,18 @@ public final class TerrainRange {
     private final ByteBuffer digest;
 
     public TerrainRange(TerrainCell cell, byte[] data) {
+        this(cell, data, ByteBuffer.wrap(TerrainStore.digest(data)).asReadOnlyBuffer());
+    }
+
+    private TerrainRange(TerrainCell cell, byte[] data, ByteBuffer digest) {
         this.cell = cell;
         this.data = data;
-        this.digest = ByteBuffer.wrap(TerrainStore.digest(data)).asReadOnlyBuffer();
+        this.digest = digest;
+    }
+
+    /** The content ID is independent of the location saved for the next visit. */
+    public TerrainRange at(TerrainCell location) {
+        return cell.distance(location) == 0 ? this : new TerrainRange(location, data, digest);
     }
 
     public TerrainCell cell() {

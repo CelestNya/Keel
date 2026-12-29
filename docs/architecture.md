@@ -299,7 +299,10 @@ saved range or one of its eight neighbors. It advertises only ranges within
 two cells on both axes, including an extra ring for travel. Under the
 2048-ID upload cap, the trigger area takes precedence over the outer
 ring. Within each area the highest-priority ranges win. A late load
-checks the most recent cell. Moving into a familiar area can trigger the
+checks the most recent cell. The client skips IDs already in the current
+dimension's verified selection and sends no empty offers. Exact disk hits
+reuse verified digests. Patched ranges get new digests.
+Moving into a familiar area can trigger the
 offer later. When both peers support regional offers, the first offer reserves
 512 slots if distant candidates exist. At most four offers can append within
 the same 2048-slot budget. Each advertised index remains fixed until disconnect, including across
@@ -377,9 +380,14 @@ unloaded round trip from the login query, capped at 350 ms so that even
 a slow login leaves room below the 500 ms ACK sample ceiling. During
 ordinary loading it allows 100 ms above this estimate. Once the four-chunk
 cap applies, the margin falls to 20 ms until the queue drains. The threshold
-never drops below 100 ms. TCP uses the original absolute 100 ms threshold
-during the interaction hold or if the query timing is missing.
-See the [TCP measurements](benchmarks/README.md#tcp-only-hosting).
+never drops below 100 ms. Missing query timing retains the 100 ms threshold.
+
+During [TCP interactions](benchmarks/README.md#loading-during-player-actions),
+the threshold starts at 100 ms. If login RTT and minimum batch ACK both
+reach 125 ms, three consecutive ACKs within 25 ms of the minimum raise
+the threshold to `min(login RTT + 50 ms, minimum ACK + 25 ms)`. While
+batches are outstanding, this allows up to three chunks per batch.
+A slower ACK or idle sender resets the streak.
 
 `ChunkPacer` caps vanilla's selection count before pending chunks are
 removed. It estimates bytes per tick as the current congestion window

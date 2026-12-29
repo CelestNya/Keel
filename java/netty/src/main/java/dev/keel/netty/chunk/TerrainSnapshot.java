@@ -57,11 +57,17 @@ final class TerrainSnapshot {
 
     /** Called only after the entire chunk record has passed validation. */
     void observe(TerrainCell cell, byte[][] ranges) {
+        observe(cell, ranges, null);
+    }
+
+    void observe(TerrainCell cell, byte[][] ranges, int[] diskTokens) {
         boolean moved = position == null || cell.distance(position) != 0;
         position = cell;
-        for (byte[] bytes : ranges) {
+        for (int i = 0; i < ranges.length; i++) {
+            byte[] bytes = ranges[i];
             if (bytes != null) {
-                selection.remember(cell, bytes);
+                int token = diskTokens == null ? 0 : diskTokens[i];
+                selection.remember(cell, bytes, token < 0 ? advertised.get(-token - 1) : null);
             }
         }
         if (moved) {
@@ -76,13 +82,27 @@ final class TerrainSnapshot {
         }
         // Include one extra ring for motion and large view distances.
         List<TerrainRange> nearby = new ArrayList<>();
+        boolean distantCandidates = false;
         for (TerrainRange entry : candidates) {
-            if (entry.cell().distance(position) <= OFFER_RADIUS) {
+            if (entry.cell().distance(position) > OFFER_RADIUS) {
+                distantCandidates = true;
+            } else if (!selection.contains(entry)) {
+                // Disk I/O may finish after several verified batches. Their
+                // literals are already available through the session FIFO.
                 nearby.add(entry);
             }
         }
+        if (nearby.isEmpty()) {
+            if (distantCandidates) {
+                candidates = new ArrayList<>(candidates);
+                candidates.removeIf(entry -> entry.cell().distance(position) <= OFFER_RADIUS);
+            } else {
+                candidates = Collections.emptyList();
+            }
+            return;
+        }
         int limit = TerrainManifest.MAX_ENTRIES - advertised.size();
-        if (regional && offers == 0 && nearby.size() < candidates.size()) limit -= 512;
+        if (regional && offers == 0 && distantCandidates) limit -= 512;
         if (nearby.size() > limit) {
             // Prioritize the whole trigger ring equally. The first chunk can lie
             // on a cell boundary. A stable sort preserves the cost rank in each ring.
