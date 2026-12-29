@@ -3,7 +3,6 @@
   "modmenu.descriptionTranslation.keel": "在装有 Keel 的服务器上，弱网下联机更流畅，也更省流量。短暂断网后，Keel 会尝试自动恢复连接。兼容原版服务器。",
   "fml.menu.mods.info.description.keel": "在装有 Keel 的服务器上，弱网下联机更流畅，也更省流量。短暂断网后，Keel 会尝试自动恢复连接。兼容原版服务器。",
   "key.keel.traffic": "Keel 流量对比（配合调试键）",
-  "key.keel.direct": "Keel 流量对比（单键）",
   "keel.server.udp_hint": "已加载 Keel 模组。为获得最佳联机体验，建议在放行 TCP 的同时放行 UDP 端口 %s（QUIC）。此项可选，不放行也能通过 TCP 联机。",
   "keel.debug.stream": "%s：下载 %s 上传 %s | 接收压缩比 %s",
   "keel.debug.path": "QUIC 延迟 %s ms（最低 %s）丢包 %s 拥塞窗口 %s MTU %s",

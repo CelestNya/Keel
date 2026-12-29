@@ -14,13 +14,13 @@ import java.util.List;
 public final class LegacyHud {
     private static LegacyHud instance;
     private static boolean failed;
-    private final Object game, options, direct, combo;
+    private final Object game, options, combo;
     private final Field font;
-    private final Method pressed, click, key, singleplayer;
+    private final Method key, singleplayer;
     private final Field debug, hidden, screen;
     private final TrafficMonitor monitor = new TrafficMonitor();
     private LegacyPanel panel;
-    private boolean visible = Boolean.getBoolean("keel.hud"), held;
+    private boolean visible = Boolean.getBoolean("keel.hud");
     private boolean shown;
     private ServerTraffic.Snapshot server;
     private Method integrated, published, playerList;
@@ -55,7 +55,7 @@ public final class LegacyHud {
         }
     }
     //? if cpwfml {
-    /*private final Method f3Down;
+    /*private final Method f3Down, pressed, click;
     private boolean comboHeld;
     *///?}
 
@@ -80,8 +80,6 @@ public final class LegacyHud {
         singleplayer = game.getClass().getMethod("method_1542");
         Field bindings = options.getClass().getField("field_1839");
         Class<?> binding = Class.forName("net.minecraft.class_304");
-        pressed = binding.getMethod("method_1434");
-        click = binding.getMethod("method_1436");
         *///?} else {
         game = Class.forName("net.minecraft.client.Minecraft").getMethod("func_71410_x").invoke(null);
         font = game.getClass().getField("field_71466_p");
@@ -91,11 +89,11 @@ public final class LegacyHud {
         singleplayer = game.getClass().getMethod("func_71387_A");
         Field bindings = options.getClass().getField("field_74324_K");
         Class<?> binding = Class.forName("net.minecraft.client.settings.KeyBinding");
-        pressed = binding.getMethod("func_151470_d");
-        click = binding.getMethod("func_151468_f");
         //?}
         //? if cpwfml {
-        /*// LWJGL3ify rewrites game bytecode, but not reflective names. Its system-loader
+        /*pressed = binding.getMethod("func_151470_d");
+        click = binding.getMethod("func_151468_f");
+        // LWJGL3ify rewrites game bytecode, but not reflective names. Its system-loader
         // compatibility shim has a different Display with no GLFW window.
         ClassLoader loader = game.getClass().getClassLoader();
         Method keyboard = null;
@@ -108,7 +106,7 @@ public final class LegacyHud {
             }
             keyboard = type.getMethod("isKeyDown", int.class);
         } catch (ReflectiveOperationException | LinkageError error) {
-            KeelLog.error("Keel F3 shortcut unavailable; the direct binding still works", error);
+            KeelLog.error("Keel F3 shortcut unavailable", error);
         }
         f3Down = keyboard;
         *///?}
@@ -123,12 +121,10 @@ public final class LegacyHud {
         key = binding.getMethod("func_197976_a", int.class, int.class);
         //?}
         Object[] keys = (Object[]) bindings.get(settings);
-        Object[] extended = (Object[]) Array.newInstance(binding, keys.length + 2);
+        Object[] extended = (Object[]) Array.newInstance(binding, keys.length + 1);
         System.arraycopy(keys, 0, extended, 0, keys.length);
-        direct = binding.getConstructor(String.class, int.class, String.class).newInstance("key.keel.direct", old ? 43 : 92, "key.categories.misc");
         combo = binding.getConstructor(String.class, int.class, String.class).newInstance("key.keel.traffic", old ? 37 : 75, "key.categories.misc");
-        extended[keys.length] = direct;
-        extended[keys.length + 1] = combo;
+        extended[keys.length] = combo;
         bindings.setAccessible(true);
         bindings.set(settings, extended);
     }
@@ -179,11 +175,6 @@ public final class LegacyHud {
             if (m != null) m.serverTraffic(false);
             return;
         }
-        boolean down = (boolean) pressed.invoke(direct);
-        boolean clicked = false;
-        while ((boolean) click.invoke(direct)) clicked = true;
-        if ((clicked || down) && !held && screen.get(game) == null) visible = !visible;
-        held = down;
         //? if cpwfml {
         /*// 1.7 toggles F3 on press and has no debug-key dispatcher.
         boolean comboClick = false;

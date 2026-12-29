@@ -183,7 +183,7 @@ can race the two connections after a default 250 ms head start for QUIC.
 
 ## Who sees server totals?
 
-Open the HUD with `F3` + `K` or `\`. A LAN host sees the local server table
+Open the HUD with `F3` + `K`. A LAN host sees the local server table
 after publishing the world. A remote operator sees it below the personal table
 when both peers agreed to the [traffic feed](protocol.md#operator-traffic-hud).
 The server checks its OP list every second. Allowing commands for LAN guests

@@ -37,17 +37,9 @@ public final class TrafficOverlay {
             KeyMapping.CATEGORY_MISC);
             //?}
 
-    public static final KeyMapping DIRECT = new KeyMapping("key.keel.direct", InputConstants.KEY_BACKSLASH,
-            //? if keycategories {
-            /*KeyMapping.Category.MISC);
-            *///?} else {
-            KeyMapping.CATEGORY_MISC);
-            //?}
-
     static final TrafficMonitor MONITOR = new TrafficMonitor();
     private static final TrafficLabels FALLBACK = new TrafficLabels();
     private static boolean visible;
-    private boolean directDown;
     private Language language;
     private ServerTraffic.Snapshot server;
 
@@ -81,11 +73,6 @@ public final class TrafficOverlay {
         *///?} else {
         boolean hidden = game.options.hideGui || screenOpen(game);
         //?}
-        // The direct binding is independent of debug-key dispatch.
-        boolean click = false;
-        while (DIRECT.consumeClick()) click = true;
-        if (click && !directDown && !hidden) toggle();
-        directDown = DIRECT.isDown();
         var listener = game.getConnection();
         if (listener == null) return;
         var connection = listener.getConnection();

@@ -60,7 +60,7 @@ New builds and all NeoForge targets are experimental. See [build validation](doc
 
 ## In-game traffic
 
-Press **F3 + K** or the backslash key (`\`) to toggle the traffic HUD. It shows five-second average rates and session totals. LAN hosts and authorized server operators can also see [server totals](docs/measurement.md#operator-traffic).
+Press **F3 + K** to toggle the traffic HUD. It shows five-second average rates and session totals. LAN hosts and authorized server operators can also see [server totals](docs/measurement.md#operator-traffic).
 
 <p align="center">
   <img src="docs/benchmarks/atm10-hud.jpg" width="540" alt="ATM10 traffic HUD showing 8.26 KiB/s measured download and 298 KiB/s estimated vanilla download"><br>

@@ -26,8 +26,7 @@ abstract class OptionsMixin {
     private void keel$registerTrafficKey(CallbackInfo ci) {
         if (keel$registered) return;
         keel$registered = true;
-        keyMappings = Arrays.copyOf(keyMappings, keyMappings.length + 2);
-        keyMappings[keyMappings.length - 2] = TrafficOverlay.TOGGLE;
-        keyMappings[keyMappings.length - 1] = TrafficOverlay.DIRECT;
+        keyMappings = Arrays.copyOf(keyMappings, keyMappings.length + 1);
+        keyMappings[keyMappings.length - 1] = TrafficOverlay.TOGGLE;
     }
 }

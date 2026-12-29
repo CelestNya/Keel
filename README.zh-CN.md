@@ -60,7 +60,7 @@
 
 ## 游戏内查看流量
 
-按 **F3 + K** 或反斜杠键（`\`）开关流量面板。面板显示最近五秒的平均速率和本次连接的累计流量。局域网房主和有权限的服务器管理员还能查看[全服统计](docs/measurement.md#operator-traffic)。
+按 **F3 + K** 开关流量面板。面板显示最近五秒的平均速率和本次连接的累计流量。局域网房主和有权限的服务器管理员还能查看[全服统计](docs/measurement.md#operator-traffic)。
 
 <p align="center">
   <img src="docs/benchmarks/atm10-hud.jpg" width="540" alt="ATM10 流量面板，实测下行 8.26 KiB/s，原版预估 298 KiB/s"><br>
