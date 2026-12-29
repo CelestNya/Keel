@@ -1,4 +1,6 @@
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import keel.gameFor
 
 plugins { base }
 
@@ -39,6 +41,20 @@ tasks.register<Exec>("generateModIcon") {
     )
 }
 
+val modProjects = project(":platform:modern").subprojects + project(":platform:legacy").subprojects
+val modNodes = modProjects.associateBy { it.name }.toSortedMap()
+check(modNodes.isNotEmpty() && modNodes.size == modProjects.size) { "Empty or duplicate Minecraft targets" }
+
+// Under configuration on demand, Stonecutter must initialize the parent
+// controller before Gradle resolves any dependency on a version project.
+val selectedTargets = providers.gradleProperty("keel.targets").orNull?.split(",")
+if (selectedTargets != null) {
+    require(selectedTargets.all { it in modNodes } && selectedTargets.distinct().size == selectedTargets.size) {
+        "Invalid or duplicate keel.targets: $selectedTargets"
+    }
+    selectedTargets.map { modNodes.getValue(it).parent!!.path }.distinct().forEach { evaluationDependsOn(it) }
+}
+
 tasks.register<Sync>("collectModJars") {
     group = "distribution"
     description = "Collects one cross-platform jar per Minecraft version and loader."
@@ -46,27 +62,47 @@ tasks.register<Sync>("collectModJars") {
     doFirst {
         check(mode.get() != "host") { "Use -Pkeel.natives=release to build the distribution jars." }
     }
-    for (node in project(":platform:modern").subprojects + project(":platform:legacy").subprojects) {
+    // Only accept exact project names resolved by the release planner. Keep the
+    // full Stonecutter graph intact so its active versions remain available.
+    val targets = selectedTargets ?: modNodes.keys
+    for (target in targets) {
+        val node = modNodes.getValue(target)
         dependsOn("${node.path}:build")
-        from(node.layout.buildDirectory.dir("libs")) {
+        from(provider { node.layout.buildDirectory.dir("libs").get() }) {
             include("keel-${project.property("mod.version")}+${node.name}.jar")
         }
     }
     into(layout.buildDirectory.dir("bundles"))
+    doLast {
+        check(destinationDir.listFiles().orEmpty().count { it.extension == "jar" } == targets.size) {
+            "Expected one distribution JAR for each of the ${targets.size} selected targets"
+        }
+    }
 }
 
 // Settings creates these nodes from keel.games. Export them without configuring
 // every Loom project so a local release preview needs no Minecraft downloads.
 tasks.register("releaseTargets") {
     group = "distribution"
-    val names = listOf("legacy", "modern").flatMap { controller ->
-        project(":platform:$controller").subprojects.map { it.name }
-    }.sorted()
+    val names = modNodes.keys.toList()
+    val catalog = JsonOutput.toJson(names.associateWith { target ->
+        val game = gameFor(target)
+        val loader = target.substringAfterLast('-')
+        mapOf(
+            "controller" to game.controller,
+            "source" to game.platform(loader),
+            "script" to if (game.controller == "modern") game.buildScript(loader) else "build.gradle.kts",
+            "chunkBatches" to game.api.chunkBatches,
+            "launchWrapper" to game.launchWrapper,
+        )
+    })
     val output = layout.buildDirectory.file("release/targets.txt")
-    inputs.property("targets", names)
+    val metadata = layout.buildDirectory.file("release/catalog.json")
+    inputs.property("catalog", catalog)
     outputs.file(output)
+    outputs.file(metadata)
     doLast {
-        check(names.isNotEmpty() && names.distinct().size == names.size)
         output.get().asFile.writeText(names.joinToString("\n", postfix = "\n"))
+        metadata.get().asFile.writeText(catalog + "\n")
     }
 }

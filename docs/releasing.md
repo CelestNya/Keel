@@ -4,7 +4,61 @@
 pushed. Manual runs always simulate. A tag push also simulates unless the
 repository variable `KEEL_PUBLISH` is exactly `true`. The separate
 [Cross-platform jars](../.github/workflows/bundles.yml) workflow remains
-available for builds without publication.
+available for builds without publication. Normal CI builds and tests the
+full Minecraft matrix on pushes to main and on pull requests.
+
+## Choose the release scope
+
+Commit [release.toml](../release.toml) alongside the changelog before tagging.
+Use the exact version without the leading `v`, including any prerelease suffix.
+For example, to ship only a new Minecraft version and a single older fix:
+
+```toml
+version = "0.1.0-alpha.2"
+targets = ["26.4.1-*", "1.7.10-forge"]
+```
+
+| Selector | Included builds |
+|---|---|
+| `26.4.1` or `26.4.1-*` | Every available loader for that Minecraft version |
+| `*-neoforge` | NeoForge for all supported Minecraft versions |
+| `1.21.1-fabric` | One exact Minecraft and loader pair |
+| `all` | The full matrix, used alone |
+
+Selectors form a union. Every selector must match at least one registered
+target. A blank list or version mismatch stops the tag build. Unselected
+targets keep their previous releases. The selected JARs share one Keel
+version and each contains all 12 native platforms.
+
+**Migration.** Move any existing `KEEL_TARGETS` selection into the file and
+remove that Actions variable. A nonempty legacy variable stops tag runs
+to prevent an unexpected full release.
+
+## Review the recommendation
+
+The CI summary shows likely affected targets for the PR or push. Release
+runs compare HEAD with the nearest matching version tag reachable from
+its first parent. Locally, use Python 3.11 or later from the repository root.
+
+```sh
+./gradlew --configure-on-demand :releaseTargets
+python3 -B .github/release/scope.py --recommend
+python3 -B .github/release/scope.py --recommend --base HEAD^
+```
+
+The comparison uses committed changes. Pass `--base <commit-or-tag>` when
+a prior tag was a simulation or a partial release skipped relevant changes.
+Review the suggested TOML against the changelog. Advice never changes
+the build or publishes files.
+
+- Version project files and edits confined to game rows in `Targets.kt`
+  select their Minecraft targets. Platform changes follow Gradle's source
+  sets and build scripts, including NeoForge releases using Forge sources.
+- Chunk batch pacing follows the game's batch support. Shared runtime,
+  shared build logic, unknown paths and missing history trigger a full
+  review. Documentation and test-only changes usually suggest no release.
+- The analysis cannot resolve every Stonecutter conditional or runtime
+  dependency. Review any suggested targets outside the selected set.
 
 ## Preview without credentials
 
@@ -30,16 +84,23 @@ python3 -B .github/release/release.py dry-run --tag v0.1.0-alpha.1 \
   --directory build/bundles --only 1.21.1-fabric,1.21.1-neoforge
 ```
 
-Omit `--only` to check the full matrix. A host-only JAR fails validation.
+Omit `--only` to use `release.toml` or pass `--only all` for the full matrix.
+Quote wildcard selectors in the shell. A host-only JAR fails validation.
 Neither command needs an actual Git tag, credentials or network access once
 the target list and input files exist.
 
 For a complete CI rehearsal, select **Actions → Release Keel → Run workflow**,
-choose the branch, and enter the proposed tag and optional targets. This builds
-the entire matrix, tests packaged JNI on five runners, and saves the
+choose the branch, and enter the proposed tag. The optional comma-separated
+targets override the file for that simulation. A standalone **Cross-platform
+jars** run defaults to all targets and accepts the same selectors.
+
+The workflow builds only selected Minecraft projects, runs shared tests,
+tests packaged JNI on five runners, and saves the
 `keel-bundles` and `keel-release-plan` Actions artifacts. It never creates
 a GitHub release or sends files to either mod platform. The summary lists
-the selected files. Remote permission and catalog checks run only on live tags.
+selected and skipped targets. All publishing jobs use the exact
+`targets.txt` stored with the JARs. Remote permission and catalog checks
+run only on live tags.
 
 ## One-time setup
 
@@ -52,7 +113,6 @@ In **Settings → Secrets and variables → Actions**, configure the following.
 | `CURSEFORGE_TOKEN` | Secret | [CurseForge author upload token](https://authors.curseforge.com/), separate from a Core API key |
 | `MODRINTH_PROJECT_ID` | Variable | Modrinth project ID, not the slug |
 | `CURSEFORGE_PROJECT_ID` | Variable | Numeric CurseForge project ID |
-| `KEEL_TARGETS` | Optional variable | Comma-separated exact targets, e.g. `1.20.1-forge,1.21.1-fabric`. Empty selects all. |
 | `KEEL_PUBLISH` | Variable | Enable last by setting to `true`. Remove it or set `false` to disable publication. |
 
 GitHub supplies the workflow token. Only the GitHub release and CurseForge

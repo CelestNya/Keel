@@ -2,11 +2,18 @@ name: Cross-platform jars
 
 on:
   workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Build only these selectors, e.g. 26.4.1-*,1.7.10-forge (empty builds all)'
+        type: string
   workflow_call:
     inputs:
       version:
         required: true
         type: string
+      targets:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -16,6 +23,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -27,6 +37,16 @@ jobs:
           targets: >-
             x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,riscv64gc-unknown-linux-gnu,loongarch64-unknown-linux-gnu,aarch64-linux-android,x86_64-unknown-freebsd
       - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Resolve selected targets and recommend a release scope
+        env:
+          VERSION: ${{ inputs.version }}
+          ONLY: ${{ inputs.targets }}
+        run: |
+          ./gradlew --configure-on-demand :releaseTargets
+          python3 -B .github/release/scope.py --version "$VERSION" --only "$ONLY"
       - name: Install cross compilers and sysroots
         working-directory: ${{ runner.temp }}
         run: |
@@ -51,14 +71,16 @@ jobs:
             echo "LLVM_BIN=$PWD/android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin"
             echo "FREEBSD_SYSROOTS=$PWD"
           } >> "$GITHUB_ENV"
-      - name: Build and test the 12-target jars
+      - name: Build and test selected jars with all 12 native platforms
         env:
           VERSION: ${{ inputs.version }}
         run: |
           args=()
           if [[ -n "$VERSION" ]]; then args+=("-Pmod.version=$VERSION"); fi
-          ./gradlew build collectModJars releaseTargets -Pkeel.natives=release "${args[@]}"
-          cp build/release/targets.txt build/bundles/
+          targets=$(paste -sd, build/release/selected.txt)
+          ./gradlew --configure-on-demand :build :java:core:build :java:netty:build :collectModJars \
+            -Pkeel.natives=release "-Pkeel.targets=$targets" "${args[@]}"
+          cp build/release/selected.txt build/bundles/targets.txt
           wc -c build/bundles/*.jar
       - uses: actions/upload-artifact@v7
         with:

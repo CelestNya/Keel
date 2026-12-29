@@ -10,7 +10,7 @@ on:
         type: string
         required: true
       targets:
-        description: 'Optional comma-separated targets for this simulation'
+        description: 'Override release.toml for simulation, e.g. 26.4.1-*,1.7.10-forge'
         type: string
 
 permissions:
@@ -22,7 +22,6 @@ concurrency:
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
-  KEEL_TARGETS: ${{ inputs.targets || vars.KEEL_TARGETS }}
   KEEL_PUBLISH: ${{ vars.KEEL_PUBLISH }}
   MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
   CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
@@ -41,7 +40,13 @@ jobs:
       - run: python3 -B -m unittest discover -s .github/release
       - id: release
         shell: bash
+        env:
+          LEGACY_TARGETS: ${{ vars.KEEL_TARGETS }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && -n "$LEGACY_TARGETS" ]]; then
+            echo "::error::Move KEEL_TARGETS to release.toml and remove the repository variable."
+            exit 1
+          fi
           version=$(python3 -B .github/release/release.py validate --tag "$TAG")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           live=false
@@ -54,6 +59,7 @@ jobs:
     uses: ./.github/workflows/bundles.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+      targets: ${{ inputs.targets || '' }}
 
   check:
     needs: [prepare, bundles]
