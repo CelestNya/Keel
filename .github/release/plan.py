@@ -108,17 +108,39 @@ def verify_jar(path, target, version):
     return Jar(target, path.name, hashlib.sha256(data).hexdigest(), hashlib.sha512(data).hexdigest())
 
 
-def plan(release, targets, selection, directory=None):
+def configured_selection(version, path=Path("release.toml")):
+    config = tomllib.loads(path.read_text())
+    require(set(config) == {"version", "targets"}, "Expected version and targets in release.toml")
+    require(config["version"] == version, f"Set release.toml version to {version} and review targets")
+    items = config["targets"]
+    require(isinstance(items, list) and items, "Expected a nonempty list of target selectors")
+    for item in items:
+        require(isinstance(item, str) and re.fullmatch(r"[^,\s]+", item), f"Invalid target selector: {item!r}")
+    return ",".join(items)
+
+
+def select(targets, selection):
     names = targets.split()
     require(names and len(set(names)) == len(names), "Empty or duplicate build targets")
     for name in names:
         require(re.fullmatch(r"\d+(?:\.\d+){1,2}-(fabric|forge|neoforge)", name), f"Invalid target {name}")
-    selected = set(re.split(r"[,\s]+", selection.strip())) if selection.strip() else set(names)
-    require(selected <= set(names), f"Unknown release targets: {sorted(selected - set(names))}")
+    if selection in ("", "all"):
+        return names
+    selected = set()
+    for selector in re.split(r"[,\s]+", selection.strip()):
+        matches = set()
+        for name in names:
+            game, loader = name.split("-")
+            if selector in (game, name, game + "-*", "*-" + loader):
+                matches.add(name)
+        require(matches, f"Unknown release target selector: {selector!r}")
+        selected.update(matches)
+    return [name for name in names if name in selected]
+
+
+def plan(release, targets, selection, directory=None):
     jars = []
-    for name in names:
-        if name not in selected:
-            continue
+    for name in select(targets, selection):
         filename = f"keel-{release.version}+{name}.jar"
         if directory is None:
             jars.append(Jar(name, filename))

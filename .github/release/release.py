@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 
-from plan import Release, plan, require
+from plan import Release, configured_selection, plan, require
 from services import GitHub, check_catalogs, modrinth, multipart, request
 
 LIVE = ("preflight", "github", "modrinth", "curseforge")
@@ -80,8 +80,16 @@ def run(args, report):
     if args.action == "validate":
         print(release.version)
         return
-    jars = plan(release, args.targets.read_text(), args.only,
+    # Workflow jobs consume the frozen build manifest, never a mutable repository variable.
+    selection = args.only
+    if selection is None:
+        selection = "" if args.targets else configured_selection(release.version)
+    targets = args.targets or Path("build/release/targets.txt")
+    jars = plan(release, targets.read_text(), selection,
                 None if args.action == "preview" else args.directory)
+    if args.targets and args.only is None and args.action != "preview":
+        require({jar.filename for jar in jars} == {file.name for file in args.directory.glob("*.jar")},
+                "Bundle files do not match the selected targets")
     if args.action not in LIVE:
         simulate(args.action, release, jars, args.directory, args.output, report)
         return
@@ -103,8 +111,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("validate", "preview", "dry-run", *LIVE))
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--only", default=os.getenv("KEEL_TARGETS", ""))
-    parser.add_argument("--targets", type=Path, default=Path("build/release/targets.txt"))
+    parser.add_argument("--only")
+    parser.add_argument("--targets", type=Path)
     parser.add_argument("--directory", type=Path, default=Path("build/bundles"))
     parser.add_argument("--output", type=Path, default=Path("build/release/plan.json"))
     args = parser.parse_args()

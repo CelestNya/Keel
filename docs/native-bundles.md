@@ -67,6 +67,19 @@ For local builds use the same layout, with absolute paths without spaces:
 ./gradlew build collectModJars -Pkeel.natives=release
 ```
 
+For a [scoped release](releasing.md#choose-the-release-scope), resolve the
+committed selection first. Use the same version in both commands. A plain
+unqualified `build` task would also schedule unselected Minecraft projects.
+
+```sh
+version=0.1.0-alpha.1
+./gradlew --configure-on-demand :releaseTargets
+python3 -B .github/release/scope.py --version "$version"
+targets=$(paste -sd, build/release/selected.txt)
+./gradlew --configure-on-demand :build :java:core:build :java:netty:build :collectModJars \
+  -Pkeel.natives=release "-Pmod.version=$version" "-Pkeel.targets=$targets"
+```
+
 The finished jars are copied to `build/bundles/`. Plain `./gradlew build`
 uses only the host library for development and does not replace those jars.
 `-Pkeel.natives=none` skips Cargo and requires all 12 prebuilt libraries under
