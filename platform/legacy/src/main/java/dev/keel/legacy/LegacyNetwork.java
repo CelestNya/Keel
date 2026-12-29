@@ -111,11 +111,11 @@ public final class LegacyNetwork {
     public static ChannelFuture bind(ServerBootstrap tcp) {
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
         KeelConfig settings = config;
-        //? if !launchwrapper {
+        // Forge TCP and Keel TCP accept on the same listener. Share one history so
+        // deltas also work on the LaunchWrapper builds (1.7.10 / 1.12.2).
         if (settings != null && settings.tcpEnabled() && settings.chunkCacheEnabled() && settings.chunkDeltas()) {
             new TerrainHistory().attach(bound.channel());
         }
-        //?}
         if (settings == null || !settings.quicEnabled() || !NativeLibrary.isAvailable()
                 || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();

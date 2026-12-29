@@ -7,20 +7,33 @@ import dev.keel.netty.ForgeUpgrade;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.TrafficFeed;
 import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.chunk.ChunkStats;
+import dev.keel.netty.chunk.TerrainHistory;
 import dev.keel.netty.play.PlayCompression;
+import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.ByteToMessageDecoder;
 import io.netty.handler.codec.MessageToByteEncoder;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.Deflater;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,10 +48,17 @@ class ForgeStreamTest {
 
     private static int prefix(int n) { return n < 128 ? 1 : n < 16384 ? 2 : 3; }
 
-    private static EmbeddedChannel side() {
+    private static EmbeddedChannel side() { return side(null); }
+
+    private static EmbeddedChannel side(Channel parent) {
         // Netty 4.0 installs a terminal inbound handler at construction.
         ChannelInboundHandlerAdapter terminal = new ChannelInboundHandlerAdapter();
-        EmbeddedChannel ch = new EmbeddedChannel(terminal);
+        // EmbeddedChannel has no parent; inject the listener so the Forge upgrade can
+        // copy its shared terrain history exactly as an accepted socket channel does.
+        EmbeddedChannel ch = parent == null ? new EmbeddedChannel(terminal)
+                : new EmbeddedChannel(terminal) {
+                    @Override public Channel parent() { return parent; }
+                };
         String anchor = ch.pipeline().context(terminal).name();
         ChunkCache.format(ch, LegacyPackets.TERRAIN);
         ch.pipeline().addBefore(anchor, "splitter", new ByteToMessageDecoder() {
@@ -81,6 +101,57 @@ class ForgeStreamTest {
         });
         ch.pipeline().addBefore(anchor, "encoder", new ChannelInboundHandlerAdapter());
         return ch;
+    }
+
+    private static void number(ByteBuf data, int n) {
+        while ((n & ~127) != 0) {
+            data.writeByte(n | 128);
+            n >>>= 7;
+        }
+        data.writeByte(n);
+    }
+
+    /** A protocol 5 ANVIL or protocol 340 PALETTED chunk with one persistent 4096-byte range. */
+    private static ByteBuf chunk(int seed) {
+        byte[] terrain = new byte[4096];
+        new Random(4242).nextBytes(terrain);
+        terrain[0] = (byte) seed;
+        if (ANVIL) {
+            return Unpooled.buffer().writeByte(33).writeInt(-65).writeInt(80).writeBoolean(true)
+                    .writeInt(65536).writeInt(4100).writeBytes(terrain).writeZero(4);
+        }
+        ByteBuf packet = Unpooled.buffer().writeByte(32).writeInt(-65).writeInt(80)
+                .writeBoolean(false).writeByte(1);
+        number(packet, 4101 + 2048);
+        packet.writeByte(8).writeByte(1).writeByte(0);
+        number(packet, 512);
+        packet.writeBytes(terrain);
+        packet.writeZero(2048);
+        packet.writeZero(370);
+        return packet;
+    }
+
+    private static byte[] bytes(ByteBuf buf) {
+        byte[] copy = new byte[buf.readableBytes()];
+        buf.getBytes(buf.readerIndex(), copy);
+        return copy;
+    }
+
+    private static void handshake(EmbeddedChannel server, EmbeddedChannel client) {
+        register(server, client);
+        transfer(client, server);
+        transfer(server, client);
+    }
+
+    /** Encode one chunk for the Forge stream, send it, and verify the client restores it. */
+    private static int sendChunk(EmbeddedChannel server, EmbeddedChannel client, ByteBuf packet, int[] wire) {
+        byte[] expected = bytes(packet);
+        ChunkCache.encode(server, packet, 0, 0, LegacyPackets.TERRAIN);
+        int size = packet.readableBytes();
+        server.writeOutbound(packet);
+        wire[0] += transfer(server, client);
+        receive(client, expected);
+        return size;
     }
 
     private static ByteBuf register(boolean server) {
@@ -275,6 +346,106 @@ class ForgeStreamTest {
             zip.end();
             client.finish();
             server.finish();
+        }
+    }
+
+    /** Send incompressible play packets so the peer's Zstd window forgets the first chunk. */
+    private static void flood(EmbeddedChannel server, EmbeddedChannel client, int bytes) {
+        Random random = new Random(99);
+        while (bytes > 0) {
+            int size = Math.min(bytes, 4 << 10);
+            byte[] payload = new byte[size];
+            random.nextBytes(payload);
+            // The pipeline's prepender adds the vanilla packet length.
+            ByteBuf packet = Unpooled.buffer(size + 1).writeByte(0x21).writeBytes(payload);
+            server.writeOutbound(packet);
+            bytes -= size;
+        }
+        server.flush();
+        transfer(server, client);
+        for (ByteBuf in; (in = (ByteBuf) client.readInbound()) != null;) in.release();
+    }
+
+    /** Returns {changed record, unchanged record, changed wire, deltas, shared ranges}. */
+    private static int[] historyScenario(boolean shared, boolean flooded) throws Exception {
+        EmbeddedChannel listener = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+        TerrainHistory history = new TerrainHistory();
+        if (shared) history.attach(listener);
+        EmbeddedChannel server = side(listener), client = side();
+        int[] ignored = new int[1];
+        try {
+            handshake(server, client);
+            assertEquals(shared, TerrainHistory.of(server) != null);
+            assertSame(shared ? history : null, TerrainHistory.of(server));
+            assertNull(TerrainHistory.of(client), "clients never encode terrain deltas");
+            ChunkStats stats = ChunkCache.stats(server);
+            assertNotNull(stats);
+            assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_CHUNK_CACHE));
+
+            int first = sendChunk(server, client, chunk(0), ignored);
+            int same = sendChunk(server, client, chunk(0), ignored);
+            if (flooded) flood(server, client, 6 << 20);
+            int[] changedWire = new int[1];
+            int changed = sendChunk(server, client, chunk(1), changedWire);
+            assertEquals(3, stats.packets());
+            assertEquals(3, ChunkCache.stats(client).packets());
+            if (shared) {
+                assertTrue(stats.sharedRanges() > 0, "identical terrain must reuse the listener history");
+                assertEquals(1, stats.deltas(), "a modified chunk must be sent as a delta");
+                assertTrue(changed < 128, "a one-byte change should be a small delta: " + changed);
+                assertTrue(same < 128, "an unchanged chunk should be a revisit/reference: " + same);
+            } else {
+                assertEquals(0, stats.sharedRanges());
+                assertEquals(0, stats.deltas(), "without a history no delta may be emitted");
+                assertTrue(changed > 1024, "without a history the changed chunk needs a full literal: " + changed);
+            }
+            assertTrue(first > 1024);
+            return new int[]{changed, same, changedWire[0], (int) stats.deltas(), (int) stats.sharedRanges()};
+        } finally {
+            client.finish();
+            server.finish();
+            listener.finish();
+        }
+    }
+
+    @Test void forgeTcpSharesListenerHistoryAndUsesDeltas() throws Exception {
+        int[] shared = historyScenario(true, false), isolated = historyScenario(false, false);
+        System.out.printf("forge chunk record: history delta=%d B, isolated full=%d B; "
+                + "changed-chunk stream: history=%d B, isolated=%d B (within Zstd window)%n",
+                shared[0], isolated[0], shared[2], isolated[2]);
+        assertTrue(shared[0] * 8 < isolated[0]);
+        assertTrue(shared[1] < 128);
+    }
+
+    @Test void forgeTcpDeltaSavesWireBeyondZstdWindow() throws Exception {
+        int[] shared = historyScenario(true, true), isolated = historyScenario(false, true);
+        System.out.printf("forge chunk after 6 MiB traffic: history record=%d B wire=%d B; "
+                + "isolated record=%d B wire=%d B%n",
+                shared[0], shared[2], isolated[0], isolated[2]);
+        assertTrue(shared[2] * 4 < isolated[2], "a live delta must beat a full literal once Zstd forgot the base");
+        assertTrue(isolated[2] > 2048);
+    }
+
+    @Test void listenerAttachesTerrainHistoryUnderLaunchWrapper(@TempDir Path game) throws Exception {
+        assertTrue(NativeLibrary.load(NativeLibrary.defaultCacheDir()));
+        Files.createDirectories(game.resolve("config"));
+        Files.write(game.resolve("config/keel.properties"),
+                Collections.singletonList("quic.enabled=false"), StandardCharsets.ISO_8859_1);
+        LegacyNetwork.initialize(game);
+        NioEventLoopGroup loops = new NioEventLoopGroup(1);
+        try {
+            ServerBootstrap tcp = new ServerBootstrap().group(loops).channel(NioServerSocketChannel.class)
+                    .localAddress(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+                    .childHandler(new ChannelInboundHandlerAdapter());
+            Channel bound = LegacyNetwork.bind(tcp).sync().channel();
+            try {
+                assertNotNull(TerrainHistory.of(bound),
+                        "the launchwrapper listener must expose a terrain history for Forge TCP");
+            } finally {
+                bound.close().sync();
+            }
+        } finally {
+            loops.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync();
         }
     }
 }

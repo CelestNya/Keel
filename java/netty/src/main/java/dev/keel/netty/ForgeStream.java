@@ -5,6 +5,7 @@ import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.chunk.TerrainHistory;
 import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -44,6 +45,12 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
         try {
             NativeSession session = KeelSession.create(settings, server, false);
             channel.closeFuture().addListener(done -> session.close());
+            // Forge TCP shares the listener's terrain history, like Keel TCP does in
+            // TcpLogin. Without it chunkCache.delta never emits patches on this stream.
+            if (server && channel.parent() != null && TerrainHistory.of(channel) == null) {
+                TerrainHistory history = TerrainHistory.of(channel.parent());
+                if (history != null) history.attach(channel);
+            }
             ForgeStream stream = new ForgeStream(session, server);
             channel.pipeline().addAfter(after, "keel_forge", stream);
             // The client's REGISTER answer is still inside the Minecraft encoder.
