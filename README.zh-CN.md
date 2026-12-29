@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="docs/keel.svg" width="112" height="112" alt="Keel（龙骨）">
-
-# Keel（龙骨）
-
-**让 Minecraft Java 版联机更省流量，弱网下也能更快加载地形。**
+<img src="docs/keel-banner-zh-CN.webp" width="100%" alt="Keel（龙骨）— MC 联机更省流量，弱网也能玩">
 
 [**下载 Keel**](https://github.com/TechCat-Team/Keel/releases) · [安装](#安装) · [支持版本](#版本与协议支持) · [性能实测](#性能实测) · [常见问题](#常见问题) · [English](README.md)
 

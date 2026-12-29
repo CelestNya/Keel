@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="docs/keel.svg" width="112" height="112" alt="Keel">
-
-# Keel
-
-**Use less bandwidth and load terrain faster on slow connections in Minecraft: Java Edition.**
+<img src="docs/keel-banner-en.webp" width="100%" alt="Keel — Less bandwidth for Minecraft multiplayer">
 
 [**Download Keel**](https://github.com/TechCat-Team/Keel/releases) · [Installation](#installation) · [Versions](#version-and-protocol-support) · [Benchmarks](#benchmarks) · [FAQ](#faq) · [简体中文](README.zh-CN.md)
 
