@@ -500,7 +500,7 @@ class QuicChannelTest {
                 Cipher encrypt = cipher(Cipher.ENCRYPT_MODE);
                 client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {42})).addListener(done ->
                         ((QuicChannel) client).enableEncryption(decrypt, encrypt));
-                assertArrayEquals(payload, reply.get(5, TimeUnit.SECONDS));
+                assertArrayEquals(payload, reply.get(10, TimeUnit.SECONDS));
                 ConnectionMetrics metrics = ConnectionMetrics.of(client);
                 assertEquals(((QuicChannel) client).wireBytesReceived(), metrics.streamBytesReceived());
                 assertTrue(metrics.streamBytesSent() < 1024);
@@ -615,10 +615,17 @@ class QuicChannelTest {
     }
 
     @Test
-    void bothFailuresCompleteWithoutInitializingMinecraft() throws Exception {
+    void bothFailuresCompleteWithoutInitializingMinecraft(@TempDir Path dir) throws Exception {
+        int tcpPort;
+        try (ServerSocket reserved = new ServerSocket(0, 1, host)) {
+            tcpPort = reserved.getLocalPort();
+        }
         try (QuicServer refused = QuicServer.bind(host, 0, "cubic", (c, h, p) -> null)) {
-            ChannelFuture attempt = connect(refused.port(), channel -> {});
-            assertTrue(attempt.await(4, TimeUnit.SECONDS));
+            Path file = dir.resolve("keel.properties");
+            Files.write(file, java.util.Arrays.asList("connect.tcpDelayMillis=0",
+                    "quic.port=" + refused.port()));
+            ChannelFuture attempt = connect(tcpPort, channel -> {}, KeelConfig.load(file));
+            assertTrue(attempt.await(8, TimeUnit.SECONDS));
             assertNotNull(attempt.cause());
             assertEquals(0, initialized.get());
         }

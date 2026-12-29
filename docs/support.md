@@ -14,8 +14,8 @@ current builds. Use the exact game version listed for your loader.
 ## Build validation
 
 The 1.17–1.20 builds are experimental. They cover 11 Fabric and 10 Forge
-targets. Forge starts at 1.17.1 for this series. These builds have automated
-checks only and are outside the Windows loopback results below.
+targets. Forge starts at 1.17.1 for this series. They passed the same Windows
+loopback checks as the matrix below.
 
 The 1.20.1–26.4 matrix includes 24 Fabric, 22 Forge and 24 NeoForge builds.
 The [Forge repository](https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json)
@@ -26,18 +26,18 @@ The automated checks inspect packaged mixins and loader metadata, compare
 injection points with mapped Minecraft classes and apply the Fabric mixins
 through Knot without starting a world.
 
-Windows x86-64 loopback tests also ran all 70 combinations with production
-JARs on dedicated servers and graphical clients. Each combination joined over
-QUIC, Keel TCP and ordinary TCP with Keel absent from the client. The tests
-checked chunk transmission after movement, a return visit with disk cache,
-and travel to the Nether and back. The 26.3 NeoForge client required a
-separate low-concurrency retry after Windows terminated the graphical client
-during parallel runs. Its early loading window was disabled for the retry.
-Five combinations were tested before the final shared class-loader fix and
-were subsequently covered by the full build and automated tests. These were
-1.21.4 Forge and NeoForge, 1.21.5 Fabric, and 26.1 Fabric and Forge. Other
-native platforms and network conditions were outside this test run. The
-[HUD results](#hud-validation) cover only the combinations in that test run.
+Windows x86-64 loopback tests ran all 91 combinations with production JARs on
+dedicated servers and graphical clients. Each combination joined over QUIC,
+Keel TCP and ordinary TCP with Keel absent from the client. The tests checked
+chunk transmission after movement, a return visit with disk cache, and travel
+to the Nether and back. The 26.3 NeoForge client required a separate
+low-concurrency retry after Windows terminated the graphical client during
+parallel runs. Its early loading window was disabled for the retry. The five
+combinations tested before the final shared class-loader fix (1.21.4 Forge and
+NeoForge, 1.21.5 Fabric, and 26.1 Fabric and Forge) were retested with current
+builds. Other native platforms and network conditions were outside this test
+run. The [HUD results](#hud-validation) cover only the combinations in that
+test run.
 
 ## Loader versions
 

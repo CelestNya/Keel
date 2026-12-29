@@ -30,6 +30,8 @@ New targets and all NeoForge builds are experimental.
 ### Compatibility
 
 - Added 60 builds across Minecraft 1.20.1–26.4. Fabric and NeoForge cover every release in that range. Forge has no upstream release for 1.20.5 or 1.21.2.
+- Added 21 builds across Minecraft 1.17–1.20: 11 Fabric and 10 Forge. Forge starts at 1.17.1.
+- Passed Windows x86-64 loopback checks on all 21 new builds and retested the five combinations affected by the shared class-loader fix.
 - Added support for fixed-size palettes without a fluid count on 1.21.5–1.21.11, and for the separate fluid count on 26.1–26.1.2.
 - Retired the Forge 1.12.1 build. Minecraft 1.12.2 remains supported.
 - Restricted the Fabric 1.21.1 JAR to Minecraft 1.21.1. Its previous metadata allowed later 1.21.x releases with incompatible client hooks.
