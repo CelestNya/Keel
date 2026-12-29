@@ -29,7 +29,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /** Before 1.20.2 the server sends immediately, without batch ACKs. Sort new tracking requests within this call only. */
-@Mixin(ChunkMap.class)
+// Mixin only allows INVOKE searches in a method overwritten at a lower priority.
+@Mixin(value = ChunkMap.class, priority = 1001)
 abstract class TrackingOrderMixin {
     @Shadow protected abstract void updateChunkTracking(ServerPlayer player, ChunkPos pos,
             //? if <1.18 {
@@ -39,7 +40,8 @@ abstract class TrackingOrderMixin {
             //?}
 
     // Keep additions local to this invocation: a tracking callback can move another player.
-    @Redirect(method = {"updatePlayerStatus", "move"}, at = @At(value = "INVOKE",
+    // Pluto moves both call sites into its own helpers. Leave its spiral order intact in that case.
+    @Redirect(method = {"updatePlayerStatus", "move"}, require = 0, expect = 0, at = @At(value = "INVOKE",
             //? if <1.18 {
             /*target = "Lnet/minecraft/server/level/ChunkMap;updateChunkTracking(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/ChunkPos;[Lnet/minecraft/network/protocol/Packet;ZZ)V"))
             *///?} else {

@@ -127,6 +127,16 @@ class MixinTargetTest {
     void chunkSchedulingInjectionPointsExistInTheGame() throws IOException {
         if (MixinTargetTest.class.getResource("/net/minecraft/server/network/PlayerChunkSender.class") == null) {
             checkInjections("TrackingOrderMixin");
+            // Pluto overwrites both methods at priority 1000 and moves the calls into helpers.
+            // Mixin checks priority before it checks how many calls the redirect matched.
+            var tracking = read("dev/keel/mc/mixin/TrackingOrderMixin");
+            var mixin = tracking.invisibleAnnotations.stream()
+                    .filter(a -> a.desc.endsWith("/Mixin;")).findFirst().orElseThrow();
+            assertTrue((int) attribute(mixin, "priority") > 1000);
+            var redirect = hook("TrackingOrderMixin", "keel$track").visibleAnnotations.stream()
+                    .filter(a -> a.desc.endsWith("/Redirect;")).findFirst().orElseThrow();
+            assertEquals(0, attribute(redirect, "require"));
+            assertEquals(0, attribute(redirect, "expect"));
         } else {
             checkInjections("PlayerChunkSenderMixin");
             checkInjections("ChunkMapMixin");

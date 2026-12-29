@@ -29,6 +29,7 @@ New targets and all NeoForge builds are experimental.
 
 ### Compatibility
 
+- Fixed a crash when creating or loading worlds with Pluto 0.0.9 on Forge 1.19.2. Keel preserves Pluto's spiral chunk order when Pluto replaces the vanilla tracking calls.
 - Added Minecraft 26.4.1 builds for Fabric, Forge and NeoForge (Java 25, protocol 779).
 - Added 60 builds across Minecraft 1.20.1–26.4. Fabric and NeoForge cover every release in that range. Forge has no upstream release for 1.20.5 or 1.21.2.
 - Added 21 builds across Minecraft 1.17–1.20: 11 Fabric and 10 Forge. Forge starts at 1.17.1.
