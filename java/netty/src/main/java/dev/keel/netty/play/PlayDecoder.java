@@ -17,6 +17,8 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     private LightCodec lights;
     private final int lastTag;
     private final boolean legacyLight;
+    private final boolean delta;
+    private UpdateDelta updates;
     private byte[][] prefixes;
     private boolean failed;
 
@@ -29,8 +31,13 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     }
 
     PlayDecoder(boolean indexed, boolean legacyLight) {
+        this(indexed, legacyLight, false);
+    }
+
+    PlayDecoder(boolean indexed, boolean legacyLight, boolean delta) {
+        this.delta = delta;
         this.legacyLight = legacyLight;
-        lastTag = indexed ? PAYLOAD : ESCAPE;
+        lastTag = delta ? PATCH : indexed ? PAYLOAD : ESCAPE;
     }
 
     @Override
@@ -66,7 +73,10 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
                 out.add(in.retain());
                 return;
             }
-            if (tag == PAYLOAD) {
+            if (delta && (tag == SEED || tag == PATCH)) {
+                if (updates == null) updates = new UpdateDelta();
+                packet = updates.decode(tag == SEED, in, ctx.alloc(), remaining);
+            } else if (tag == PAYLOAD) {
                 int slot = in.readUnsignedByte();
                 if (prefixes == null || prefixes[slot] == null || in.readableBytes() > PayloadIndex.MAX_BODY) {
                     throw new CorruptedFrameException("Invalid payload reference");

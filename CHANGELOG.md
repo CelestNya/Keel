@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added streaming Zstd, compact uploads and play compression over Forge TCP on 1.7.10 and 1.12.2. Older terrain-only connections keep their original framing.
+- Added negotiated byte deltas for sparse block entity and custom payload updates. See the [stream measurements](docs/benchmarks/updates.md).
+
 ## 0.1.0 — 2026-12-30
 
 Initial public release.

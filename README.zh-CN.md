@@ -71,7 +71,7 @@
 
 ## 常见问题
 
-**只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。1.7.10 和 1.12.2 的 Keel TCP 保留原版压缩，支持地形复用。[仅用 TCP 的设置](docs/configuration.md#common-setups)
+**只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。1.7.10 和 1.12.2 的 Keel TCP 在两端开启地形缓存且协商成功时使用 Zstd 流式压缩。连接旧版 Keel 时仍可复用地形。[仅用 TCP 的设置](docs/configuration.md#common-setups)
 
 **为什么 F3 显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
 

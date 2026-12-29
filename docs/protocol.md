@@ -52,7 +52,7 @@ Lost reports delay reclamation until a later report or window eviction.
 ## TCP login upgrade
 
 TCP starts as vanilla, including authentication and any login encryption.
-Protocols 5 and 340 lack login queries and always use vanilla framing on TCP.
+Protocols 5 and 340 lack login queries and use Forge registration instead.
 On protocols 754 and 763–779 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
@@ -102,8 +102,8 @@ returns the intersection. Protocol 5 updates the two-byte payload length.
 The server requires the distinct answer before encoding. Unknown, missing or
 incompatible markers leave vanilla packets in use. No extra round trip is
 needed. The answer enables terrain records and manifests, including bulk
-layers on protocol 5. Compression, ciphers and the length field stay in their
-original order. This path has no Keel stream hello or play records.
+layers on protocol 5. Without the stream extension below, this path keeps
+Minecraft compression and carries no play records.
 
 The optional [operator feed](#operator-traffic-hud) uses a separate pair of
 NUL-prefixed ASCII entries. The server places `Keel|HS1` immediately before
@@ -112,6 +112,24 @@ immediately before `Keel|TC1d`. Both entries must fit within the 32,767-byte
 packet limit. Prefer the terrain suffix alone if the HUD entry would overflow.
 An older peer can recognize the final terrain suffix and ignore the HUD entry.
 Without a matching HUD reply, neither side sends traffic records.
+
+The optional streaming extension places NUL and `Keel|ZS1xy` (server) or
+`Keel|ZC1xy` (client) directly before the HUD and terrain suffixes. Each
+letter encodes a window log, A through R for 10 through 27. The first is
+the sender window and the second the maximum accepted peer window.
+Require both markers and compatible windows. Omit the extension if the
+registration would overflow or framing handlers are unavailable.
+
+After writing its registration, the client sends packet ID -4
+(`fc ff ff ff 0f`) followed by the 15-byte ClientHello. The server responds
+with the same ID and the 12-byte ServerHello. Both use the original packet
+compression and framing, without hello extensions. Switch each direction
+immediately after its own hello. Preserve encryption and replace any
+per-packet zlib with streaming compression. Wrap each native write in an
+outer Minecraft VarInt length so the existing splitter can deliver the
+hello and later batches in one read. Each write covers 1–262144 bytes of
+the inner length-prefixed Minecraft stream. An inner packet may cross
+writes. Flush all pending bytes on flush. Close on malformed stream data.
 
 ### Java 8 packet layouts
 
@@ -170,6 +188,7 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   append-only terrain offers with bit 0. Bit 10 (`0x400`) enables the optional
   [operator traffic HUD](#operator-traffic-hud). Bit 11 (`0x800`) permits protocol 5
   bulk layers with bit 0. Bit 12 (`0x1000`) permits [compact uplink](#compact-uplink).
+  Bit 13 (`0x2000`) permits [sparse updates](#sparse-updates) with bits 1 and 6.
   Ignore unknown bits and `ext`.
 
 ## Frames
@@ -266,6 +285,22 @@ name length (8-127), and exactly that many name bytes. Store only the prefix.
 body bytes. Reject duplicates, missing slots and invalid lengths. No implicit
 insertion or eviction occurs. Both new tags are ordinary packet ID bytes
 without negotiation.
+
+### Sparse updates
+
+With bits 1, 6 and 13 negotiated, extend escaping through `0xe5`.
+`0xe4 | slot:u8 | original` replaces a slot and delivers the original
+96–2048 byte packet. `0xe5 | slot:u8 | (gap:VarInt | delta:u8)*` updates
+a defined slot and delivers a copy. Starting at byte zero, skip each
+nonnegative gap, add the delta modulo 256 to that byte, then advance
+one byte. Accept at most 16 edits and reject out-of-bounds positions.
+Both forms require a one-byte packet ID below 128 after reconstruction.
+An empty edit list repeats a slot. Ordinary packets leave all slots unchanged.
+
+Each logical connection has 256 slots, up to 512 KiB per endpoint.
+The sender predicts equal-length block entity and mod updates by prefix,
+checks every changed byte and seeds only after observing a sparse change.
+No packet contents enter a shared or persistent cache through this feature.
 
 ### Entity updates
 
@@ -528,7 +563,7 @@ equal to low and exact consumption of the coded stream.
 After both peers agree on bit 10 or the Forge TCP HUD markers, both directions
 reserve packet ID -3 (`fd ff ff ff 0f`) inside Minecraft length framing.
 The records follow the connection's normal compression and encryption path.
-On protocol 340 with TCP compression enabled, pass the ID and body
+On protocol 340 with vanilla TCP compression still active, pass the ID and body
 through Minecraft's packet compressor before adding the outer length.
 Read the ID after decompression. A client sends one byte after the ID
 when the HUD opens (1) or closes (0). This controls interest only. Each second

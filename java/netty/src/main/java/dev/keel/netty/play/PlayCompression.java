@@ -15,12 +15,16 @@ public final class PlayCompression {
     static final int ESCAPE = 0xe1;
     static final int DEFINE = 0xe2;
     static final int PAYLOAD = 0xe3;
+    static final int SEED = 0xe4;
+    static final int PATCH = 0xe5;
     private static final AttributeKey<PlayCompression> KEY = NettyTransport.key("keel:play");
 
     private EntityCodec entities;
     private LightCodec lights;
     private final boolean indexed;
     private final boolean legacyLight;
+    private final boolean delta;
+    private UpdateDelta.Sender updates;
     private PayloadIndex payloads;
 
     PlayCompression() {
@@ -32,6 +36,11 @@ public final class PlayCompression {
     }
 
     PlayCompression(boolean indexed, boolean legacyLight) {
+        this(indexed, legacyLight, false);
+    }
+
+    PlayCompression(boolean indexed, boolean legacyLight, boolean delta) {
+        this.delta = delta;
         this.indexed = indexed;
         this.legacyLight = legacyLight;
     }
@@ -41,12 +50,13 @@ public final class PlayCompression {
             return;
         }
         boolean indexed = KeelSession.supports(channel, NativeSession.CAPABILITY_PAYLOAD_INDEX);
+        boolean delta = indexed && KeelSession.supports(channel, NativeSession.CAPABILITY_UPDATE_DELTA);
         boolean legacyLight = ChunkCache.format(channel) == ChunkCache.Format.HEIGHTMAPS;
         PayloadCache.install(channel, server, splitter);
         if (server) {
-            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed, legacyLight));
+            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed, legacyLight, delta));
         } else if (channel.pipeline().get(PlayDecoder.class) == null) {
-            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(indexed, legacyLight));
+            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(indexed, legacyLight, delta));
         }
     }
 
@@ -71,7 +81,7 @@ public final class PlayCompression {
         int id = packet.getUnsignedByte(start);
         if (id >= ENTITY) {
             // Preserve multi-byte packet IDs, including ones from modded registries.
-            if (id <= (indexed ? PAYLOAD : ESCAPE)) {
+            if (id <= (delta ? PATCH : indexed ? PAYLOAD : ESCAPE)) {
                 packet.ensureWritable(1);
                 for (int i = packet.writerIndex(); i > start; i--) {
                     packet.setByte(i, packet.getByte(i - 1));
@@ -80,7 +90,12 @@ public final class PlayCompression {
             }
             return;
         }
-        if (indexed && "custom_payload".equals(name)) {
+        boolean payload = "custom_payload".equals(name);
+        if (delta && (payload || "block_entity_data".equals(name))) {
+            if (updates == null) updates = new UpdateDelta.Sender();
+            if (updates.encode(packet, payload)) return;
+        }
+        if (indexed && payload) {
             if (payloads == null) {
                 payloads = new PayloadIndex();
             }

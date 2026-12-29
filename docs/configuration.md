@@ -10,9 +10,9 @@ The defaults work for a direct connection with TCP and UDP on the game port.
 `compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
 On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` and
 `chunkCache.enabled=true` to negotiate terrain reuse and the optional operator
-HUD over TCP. The local LAN host table works independently. These versions
-retain Minecraft framing and any vanilla zlib threshold. Both 1.16.5 builds
-support streaming Zstd on Keel TCP. On 1.7.10, `connect.tcpDelayMillis`
+HUD over TCP. Compatible peers also negotiate streaming Zstd. If the stream
+markers are absent or the windows are incompatible, terrain reuse keeps
+Minecraft's original compression. The LAN host table works independently. On 1.7.10, `connect.tcpDelayMillis`
 ends a pending QUIC attempt before starting TCP. Check `chunkCache.enabled=true`
 and `compression.play=true` if upgrading from a transport-only test build.
 See [Java 8 diagnostics](measurement.md#java-8-builds).
@@ -65,7 +65,7 @@ you have [measured a representative session](measurement.md#checking-the-hud-est
 | `compression.level` | `3` (Java 8: `6`) | Outgoing Zstd level, −7 to 19. Higher levels generally cost more CPU. |
 | `compression.windowLog` | `22` (Java 8: `20`) | Outgoing Zstd history window as a power of two in bytes, 10–27. Defaults to 4 MiB on modern targets and 1 MiB on Java 8. |
 | `compression.maxPeerWindowLog` | `24` | Largest peer window accepted, 10–27. Default 16 MiB. A larger requested window prevents negotiation. |
-| `compression.play` | `true` | Lossless entity movement, rotation, velocity, teleport, standalone light and repeated mod channel header encoding. |
+| `compression.play` | `true` | Lossless entity movement, rotation, velocity, teleport, standalone light, repeated mod channel headers and sparse block entity or custom payload updates. |
 | `compression.adaptive` | `false` | Allow Zstd level 6 on selected bandwidth-limited QUIC terrain batches. Requires both peers to opt in, chunk caching, server level 3 and a bandwidth signal. Uses extra CPU and memory. |
 | `chunkCache.enabled` | `true` | Reuse terrain and light data on Keel connections. Disabling it also disables dependent terrain features. |
 | `chunkCache.retention` | `true` | Allow compact revisit records and up to 10 MiB of session dictionary payload per side per connection. Otherwise the limit is 8 MiB. |

@@ -51,7 +51,7 @@ public final class Diagnostics {
                     + " | QUIC UDP: " + (LegacyNetwork.settings().quicEnabled() ? LegacyNetwork.ports : "disabled") + " | Keel TCP: "
                     //? if launchwrapper {
                     /*+ (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled()
-                    && LegacyNetwork.settings().chunkCacheEnabled() ? "Forge terrain" : "disabled"));
+                    && LegacyNetwork.settings().chunkCacheEnabled() ? "Forge terrain + Zstd" : "disabled"));
                     *///?} else {
                     + (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled() ? "enabled" : "disabled"));
                     //?}

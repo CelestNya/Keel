@@ -8,8 +8,9 @@ On 1.7.10, 1.12.2 and 1.16.5, check the launcher or server console.
 Forge 1.7.10 also writes `logs/fml-client-latest.log`; Forge 1.12.2 and both
 1.16.5 builds write `logs/latest.log`. Some FML log filters omit mod messages.
 
-Look for `QUIC connected to`, `Keel TCP terrain connected to` (Forge 1.7.10 and
-1.12.2) or `Keel TCP connected to` (1.16.5) at login. A server-list
+Look for `QUIC connected to`, `Keel TCP Zstd connected to` (Forge 1.7.10 and
+1.12.2) or `Keel TCP connected to` (1.16.5) at login. On older Forge connections,
+`Keel TCP terrain connected to` means terrain reuse with Minecraft compression. A server-list
 ping can open a separate connection. After disconnecting, search for `stream bytes`
 to confirm the transport and the total bytes sent and received at that endpoint.
 The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
@@ -126,8 +127,8 @@ matching production JAR on both sides. Check `/keel status`, then join with a
 graphical client and confirm the player's transport in `/keel stats`. Repeat
 with `quic.enabled=false` on the client for **Keel TCP**,
 then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.2
-look for `Keel TCP terrain` in the log. These versions keep vanilla framing and
-can negotiate terrain and the operator feed on TCP. Restart the client between runs.
+check for `Keel TCP Zstd` or `Keel TCP terrain` in the log to distinguish
+streaming compression from terrain-only fallback. Restart the client between runs.
 
 For a single player, compare the increase in `level_chunk_with_light` from
 `/keel packets sent` with the current session's transformed count in

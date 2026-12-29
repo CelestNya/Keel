@@ -143,12 +143,13 @@ library. A missing native library leaves vanilla TCP available.
 
 | Feature | QUIC over UDP | Forge TCP on 1.7.10 and 1.12.2 | Keel TCP from 1.16.5 | Vanilla TCP |
 |---|---|---|---|---|
-| Negotiation | QUIC and Keel hello | Forge `REGISTER` | Minecraft login query and Keel hello | Minecraft login |
-| Compression | Streaming Zstd | Minecraft framing and original compression | Streaming Zstd | Minecraft defaults |
-| [Compact uplink](protocol.md#compact-uplink) | Yes | No | Yes | No |
+| Negotiation | QUIC and Keel hello | Forge `REGISTER` and optional Keel hello | Minecraft login query and Keel hello | Minecraft login |
+| Compression | Streaming Zstd | Streaming Zstd or terrain-only fallback | Streaming Zstd | Minecraft defaults |
+| [Compact uplink](protocol.md#compact-uplink) | Yes | Streaming only | Yes | No |
 | Short-outage recovery | Up to 15 s after loss detection by default | No | No | No |
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
-| Entity updates and repeated mod channel headers | Yes | No | Yes | No |
+| Entity updates and repeated mod channel headers | Yes | Streaming only | Yes | No |
+| [Sparse block entity and mod updates](protocol.md#sparse-updates) | Yes | Streaming only | Yes | No |
 | Nearby chunk priority | Yes | Yes | Yes | No Keel scheduling |
 | Batch pacing and flight prediction | 764–779 | No | 764–779 | No Keel scheduling |
 | Adaptive terrain Zstd | Optional, except 763 | No | No | No |
@@ -168,7 +169,8 @@ Protocol 5 ends the QUIC attempt before starting TCP. Other supported clients
 can race the two connections after a default 250 ms head start for QUIC.
 
 - **Forge TCP on 5 and 340** requires `tcp.enabled=true` and
-  `chunkCache.enabled=true` on both sides. A terrain-only peer can still use
+  `chunkCache.enabled=true` on both sides. Compatible peers exchange stream
+  hellos after registration. A terrain-only peer can still use
   the [terrain handshake](protocol.md#forge-tcp-terrain) without receiving HUD
   records. On protocol 5, bulk layers preserve the inflated terrain and metadata.
   The client can reconstruct different zlib bytes.
