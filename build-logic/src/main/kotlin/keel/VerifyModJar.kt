@@ -69,7 +69,15 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
             check(hasClass(type)) { "Missing $type referenced by $path in $file" }
         }
         if (path == "keel.mixins.json") {
-            val needsPlugin = platform == "forge" && game.fml != null && game.fml in 49..59
+            val needsPlugin = platform == "forge" && game.fml != null && (game.shadeExtras || game.fml in 49..59)
+            if (platform == "forge" && game.shadeExtras) {
+                check(hasClass("dev.keel.internal.mixinextras.MixinExtrasBootstrap")
+                        && !hasClass("com.llamalad7.mixinextras.MixinExtrasBootstrap")
+                        && jar.getEntry("LICENSE_MixinExtras") != null
+                        && jar.getEntry("META-INF/jarjar/metadata.json") == null) {
+                    "Invalid relocated MixinExtras in $file"
+                }
+            }
             val plugin = config["plugin"]
             check(if (needsPlugin) plugin == "dev.keel.mc.mixin.MixinExtrasPlugin" && hasClass(plugin as String)
                   else plugin == null) { "Incorrect MixinExtras bootstrap in $file" }

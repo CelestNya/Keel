@@ -48,6 +48,9 @@
 |---|---|---:|
 | 1.7.10、1.12.2 | Forge | 8 |
 | 1.16.5 | Fabric、Forge | 8 |
+| 1.17 | Fabric | 16 |
+| 1.17.1 | Fabric、Forge | 16 |
+| 1.18～1.20 | Fabric、Forge | 17 |
 | 1.20.1～1.20.4 | Fabric、Forge、NeoForge | 17 |
 | 1.20.5、1.21.2 | Fabric、NeoForge | 21 |
 | 1.20.6、1.21～1.21.1、1.21.3～1.21.11 | Fabric、Forge、NeoForge | 21 |

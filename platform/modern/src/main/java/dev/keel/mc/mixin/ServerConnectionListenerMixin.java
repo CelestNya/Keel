@@ -34,6 +34,14 @@ import java.util.Locale;
 abstract class ServerConnectionListenerMixin implements TerrainSource {
     @Shadow public abstract MinecraftServer getServer();
 
+    //? if <1.18 {
+    /*@Shadow @org.spongepowered.asm.mixin.Final private List<net.minecraft.network.Connection> connections;
+
+    @Override public List<net.minecraft.network.Connection> keel$connections() {
+        return connections;
+    }
+    *///?}
+
     @Unique private final TerrainPool keel$terrainPool = new TerrainPool();
 
     @Override
@@ -86,7 +94,12 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
         server.execute(() -> {
             for (var player : server.getPlayerList().getPlayers()) {
                 if (((ServerListenerAccessor) player.connection).keel$connection().isMemoryConnection()) {
+                    //? if <1.19 {
+                    /*player.sendMessage(new net.minecraft.network.chat.TranslatableComponent("keel.server.udp_hint",
+                            Integer.toString(port)), net.minecraft.Util.NIL_UUID);
+                    *///?} else {
                     player.sendSystemMessage(Component.translatable("keel.server.udp_hint", Integer.toString(port)));
+                    //?}
                     break;
                 }
             }

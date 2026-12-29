@@ -40,7 +40,7 @@ boundaries in [MinecraftApi.kt](build-logic/src/main/kotlin/keel/MinecraftApi.kt
 and expose them as Stonecutter constants in `Targets.kt`. Test both sides of
 each boundary in `MinecraftApiTest`. Keep one-off changes local to the affected
 mixin. The pre-PacketType lookup and pre-batch chunk tracking are selected
-independently. Only the latter needs `src/1.20.1`.
+independently. Versions 1.17 through 1.20.1 use `TrackingOrderMixin`.
 
 `./gradlew build` runs the API boundary tests and checks each finished JAR
 with `verifyModJar`. This verifies the game version, loader registration and
@@ -56,16 +56,17 @@ Use the production JAR and the
   FML remapping. On 1.16.5 use intermediary names for Fabric and SRG for Forge.
   `platform/legacy/src/descriptors` supplies compile-only packet interface names
   for the tracking mixin's array parameters. Keep these classes out of production JARs.
-  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25,
-  4.1.82, 4.1.97, 4.1.115, 4.1.118, 4.2.7, 4.2.15, 4.2.16 and 4.2.19.
+  `:java:netty:check` runs separate JVMs for Netty 4.0.10, 4.1.9, 4.1.25, 4.1.68,
+  4.1.77, 4.1.82, 4.1.97, 4.1.115, 4.1.118, 4.2.7, 4.2.15, 4.2.16 and 4.2.19.
   Verify both a cold login and a return visit to the same endpoint. See the
   [loader checklist](docs/measurement.md#checking-a-loader-build).
 - Modern Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
 - Modern Forge and the remaining NeoForge targets use `build.forge.gradle.kts`.
   Loom provides the vanilla game classes. Match FML and Mixin to the loader's
   userdev configuration. Forge versions before 60 bundle MixinExtras through
-  JarJar. Loom development runs do not launch FML.
-- Forge 47–49 and NeoForge 47 run `remapForge` to translate Mojang member
+  JarJar except Forge 37–39 and 41, which relocate MixinExtras into the mod.
+  Loom development runs do not launch FML.
+- Forge 37–49 and NeoForge 47 run `remapForge` to translate Mojang member
   names and Mixin selectors to SRG. Later FML builds use Mojang names
   directly. Minecraft 26.x uses the unobfuscated Loom plugin. Test the
   final files in `build/libs` with a real loader installation.

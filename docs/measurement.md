@@ -116,7 +116,7 @@ processing and tick scheduling. Compare them with RTT, server tick time and queu
 The client's F3 reconstruction time excludes mesh generation and rendering.
 
 Minecraft 1.20.1 and earlier have no batch acknowledgements. Check the time to first chunk
-and the transformed chunk count instead. On Fabric 1.20.1–1.20.4, packet types without
+and the transformed chunk count instead. On Fabric 1.17–1.20.4, packet types without
 a Keel name can appear under the loader's intermediary class name.
 
 ### Checking a loader build

@@ -25,14 +25,17 @@ final class ChunkHeader {
     private int count;
 
     ChunkHeader(ByteBuf in, boolean compact) {
-        this(in, compact, false);
+        this(in, compact, null);
     }
 
-    ChunkHeader(ByteBuf in, boolean compact, boolean legacy) {
+    ChunkHeader(ByteBuf in, boolean compact, ChunkCache.Format format) {
         varInt(in);
         position = in.readLong();
         boolean biomes = false;
-        if (legacy) {
+        if (format == ChunkCache.Format.BITSET_SECTIONS) {
+            longs(in, varInt(in));
+            biomes = true;
+        } else if (format == ChunkCache.Format.HEIGHTMAPS) {
             biomes = in.readBoolean();
             require(varInt(in) <= 0xffff);
         }
@@ -45,7 +48,7 @@ final class ChunkHeader {
                 array(in, varInt(in));
             }
         } else {
-            // 1.20.1 writes an empty UTF root name. Newer versions omit it.
+            // Through 1.20.1 the game writes an empty UTF root name. Newer versions omit it.
             require(in.readUnsignedByte() == 10);
             if (in.readableBytes() >= 3 && in.getUnsignedShort(in.readerIndex()) == 0) in.skipBytes(2);
             for (int tag = in.readUnsignedByte(); tag != 0; tag = in.readUnsignedByte()) {
@@ -76,13 +79,13 @@ final class ChunkHeader {
     }
 
     static void restore(byte[] literal, boolean compact, int size) {
-        restore(literal, compact, size, false);
+        restore(literal, compact, size, null);
     }
 
-    static void restore(byte[] literal, boolean compact, int size, boolean legacy) {
+    static void restore(byte[] literal, boolean compact, int size, ChunkCache.Format format) {
         ByteBuf in = Unpooled.wrappedBuffer(literal);
         try {
-            ChunkHeader header = new ChunkHeader(in, compact, legacy);
+            ChunkHeader header = new ChunkHeader(in, compact, format);
             require(header.flags != 0 && !in.isReadable() && header.sectionBytes <= size - literal.length);
             header.transform(literal, true);
         } catch (IndexOutOfBoundsException | IllegalArgumentException invalid) {

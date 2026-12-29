@@ -234,7 +234,11 @@ public final class KeelCommand {
         if (listener == null) {
             return result;
         }
+        //? if <1.18 {
+        /*List<Connection> connections = ((TerrainSource) listener).keel$connections();
+        *///?} else {
         List<Connection> connections = listener.getConnections();
+        //?}
         synchronized (connections) {
             for (Connection connection : connections) {
                 ConnectionMetrics metrics = ConnectionMetrics.of(((ConnectionAccessor) connection).keel$channel());
@@ -264,6 +268,12 @@ public final class KeelCommand {
     }
 
     private static void reply(CommandSourceStack source, String text) {
+        //? if <1.19 {
+        /*source.sendSuccess(new net.minecraft.network.chat.TextComponent(text), false);
+        *///?} else if <1.20 {
+        /*source.sendSuccess(Component.literal(text), false);
+        *///?} else {
         source.sendSuccess(() -> Component.literal(text), false);
+        //?}
     }
 }

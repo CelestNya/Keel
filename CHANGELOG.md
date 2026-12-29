@@ -2,7 +2,7 @@
 
 ## 0.1.0 — Unreleased
 
-Keel builds [74 Minecraft and loader combinations](README.md#version-and-protocol-support).
+Keel builds [95 Minecraft and loader combinations](README.md#version-and-protocol-support).
 New targets and all NeoForge builds are experimental.
 
 ### Connections and compression

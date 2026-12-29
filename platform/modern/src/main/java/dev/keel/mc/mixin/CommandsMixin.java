@@ -2,7 +2,9 @@ package dev.keel.mc.mixin;
 
 import com.mojang.brigadier.CommandDispatcher;
 import dev.keel.mc.command.KeelCommand;
+//? if >=1.19 {
 import net.minecraft.commands.CommandBuildContext;
+//?}
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import org.spongepowered.asm.mixin.Final;
@@ -27,7 +29,7 @@ abstract class CommandsMixin {
     private CommandDispatcher<CommandSourceStack> dispatcher;
 
     @Inject(method = "<init>", at = @At("TAIL"))
-    private void keel$register(Commands.CommandSelection selection, CommandBuildContext context, CallbackInfo ci) {
+    private void keel$register(CallbackInfo ci) {
         KeelCommand.register(dispatcher);
     }
     //?}

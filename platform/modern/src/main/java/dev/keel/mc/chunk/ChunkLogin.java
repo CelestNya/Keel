@@ -34,7 +34,14 @@ public final class ChunkLogin {
         } else if (packet instanceof ServerboundHelloPacket hello) {
             String host = channel.attr(SCOPE).get();
             if (host != null) {
+                //? if <1.19 {
+                /*var profile = hello.getGameProfile();
+                channel.attr(SCOPE).set(host + "/" + profile.getId() + "/" + profile.getName());
+                *///?} else if <1.19.1 {
+                /*channel.attr(SCOPE).set(host + "/" + hello.name());
+                *///?} else {
                 channel.attr(SCOPE).set(host + "/" + hello.profileId() + "/" + hello.name());
+                //?}
             }
         }
         //? if configuration {

@@ -1,10 +1,12 @@
 package dev.keel.mc.client;
 
 import net.minecraft.client.Minecraft;
+//? if >=1.20 {
 //? if extracthud {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
 *///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+//?}
 //?}
 //? if utilpackage {
 /*import net.minecraft.util.Util;
@@ -17,7 +19,9 @@ public final class RecoveryOverlay {
     private String message;
     private boolean retrying;
 
-    //? if extracthud {
+    //? if <1.20 {
+    /*public void render(PoseGraphics graphics) {
+    *///?} else if extracthud {
     /*public void render(GuiGraphicsExtractor graphics) {
     *///?} else {
     public void render(GuiGraphics graphics) {

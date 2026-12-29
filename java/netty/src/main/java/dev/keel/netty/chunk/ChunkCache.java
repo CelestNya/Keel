@@ -22,7 +22,8 @@ import java.util.concurrent.RejectedExecutionException;
 public final class ChunkCache {
     /** Local packet layout. The decoder receives the exact ranges chosen by the encoder. */
     public enum Format {
-        NAMED_NBT, NBT, FIXED_PALETTES, COMPACT, BLOCK_BIOMES, ANVIL, BULK, PALETTED, HEIGHTMAPS, LIGHT_MASKS
+        NAMED_NBT, NBT, FIXED_PALETTES, COMPACT, BLOCK_BIOMES, ANVIL, BULK, PALETTED, HEIGHTMAPS, LIGHT_MASKS,
+        BITSET_SECTIONS, BITSET_LIGHT
     }
 
     static final int HEADER = 5 + 2 * Integer.BYTES + Short.BYTES;

@@ -437,11 +437,13 @@ at most 4096 bytes. It contains exactly the packet ID VarInt, chunk x and z
 length to fit the rest of the reconstructed packet. Use nonnegative VarInts
 of at most five bytes and validate every count against the available bytes.
 
-- **1.16.5 and 1.20.1–1.21.4** use an NBT compound (10) of long arrays (12), each with
+- **1.16.5–1.21.4** use an NBT compound (10) of long arrays (12), each with
   a u16 name length, name bytes, i32 word count and big-endian words. End
-  with tag zero. 1.16.5 and 1.20.1 include an empty root name (two zero bytes after tag 10).
+  with tag zero. Versions through 1.20.1 include an empty root name (two zero bytes after tag 10).
   For 1.16.5 the first literal also includes the flag, mask and optional biome array
   described in [Java 8 packet layouts](#java-8-packet-layouts).
+  On 1.17 and 1.17.1 the section mask is a VarInt count of 64-bit words
+  after the coordinates. A counted array of biome VarInts follows the NBT.
 - **1.21.5–26.4** use a VarInt map count followed by numeric ID VarInts, each followed
   by a VarInt word count and big-endian words.
 

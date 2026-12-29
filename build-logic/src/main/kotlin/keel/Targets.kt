@@ -1,6 +1,6 @@
 package keel
 
-enum class Terrain { ANVIL, PALETTED, HEIGHTMAPS, NAMED_NBT, NBT, FIXED_PALETTES, COMPACT, BLOCK_BIOMES }
+enum class Terrain { ANVIL, PALETTED, HEIGHTMAPS, BITSET_SECTIONS, NAMED_NBT, NBT, FIXED_PALETTES, COMPACT, BLOCK_BIOMES }
 
 /** Shared inputs for settings, Stonecutter preprocessing and mod packaging. */
 data class Game(
@@ -21,6 +21,7 @@ data class Game(
     val loginOptions: Boolean = false,
     val binaryPatches: Boolean = false,
 ) {
+    val shadeExtras get() = fml in listOf(37, 38, 39, 41)
     val api = MinecraftApi(minecraft)
     val controller get() = if (java == 8) "legacy" else "modern"
     val netty40 get() = netty?.startsWith("4.0.") == true
@@ -64,6 +65,7 @@ data class Game(
 }
 
 private val forge = listOf("forge")
+private val fabricForge = listOf("fabric", "forge")
 private val fabricAndNeo = listOf("fabric", "neoforge")
 private val allLoaders = listOf("fabric", "forge", "neoforge")
 
@@ -71,6 +73,17 @@ val games = listOf(
     Game("1.7.10", forge, 8, Terrain.ANVIL, netty = "4.0.10", launchWrapper = true, cpwFml = true),
     Game("1.12.2", forge, 8, Terrain.PALETTED, netty = "4.1.9", launchWrapper = true),
     Game("1.16.5", listOf("forge", "fabric"), 8, Terrain.HEIGHTMAPS, netty = "4.1.25"),
+    Game("1.17", listOf("fabric"), 16, Terrain.BITSET_SECTIONS),
+    Game("1.17.1", fabricForge, 16, Terrain.BITSET_SECTIONS, fml = 37, packFormat = 7, mcp = "1.17.1-20210706.113038"),
+    Game("1.18", fabricForge, 17, Terrain.NAMED_NBT, fml = 38, packFormat = 8, mcp = "1.18-20211130.085255"),
+    Game("1.18.1", fabricForge, 17, Terrain.NAMED_NBT, fml = 39, packFormat = 8, mcp = "1.18.1-20211210.034407"),
+    Game("1.18.2", fabricForge, 17, Terrain.NAMED_NBT, fml = 40, packFormat = 8, mcp = "1.18.2-20220404.173914"),
+    Game("1.19", fabricForge, 17, Terrain.NAMED_NBT, fml = 41, packFormat = 9, mcp = "1.19-20220607.102129"),
+    Game("1.19.1", fabricForge, 17, Terrain.NAMED_NBT, fml = 42, packFormat = 9, mcp = "1.19.1-20220727.212338"),
+    Game("1.19.2", fabricForge, 17, Terrain.NAMED_NBT, fml = 43, packFormat = 9, mcp = "1.19.2-20220805.130853"),
+    Game("1.19.3", fabricForge, 17, Terrain.NAMED_NBT, fml = 44, packFormat = 12, mcp = "1.19.3-20221207.122022"),
+    Game("1.19.4", fabricForge, 17, Terrain.NAMED_NBT, fml = 45, packFormat = 13, mcp = "1.19.4-20230314.122934"),
+    Game("1.20", fabricForge, 17, Terrain.NAMED_NBT, fml = 46, packFormat = 15, mcp = "1.20-20230608.053357"),
     Game("1.20.1", allLoaders, 17, Terrain.NAMED_NBT, fml = 47, packFormat = 15, mcp = "1.20.1-20230612.114412"),
     Game("1.20.2", allLoaders, 17, Terrain.NBT, fml = 48, packFormat = 18, mcp = "1.20.2-20230921.100330"),
     Game("1.20.3", allLoaders, 17, Terrain.NBT, fml = 49, packFormat = 22, mcp = "1.20.3-20231205.124940"),

@@ -12,7 +12,12 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.protocol.Packet;
+//? if <1.18 {
+/*import net.minecraft.network.protocol.game.ClientboundLevelChunkPacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
+*///?} else {
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+//?}
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -54,6 +59,14 @@ abstract class PacketEncoderMixin {
             PayloadCache cache = PayloadCache.of(ctx.channel());
             if (cache != null && cache.encode(out, KeelMod.config().publicChannels())) return;
         }
+        //? if <1.18 {
+        /*if (packet instanceof ClientboundLevelChunkPacket) {
+            ChunkCache.encode(ctx.channel(), out, 0, 0, ChunkCache.Format.BITSET_SECTIONS);
+        } else if (packet instanceof ClientboundLightUpdatePacket light) {
+            ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(),
+                    ChunkCache.Format.BITSET_LIGHT);
+        }
+        *///?} else {
         if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
             //? if terrain_block_biomes {
             /*var format = ChunkCache.Format.BLOCK_BIOMES;
@@ -74,6 +87,7 @@ abstract class PacketEncoderMixin {
             ChunkCache.encode(ctx.channel(), out, light.getSkyUpdates().size(), light.getBlockUpdates().size(), format);
             //?}
         }
+        //?}
         PlayCompression.encode(ctx.channel(), name, out);
     }
 }

@@ -28,6 +28,9 @@ abstract class ConnectionPipelineMixin {
         if (!isMemoryConnection()) {
             boolean server = getReceiving() == PacketFlow.SERVERBOUND;
             ConnectionMetrics.install(ctx.channel(), server, KeelMod.config().serverTrafficSupported());
+            //? if <1.18 {
+            /*ChunkCache.format(ctx.channel(), ChunkCache.Format.BITSET_SECTIONS);
+            *///?}
             ChunkCache.install(ctx.channel(), server, "splitter");
             PlayCompression.install(ctx.channel(), server, "splitter");
             TrafficFeed.install(ctx.channel(), server);

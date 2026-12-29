@@ -7,4 +7,8 @@ public interface TerrainSource {
     TerrainPool keel$terrainPool();
 
     String keel$udpPorts();
+
+    //? if <1.18 {
+    /*java.util.List<net.minecraft.network.Connection> keel$connections();
+    *///?}
 }

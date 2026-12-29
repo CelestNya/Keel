@@ -121,7 +121,7 @@ first compressed frame arrived together. A channel owns one native session.
 Pending write promises follow their compressed batches through Netty's
 coalescing queue. The queue drains at 256 KiB or flush without a timer.
 
-With Fabric Networking API on 1.20.1–26.3, the first
+With Fabric Networking API on 1.17–26.3, the first
 query tick can enable zlib before Minecraft verifies login. The optional
 Fabric hook starts negotiation before this tick. Both login sites share
 one result, including a decline. An active Keel session skips the early
@@ -176,7 +176,11 @@ the next sender. Active senders always have separate buffers.
 
 ### Semantic ranges
 
-`ChunkLayout` scans a view of the encoded packet. It skips the heightmap
+On 1.17 and 1.17.1, `ChunkLayout` counts the sections in the BitSet,
+skips the biome array and reads block palettes. Separate light packets
+carry four BitSets and two counted lists of light layers.
+
+From 1.18, `ChunkLayout` scans a view of the combined packet. It skips the heightmap
 long arrays and walks the block-state and biome palettes of each vertical
 section. It preserves 1.20.1's trailing zero padding. From 1.21.5, the
 palette width determines the packed array size. A single-value section can
@@ -268,7 +272,7 @@ CRC and reconstruction budget apply to all formats.
 
 ### Cross-login snapshots
 
-After login acknowledgement (on 1.20.1, when the client receives the play login packet), `ChunkLogin` scopes a client file by game
+After login acknowledgement (on 1.17–1.20.1, when the client receives the play login packet), `ChunkLogin` scopes a client file by game
 protocol, requested host and port, resolved endpoint and player identity.
 Each dimension has its own snapshot scope.
 Changing dimension saves the old selection and discards stale read callbacks.
@@ -318,7 +322,7 @@ to skip both disk operations and manifest transmission.
 
 ### Scheduling
 
-On 1.20.1, `TrackingOrderMixin` sorts newly tracked positions by distance and
+On 1.17–1.20.1, `TrackingOrderMixin` sorts newly tracked positions by distance and
 view direction during join and movement. Unloads keep their normal order, and
 the server completes all additions before the tracking call returns. That
 protocol has no chunk batch ACK. The following batch policies apply to later targets.

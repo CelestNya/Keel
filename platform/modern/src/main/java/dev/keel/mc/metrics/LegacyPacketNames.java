@@ -16,7 +16,11 @@ final class LegacyPacketNames {
         @Override protected String computeValue(Class<?> type) {
             // The HUD starts accounting for vanilla zlib at login success.
             if (type == ClientboundGameProfilePacket.class) return "game_profile";
+            //? if <1.18 {
+            /*if (type == ClientboundLevelChunkPacket.class) return "level_chunk_with_light";
+            *///?} else {
             if (type == ClientboundLevelChunkWithLightPacket.class) return "level_chunk_with_light";
+            //?}
             if (type == ClientboundLightUpdatePacket.class) return "light_update";
             if (type == ClientboundBlockEntityDataPacket.class) return "block_entity_data";
             if (type == ClientboundBlockUpdatePacket.class) return "block_update";

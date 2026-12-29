@@ -148,7 +148,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                     }
                     bytes = new byte[length];
                     in.readBytes(bytes);
-                    ChunkHeader.restore(bytes, (flags & ChunkHeader.COMPACT) != 0, size, format == ChunkCache.Format.HEIGHTMAPS);
+                    ChunkHeader.restore(bytes, (flags & ChunkHeader.COMPACT) != 0, size, format);
                     dictionary.acceptLiteral(bytes);
                 } else if (bytes == null) {
                     bytes = readBlock(in, length, descriptor, id);

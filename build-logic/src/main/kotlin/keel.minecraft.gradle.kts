@@ -18,7 +18,7 @@ val javaVersion = game.java
 // Forge's Mixin 0.8.5 and 0.8.7 do not define JAVA_21 and JAVA_25 respectively.
 val mixinJava = when {
     platform != "forge" || game.fml == null -> javaVersion
-    game.fml <= 50 -> 17
+    game.fml <= 50 -> minOf(javaVersion, 17)
     else -> 21
 }
 val netty40 = game.netty40
@@ -30,11 +30,11 @@ base.archivesName = modId
 // Stonecutter supplies src/main. Only add the selected loader's entrypoint and resources.
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
+    if (platform != "fabric") java.exclude("**/ClientLanguageMixin.java")
     if (game.api.packetTypes) java.exclude("**/LegacyPacketNames.java")
     if (trackingOrder) {
         java.exclude("**/PlayerChunkSenderMixin.java", "**/ChunkMapMixin.java")
-        java.srcDir(project.parent!!.layout.projectDirectory.dir("src/${game.minecraft}/java"))
-    }
+    } else if (game.controller == "modern") java.exclude("**/TrackingOrderMixin.java")
     resources.srcDir(loaderSources.dir("resources"))
 }
 
@@ -62,7 +62,7 @@ val metadata = mutableMapOf(
     "loader" to property("deps.loader_range"),
     "java" to javaVersion,
     "mixinJava" to mixinJava,
-    "mixinPlugin" to if (platform == "forge" && game.fml != null && game.fml in 49..59)
+    "mixinPlugin" to if (platform == "forge" && game.fml != null && (game.shadeExtras || game.fml in 49..59))
         "\"plugin\": \"dev.keel.mc.mixin.MixinExtrasPlugin\"," else "",
     "fabricLoginMixin" to if (game.loginOptions) "" else "\"FabricLoginMixin\"",
     "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",

@@ -13,6 +13,10 @@ current builds. Use the exact game version listed for your loader.
 
 ## Build validation
 
+The 1.17–1.20 builds are experimental. They cover 11 Fabric and 10 Forge
+targets. Forge starts at 1.17.1 for this series. These builds have automated
+checks only and are outside the Windows loopback results below.
+
 The 1.20.1–26.4 matrix includes 24 Fabric, 22 Forge and 24 NeoForge builds.
 The [Forge repository](https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json)
 lists no 1.20.5 or 1.21.2 release. Each build targets one exact game version,
@@ -46,6 +50,17 @@ ending in `+1.21.1-fabric.jar`.
 | 1.7.10 | 8 | — | 10.13.4.1614 | — |
 | 1.12.2 | 8 | — | 14.23.5.2864 | — |
 | 1.16.5 | 8 | ≥ 0.17.3 | 36.2.42 | — |
+| 1.17 | 16 | ≥ 0.17.3 | — | — |
+| 1.17.1 | 16 | ≥ 0.17.3 | ≥ 37.1.1, < 38 | — |
+| 1.18 | 17 | ≥ 0.17.3 | ≥ 38.0.17, < 39 | — |
+| 1.18.1 | 17 | ≥ 0.17.3 | ≥ 39.1.2, < 40 | — |
+| 1.18.2 | 17 | ≥ 0.17.3 | ≥ 40.3.11, < 41 | — |
+| 1.19 | 17 | ≥ 0.17.3 | ≥ 41.1.0, < 42 | — |
+| 1.19.1 | 17 | ≥ 0.17.3 | ≥ 42.0.9, < 43 | — |
+| 1.19.2 | 17 | ≥ 0.17.3 | ≥ 43.5.1, < 44 | — |
+| 1.19.3 | 17 | ≥ 0.17.3 | ≥ 44.1.23, < 45 | — |
+| 1.19.4 | 17 | ≥ 0.17.3 | ≥ 45.4.1, < 46 | — |
+| 1.20 | 17 | ≥ 0.17.3 | ≥ 46.0.14, < 47 | — |
 | 1.20.1 | 17 | ≥ 0.15.0 | ≥ 47.4.23, < 48 | 47.1.106 |
 | 1.20.2 | 17 | ≥ 0.17.3 | ≥ 48.1.0, < 49 | 20.2.93 |
 | 1.20.3 | 17 | ≥ 0.17.3 | ≥ 49.0.2, < 50 | 20.3.8-beta |
@@ -81,6 +96,17 @@ The protocol numbers below identify Minecraft Java Edition versions.
 | 1.7.10 | 5 | Forge | 8 | Anvil, single and bulk chunks including wide GTNH layers | Per-player bulk list | No |
 | 1.12.2 | 340 | Forge | 8 | Palettes with inline light | Shared load and send queues | No |
 | 1.16.5 | 754 | Fabric, Forge | 8 | Named NBT heightmaps, masked light packets | Newly tracked positions | No |
+| 1.17 | 755 | Fabric | 16 | BitSet section mask, separate light packets | Newly tracked positions | No |
+| 1.17.1 | 756 | Fabric, Forge | 16 | BitSet section mask, separate light packets | Newly tracked positions | No |
+| 1.18 | 757 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.18.1 | 757 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.18.2 | 758 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.19 | 759 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.19.1 | 760 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.19.2 | 760 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.19.3 | 761 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.19.4 | 762 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
+| 1.20 | 763 | Fabric, Forge | 17 | Named NBT heightmaps | Newly tracked positions | No |
 | 1.20.1 | 763 | Fabric, Forge, NeoForge | 17 | Named NBT heightmaps | Newly tracked positions | No |
 | 1.20.2 | 764 | Fabric, Forge, NeoForge | 17 | Unnamed NBT heightmaps | Pending batches | Yes |
 | 1.20.3 | 765 | Fabric, Forge, NeoForge | 17 | Unnamed NBT heightmaps | Pending batches | Yes |

@@ -76,7 +76,8 @@ final class ChunkLayout {
     static TerrainCell cell(ByteBuf packet, ChunkCache.Format legacy) {
         ByteBuf header = packet.slice();
         int id = varInt(header);
-        if (legacy == ChunkCache.Format.HEIGHTMAPS && id == 0x23) {
+        if ((legacy == ChunkCache.Format.HEIGHTMAPS && id == 0x23)
+                || (legacy == ChunkCache.Format.BITSET_SECTIONS && id == 0x25)) {
             return TerrainCell.at(signedVarInt(header), signedVarInt(header));
         }
         if (legacy == ChunkCache.Format.ANVIL && id == 0x26 && header.readableBytes() >= 19) {
@@ -93,7 +94,20 @@ final class ChunkLayout {
     private static ChunkLayout read(ByteBuf in, int sky, int block, ChunkCache.Format format) {
         if (format == ChunkCache.Format.ANVIL || format == ChunkCache.Format.BULK
                 || format == ChunkCache.Format.PALETTED || format == ChunkCache.Format.HEIGHTMAPS
-                || format == ChunkCache.Format.LIGHT_MASKS) return legacy(in, format);
+                || format == ChunkCache.Format.BITSET_SECTIONS || format == ChunkCache.Format.LIGHT_MASKS) return legacy(in, format);
+        if (format == ChunkCache.Format.BITSET_LIGHT) {
+            ChunkLayout layout = new ChunkLayout();
+            varInt(in);
+            layout.legacyPosition = (long) signedVarInt(in) << 32 | (signedVarInt(in) & 0xffffffffL);
+            in.skipBytes(1);
+            for (int i = 0; i < 4; i++) longs(in, varInt(in));
+            layout.append(in.readerIndex(), false);
+            require(sky >= 0 && sky <= 256 && block >= 0 && block <= 256);
+            light(layout, in, sky);
+            light(layout, in, block);
+            require(!in.isReadable());
+            return layout;
+        }
         boolean blockBiomes = format == ChunkCache.Format.BLOCK_BIOMES;
         boolean fluidCount = blockBiomes || format == ChunkCache.Format.COMPACT;
         boolean compact = fluidCount || format == ChunkCache.Format.FIXED_PALETTES;
@@ -185,7 +199,8 @@ final class ChunkLayout {
             return layout;
         }
         layout.legacyPosition = in.readLong();
-        boolean full = in.readBoolean();
+        boolean bitSet = format == ChunkCache.Format.BITSET_SECTIONS;
+        boolean full = bitSet || in.readBoolean();
         if (format == ChunkCache.Format.ANVIL) {
             in.skipBytes(4);
             int length = in.readInt();
@@ -196,18 +211,24 @@ final class ChunkLayout {
         }
         int mask = varInt(in);
         require(mask <= 0xffff);
-        boolean maps = format == ChunkCache.Format.HEIGHTMAPS;
+        int sectionCount = Integer.bitCount(mask);
+        if (bitSet) {
+            require(mask <= 4);
+            sectionCount = 0;
+            for (int i = 0; i < mask; i++) sectionCount += Long.bitCount(in.readLong());
+        }
+        boolean maps = bitSet || format == ChunkCache.Format.HEIGHTMAPS;
         int length;
         if (maps) {
             in.readerIndex(0);
-            layout.header = new ChunkHeader(in, false, true);
+            layout.header = new ChunkHeader(in, false, format);
             length = layout.header.sectionBytes;
         } else length = varInt(in);
         require(length > 0 && length <= in.readableBytes());
         layout.append(in.readerIndex(), false);
         ByteBuf sections = in.readSlice(length);
         if (maps) {
-            for (int i = 0; i < Integer.bitCount(mask); i++) {
+            for (int i = 0; i < sectionCount; i++) {
                 int start = sections.readerIndex();
                 sections.skipBytes(2);
                 int packed = palette(sections, 8, 0);

@@ -1,6 +1,6 @@
 import keel.gameFor
 
-// Stonecutter controller for the modern (1.20.1+) Minecraft platforms.
+// Stonecutter controller for the modern (1.17+) Minecraft platforms.
 plugins {
     id("dev.kikugie.stonecutter")
     id("keel.minecraft") apply false

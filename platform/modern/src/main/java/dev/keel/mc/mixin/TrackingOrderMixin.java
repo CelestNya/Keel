@@ -5,11 +5,17 @@ import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.keel.core.chunk.ChunkPriority;
 import dev.keel.mc.KeelMod;
 import dev.keel.netty.KeelSession;
+//? if <1.18 {
+/*import net.minecraft.network.protocol.Packet;
+*///?} else {
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+//?}
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+//? if >=1.18 {
 import org.apache.commons.lang3.mutable.MutableObject;
+//?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -22,17 +28,29 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** 1.20.1 sends immediately, without batch ACKs. Sort new tracking requests within this call only. */
+/** Before 1.20.2 the server sends immediately, without batch ACKs. Sort new tracking requests within this call only. */
 @Mixin(ChunkMap.class)
 abstract class TrackingOrderMixin {
     @Shadow protected abstract void updateChunkTracking(ServerPlayer player, ChunkPos pos,
+            //? if <1.18 {
+            /*Packet<?>[] packet, boolean before, boolean after);
+            *///?} else {
             MutableObject<ClientboundLevelChunkWithLightPacket> packet, boolean before, boolean after);
+            //?}
 
     // Keep additions local to this invocation: a tracking callback can move another player.
     @Redirect(method = {"updatePlayerStatus", "move"}, at = @At(value = "INVOKE",
+            //? if <1.18 {
+            /*target = "Lnet/minecraft/server/level/ChunkMap;updateChunkTracking(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/ChunkPos;[Lnet/minecraft/network/protocol/Packet;ZZ)V"))
+            *///?} else {
             target = "Lnet/minecraft/server/level/ChunkMap;updateChunkTracking(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/ChunkPos;Lorg/apache/commons/lang3/mutable/MutableObject;ZZ)V"))
+            //?}
     private void keel$track(ChunkMap map, ServerPlayer player, ChunkPos pos,
+            //? if <1.18 {
+            /*Packet<?>[] packet, boolean before, boolean after,
+            *///?} else {
             MutableObject<ClientboundLevelChunkWithLightPacket> packet, boolean before, boolean after,
+            //?}
             @Share("additions") LocalRef<List<ChunkPos>> additions) {
         if (!before && after && KeelMod.config().prioritizeChunks()) {
             var connection = ((ServerListenerAccessor) player.connection).keel$connection();
@@ -63,6 +81,10 @@ abstract class TrackingOrderMixin {
         var look = player.getLookAngle();
         var order = new ChunkPriority(center.x, center.z, look.x, look.z);
         positions.sort(Comparator.comparingDouble(pos -> order.score(pos.x, pos.z)));
+        //? if <1.18 {
+        /*for (var pos : positions) updateChunkTracking(player, pos, new Packet<?>[2], false, true);
+        *///?} else {
         for (var pos : positions) updateChunkTracking(player, pos, new MutableObject<>(), false, true);
+        //?}
     }
 }

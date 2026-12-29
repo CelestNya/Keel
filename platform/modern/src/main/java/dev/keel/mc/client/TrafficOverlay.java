@@ -11,10 +11,12 @@ import dev.keel.netty.TrafficTable;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+//? if >=1.20 {
 //? if extracthud {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
 *///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+//?}
 //?}
 //? if utilpackage {
 /*import net.minecraft.util.Util;
@@ -66,7 +68,9 @@ public final class TrafficOverlay {
         return key.equals(translated) ? FALLBACK.get(Minecraft.getInstance().options.languageCode, key, args) : translated;
     }
 
-    //? if extracthud {
+    //? if <1.20 {
+    /*public void render(PoseGraphics graphics) {
+    *///?} else if extracthud {
     /*public void render(GuiGraphicsExtractor graphics) {
     *///?} else {
     public void render(GuiGraphics graphics) {

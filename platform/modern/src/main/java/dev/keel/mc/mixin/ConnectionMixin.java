@@ -14,7 +14,11 @@ import java.net.InetAddress;
 /** Reuse the fully configured vanilla bootstrap for TCP fallback and its initializer for QUIC. */
 @Mixin(Connection.class)
 abstract class ConnectionMixin {
+    //? if <1.20.1 {
+    /*@Redirect(method = "connectToServer", at = @At(value = "INVOKE",
+    *///?} else {
     @Redirect(method = "connect", at = @At(value = "INVOKE",
+    //?}
             target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;",
             remap = false))
     private static ChannelFuture keel$connect(Bootstrap tcp, InetAddress address, int port) {

@@ -70,7 +70,7 @@ class MixinTargetTest {
         var hook = hook("GuiMixin", "keel$renderOverlays");
         var method = selector(hook);
         // SRG targets compile against vanilla. ForgeGui overrides Gui.render in production.
-        if (method.equals("m_280421_")) method = "render";
+        if (method.equals("m_280421_") || method.equals("m_93030_")) method = "render";
         var gui = read(MixinTargetTest.class.getResource("/net/minecraft/client/gui/Hud.class") == null
                 ? "net/minecraft/client/gui/Gui" : "net/minecraft/client/gui/Hud");
         var args = Type.getArgumentTypes(hook.desc);
@@ -91,6 +91,13 @@ class MixinTargetTest {
         var format = Arrays.stream(encoder.instructions.toArray())
                 .filter(i -> i instanceof FieldInsnNode field && field.owner.equals("dev/keel/netty/chunk/ChunkCache$Format"))
                 .map(i -> ((FieldInsnNode) i).name).findFirst().orElseThrow();
+        if (format.equals("BITSET_SECTIONS")) {
+            var packet = read("net/minecraft/network/protocol/game/ClientboundLevelChunkPacket");
+            assertTrue(packet.fields.stream().anyMatch(field -> field.name.equals("availableSections")
+                    && field.desc.equals("Ljava/util/BitSet;")));
+            assertEquals(1, writerCalls("PalettedContainer", "writeLongArray"));
+            return;
+        }
         boolean fluid = format.equals("COMPACT") || format.equals("BLOCK_BIOMES");
         boolean fixed = fluid || format.equals("FIXED_PALETTES");
         assertEquals(fluid ? 2 : 1, writerCalls("LevelChunkSection", "writeShort"), format);

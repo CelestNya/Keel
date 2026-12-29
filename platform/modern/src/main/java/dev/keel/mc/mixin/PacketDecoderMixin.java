@@ -35,7 +35,14 @@ abstract class PacketDecoderMixin {
         ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
         if (metrics != null && !out.isEmpty() && out.get(out.size() - 1) instanceof Packet) {
             Packet<?> packet = (Packet<?>) out.get(out.size() - 1);
-            //? if !configuration {
+            //? if <1.18 {
+            /*if (packet instanceof ClientboundLoginPacket login) {
+                dev.keel.mc.chunk.ChunkLogin.start(ctx.channel());
+                ChunkCache.dimension(ctx.channel(), login.getDimension().location().toString());
+            } else if (packet instanceof ClientboundRespawnPacket respawn) {
+                ChunkCache.dimension(ctx.channel(), respawn.getDimension().location().toString());
+            }
+            *///?} else if !configuration {
             /*if (packet instanceof ClientboundLoginPacket login) {
                 dev.keel.mc.chunk.ChunkLogin.start(ctx.channel());
                 ChunkCache.dimension(ctx.channel(), login.dimension().location().toString());
