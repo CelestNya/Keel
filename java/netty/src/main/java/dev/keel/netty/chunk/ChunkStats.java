@@ -3,9 +3,9 @@ package dev.keel.netty.chunk;
 /** One event-loop writer. Readers on other threads may observe slightly stale counters. */
 public final class ChunkStats {
     // Consumed synchronously by the packet observer on this event loop.
-    int originalBulkSize;
+    int originalAnvilSize;
 
-    public int originalBulkSize() { return originalBulkSize; }
+    public int originalAnvilSize() { return originalAnvilSize; }
 
     private volatile long packets;
     private volatile long blocks;

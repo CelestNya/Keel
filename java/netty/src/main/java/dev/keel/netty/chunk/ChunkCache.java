@@ -127,9 +127,7 @@ public final class ChunkCache {
     }
 
     private void announce(Channel channel, List<TerrainRange> entries) {
-        // Forge TCP keeps vanilla packet compression. Feed it a complete, unframed record.
-        boolean compressed = channel.pipeline().get("compress") != null;
-        ChannelHandlerContext ctx = channel.pipeline().context(compressed ? "encoder" : "prepender");
+        ChannelHandlerContext ctx = channel.pipeline().context("prepender");
         if (ctx == null) ctx = channel.pipeline().context(ChunkDecoder.class);
         if (ctx == null || !channel.isActive()) {
             return;
@@ -137,14 +135,12 @@ public final class ChunkCache {
         byte[] ids = TerrainManifest.identifiers(entries);
         int length = 5 + ids.length;
         ByteBuf frame = ctx.alloc().buffer(length + 3);
-        if (!compressed) {
-            int value = length;
-            while (value >= 128) {
-                frame.writeByte(value | 128);
-                value >>>= 7;
-            }
-            frame.writeByte(value);
+        int value = length;
+        while (value >= 128) {
+            frame.writeByte(value | 128);
+            value >>>= 7;
         }
+        frame.writeByte(value);
         frame.writeInt(-1).writeByte(15);
         frame.writeBytes(ids);
         stats.manifest(length);
@@ -157,9 +153,10 @@ public final class ChunkCache {
         if (cache != null && cache.manifest != null && eligible(packet.readableBytes())) {
             long started = System.nanoTime();
             ChunkLayout layout = null;
-            if (format == Format.BULK && supportsLayers(channel)) {
+            if ((format == Format.BULK || (format == Format.ANVIL
+                    && KeelSession.supports(channel, NativeSession.CAPABILITY_SINGLE_LAYERS))) && supportsLayers(channel)) {
                 if (cache.layers == null) cache.layers = new AnvilLayers();
-                layout = cache.layers.pack(packet);
+                layout = format == Format.BULK ? cache.layers.pack(packet) : cache.layers.packSingle(packet);
             }
             if (layout == null) layout = ChunkLayout.parse(packet, skyLayers, blockLayers, format);
             if (layout == null) return;

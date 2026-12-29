@@ -1,7 +1,9 @@
 package dev.keel.netty;
 
 import dev.keel.core.chunk.BatchFeedback;
+import dev.keel.core.config.KeelConfig;
 import dev.keel.core.log.KeelLog;
+import dev.keel.core.nativeio.NativeSession;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
@@ -68,6 +70,8 @@ public final class ConnectionMetrics {
     private final VanillaTraffic vanillaTx;
     private volatile long streamBytesSent;
     private volatile long streamBytesReceived;
+    private int originalTileBytes;
+    private long nextPressureSample;
     private volatile long lastInteraction;
     private volatile long tcpQueryNanos;
     private volatile String tcpFallback;
@@ -171,6 +175,26 @@ public final class ConnectionMetrics {
         return last != 0 && System.nanoTime() - last < TimeUnit.MILLISECONDS.toNanos(holdMillis);
     }
 
+    /** Without batch ACKs use the transport's current queue and RTT, at most once per tick. */
+    public void sampleTerrainPressure(KeelConfig config) {
+        QuicChannel quic = quic();
+        if (quic == null || !quic.supports(NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION)) return;
+        if (config.interactionAware() && interacting(config.interactionHoldMillis())) {
+            quic.setBandwidthLimited(false);
+            return;
+        }
+        long now = System.nanoTime();
+        if (now - nextPressureSample < 0 && nextPressureSample != 0) return;
+        nextPressureSample = now + 50000000L;
+        QuicStats stats = quic.quicStats();
+        quic.setBandwidthLimited(stats != null && !stats.recovering() && terrainPressure(stats.queuedBytes(),
+                stats.minRttMicros(), stats.rttMicros(), config.targetQueueMillis()));
+    }
+
+    static boolean terrainPressure(long queued, long minimum, long rtt, int targetMillis) {
+        return queued >= 3072 || minimum > 0 && rtt - minimum > targetMillis * 500L;
+    }
+
     /** Server thread only, shared between tracking and the corresponding sender. */
     public BatchFeedback trackBatches() {
         if (feedback == null) feedback = new BatchFeedback();
@@ -206,6 +230,9 @@ public final class ConnectionMetrics {
         return tcpQueryNanos;
     }
 
+    /** Original compressed size before reconstructing the local protocol 5 gzip member. */
+    public void originalTileBytes(int length) { originalTileBytes = length; }
+
     private void packet(boolean sent, String type, ByteBuf buf, int index, int length) {
         PacketCounter counter = packets.get(type);
         if (counter == null) {
@@ -214,9 +241,13 @@ public final class ConnectionMetrics {
         // Protocol 5 uses a local stored zlib stream for Minecraft. Charge the original
         // compressed packet to the HUD, but record actual readable bytes in traces.
         int measured = length;
-        if (!sent && "bulk_chunk".equals(type)) {
+        if (!sent && ("bulk_chunk".equals(type) || "level_chunk_with_light".equals(type))) {
             ChunkStats stats = chunkStats();
-            if (stats != null && stats.originalBulkSize() != 0) measured = stats.originalBulkSize();
+            if (stats != null && stats.originalAnvilSize() != 0) measured = stats.originalAnvilSize();
+        }
+        if (!sent && originalTileBytes != 0) {
+            if ("block_entity_data".equals(type)) measured = originalTileBytes;
+            originalTileBytes = 0;
         }
         counter.record(sent, measured);
         if (server && "custom_payload".equals(type)) {

@@ -17,13 +17,19 @@ public final class PlayCompression {
     static final int PAYLOAD = 0xe3;
     static final int SEED = 0xe4;
     static final int PATCH = 0xe5;
+    static final int LARGE_SEED = 0xe6;
+    static final int LARGE_PATCH = 0xe7;
+    static final int SPLICE = 0xe8;
+    static final int LARGE_SPLICE = 0xe9;
+    static final int TILE = 0xea;
     private static final AttributeKey<PlayCompression> KEY = NettyTransport.key("keel:play");
 
     private EntityCodec entities;
     private LightCodec lights;
     private final boolean indexed;
     private final boolean legacyLight;
-    private final boolean delta;
+    private final int lastTag;
+    private TileGzip tiles;
     private UpdateDelta.Sender updates;
     private PayloadIndex payloads;
 
@@ -40,7 +46,11 @@ public final class PlayCompression {
     }
 
     PlayCompression(boolean indexed, boolean legacyLight, boolean delta) {
-        this.delta = delta;
+        this(indexed, legacyLight, delta ? PATCH : indexed ? PAYLOAD : ESCAPE);
+    }
+
+    PlayCompression(boolean indexed, boolean legacyLight, int lastTag) {
+        this.lastTag = lastTag;
         this.indexed = indexed;
         this.legacyLight = legacyLight;
     }
@@ -51,12 +61,16 @@ public final class PlayCompression {
         }
         boolean indexed = KeelSession.supports(channel, NativeSession.CAPABILITY_PAYLOAD_INDEX);
         boolean delta = indexed && KeelSession.supports(channel, NativeSession.CAPABILITY_UPDATE_DELTA);
+        boolean extended = delta && KeelSession.supports(channel, NativeSession.CAPABILITY_EXTENDED_UPDATES);
+        boolean tile = extended && NettyTransport.FIXED_ENTITY_IDS
+                && KeelSession.supports(channel, NativeSession.CAPABILITY_TILE_GZIP);
+        int lastTag = tile ? TILE : extended ? LARGE_SPLICE : delta ? PATCH : indexed ? PAYLOAD : ESCAPE;
         boolean legacyLight = ChunkCache.format(channel) == ChunkCache.Format.HEIGHTMAPS;
         PayloadCache.install(channel, server, splitter);
         if (server) {
-            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed, legacyLight, delta));
+            channel.attr(KEY).setIfAbsent(new PlayCompression(indexed, legacyLight, lastTag));
         } else if (channel.pipeline().get(PlayDecoder.class) == null) {
-            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(indexed, legacyLight, delta));
+            channel.pipeline().addAfter(splitter, "keel_play", new PlayDecoder(legacyLight, lastTag));
         }
     }
 
@@ -81,7 +95,7 @@ public final class PlayCompression {
         int id = packet.getUnsignedByte(start);
         if (id >= ENTITY) {
             // Preserve multi-byte packet IDs, including ones from modded registries.
-            if (id <= (delta ? PATCH : indexed ? PAYLOAD : ESCAPE)) {
+            if (id <= lastTag) {
                 packet.ensureWritable(1);
                 for (int i = packet.writerIndex(); i > start; i--) {
                     packet.setByte(i, packet.getByte(i - 1));
@@ -91,8 +105,12 @@ public final class PlayCompression {
             return;
         }
         boolean payload = "custom_payload".equals(name);
-        if (delta && (payload || "block_entity_data".equals(name))) {
-            if (updates == null) updates = new UpdateDelta.Sender();
+        if (lastTag >= PATCH && (payload || "block_entity_data".equals(name))) {
+            if (!payload && lastTag == TILE) {
+                if (tiles == null) tiles = new TileGzip();
+                if (tiles.encode(packet)) return;
+            }
+            if (updates == null) updates = new UpdateDelta.Sender(lastTag >= LARGE_SPLICE);
             if (updates.encode(packet, payload)) return;
         }
         if (indexed && payload) {

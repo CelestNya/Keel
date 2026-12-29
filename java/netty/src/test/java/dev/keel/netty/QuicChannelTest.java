@@ -120,6 +120,14 @@ class QuicChannelTest {
         }
     }
 
+    @Test void preBatchPressureRequiresQueueOrExcessRtt() {
+        assertFalse(ConnectionMetrics.terrainPressure(0, 0, 99000, 40));
+        assertFalse(ConnectionMetrics.terrainPressure(3071, 45000, 65000, 40));
+        assertTrue(ConnectionMetrics.terrainPressure(3072, 0, 0, 40));
+        assertTrue(ConnectionMetrics.terrainPressure(0, 45000, 65001, 40));
+        assertFalse(ConnectionMetrics.terrainPressure(0, 45000, 65001, 50));
+    }
+
     @Test
     void negotiatedTerrainAndControlsPreserveEncryptedOrder(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("keel.properties");

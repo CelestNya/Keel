@@ -32,7 +32,7 @@ deliberately repetitive workload dropped from 1,052,672 to 21,525 bytes
 on 1.7.10 and from 1,079,296 to 21,527 on 1.12.2. The same tests passed
 on macOS ARM64 and Linux x86-64. They cover fragmented input, a read
 spanning the upgrade, bidirectional traffic, a 700,000-byte packet,
-old registration markers and incompatible windows.
+missing framing handlers and incompatible windows.
 
 ## Block entity replay
 
@@ -77,12 +77,44 @@ sender now waits for a sparse change. Short sequences, collisions or a
 change in traffic pattern can still cost bytes. No actual industrial mod
 channel was present in the test recording.
 
+## Additional compression checks for 0.1.0
+
+These tests compare final stream bytes against the same inputs without
+each optimization. Individual percentages cannot be added.
+
+| Input | Control B | Enabled B | Reduction |
+|---|---:|---:|---:|
+| 60 generated protocol 5 single columns | 178,101 | 106,456 | 40.23% |
+| Protocol 5 gzip tile updates | 13,144 | 7,526 | 42.74% |
+| Fixed-size updates with an 8 KiB body | 102,967 | 100,255 | 2.63% |
+| Resizing updates with a 384 B body | 8,751 | 7,826 | 10.57% |
+| Resizing updates with an 8 KiB body | 103,363 | 102,044 | 1.28% |
+| Pause after two unused seeds | 229,692 | 228,533 | 0.50% |
+| Adaptive terrain under simulated pressure | 1,057,677 | 1,007,239 | 4.77% |
+
+The synthetic cases use the Java 8 defaults. Columns span full and partial
+updates, both lighting layouts, Add masks and wide IDs. Gzip and payload
+tests use 12 updates per flush for 96 flushes. We compare the metadata
+and inflated contents for embedded zlib and gzip, and exact bytes otherwise.
+The pause test replaces state every other tick. A separate run disabling
+only the pause confirmed the same control size. Random and constant
+payload controls were unchanged. The decision uses seed costs and reuse
+before Zstd, so the final gain depends on the workload.
+
+The adaptive check replayed 449 recorded 1.21.1 chunks with an empty
+root name inserted for the 1.18–1.20.1 parser. It used 438 nonempty
+terrain flushes and the ordinary level-3 configuration. We injected a
+pressure hint for every batch, leaving the native size and CPU guards
+active. Six passes produced identical sizes. This isolates the compressor
+under pressure. No older modpack session or live bottleneck was measured.
+
 ## Run the synthetic comparisons
 
 ```sh
 ./gradlew :platform:legacy:1.7.10-forge:test --tests '*ForgeStreamTest' \
   :platform:legacy:1.12.2-forge:test --tests '*ForgeStreamTest' \
-  :java:netty:test --tests '*UpdateDeltaTest'
+  :java:netty:test --tests '*UpdateDeltaTest' --tests '*ExtendedUpdateTest' \
+  :java:netty:testNetty40 --tests '*ForgeTerrainTest'
 ```
 
 The Gradle test XML contains the byte counts. The two local recordings

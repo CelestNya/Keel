@@ -30,6 +30,9 @@ public final class NativeSession implements AutoCloseable {
     /** Short serverbound batches use the negotiated native history. */
     public static final int CAPABILITY_COMPACT_UPLINK = 4096;
     public static final int CAPABILITY_UPDATE_DELTA = 8192;
+    public static final int CAPABILITY_SINGLE_LAYERS = 16384;
+    public static final int CAPABILITY_EXTENDED_UPDATES = 32768;
+    public static final int CAPABILITY_TILE_GZIP = 65536;
 
     private long handle;
 

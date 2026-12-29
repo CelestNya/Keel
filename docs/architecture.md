@@ -97,8 +97,8 @@ cleartext before the login listener enables the ciphers for subsequent frames.
 With `compression.adaptive` negotiated, a bandwidth-limited server can send
 eligible terrain batches through a [second Zstd history](protocol.md#adaptive-terrain-compression).
 On versions with batch acknowledgements the scheduler suppresses this hint during
-interactions and sustained tick or ACK pressure. The Java 8 adapter samples QUIC
-queue depth and RTT at most once per 50 ms during terrain writes. It suppresses
+interactions and sustained tick or ACK pressure. Versions through 1.20.1 sample QUIC
+queue depth and RTT at most once per 50 ms during terrain writes. They suppress
 the hint during interactions and recovery. `QuicChannel` sets the hint immediately before the native write. The
 next write consumes it, even if ineligible, and it expires after 250 ms.
 
@@ -170,8 +170,8 @@ flight stay valid. See [storage and privacy](configuration.md#storage-and-privac
 The platform identifies `ClientboundLevelChunkWithLightPacket` by class. The
 server records the original bytes and passes the serialized packet to the
 cache before length framing. The client restores the packet after length
-splitting and, on Forge terrain TCP, after any vanilla decompression.
-For [protocol 5 bulk layers](protocol.md#protocol-5-bulk-layers) the client
+splitting.
+For [protocol 5 terrain layers](protocol.md#protocol-5-bulk-layers) the client
 builds a local zlib stream with stored blocks. The Minecraft decoder sees
 the same inflated terrain. Client trace bytes may differ from the server's.
 A single idle inflation buffer of up to 1,639,680 bytes can be reused by

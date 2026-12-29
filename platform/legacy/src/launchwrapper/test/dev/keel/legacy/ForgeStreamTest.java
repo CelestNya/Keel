@@ -3,7 +3,7 @@ package dev.keel.legacy;
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.NativeSession;
-import dev.keel.netty.ForgeTerrain;
+import dev.keel.netty.ForgeUpgrade;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.TrafficFeed;
 import dev.keel.netty.chunk.ChunkCache;
@@ -91,8 +91,8 @@ class ForgeStreamTest {
     }
 
     private static int register(EmbeddedChannel server, EmbeddedChannel client) {
-        ForgeTerrain a = ForgeTerrain.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-        ForgeTerrain b = ForgeTerrain.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.LEGACY_DEFAULTS);
         ByteBuf offer = register(true), reply = register(false);
         int original = offer.readableBytes() + reply.readableBytes();
         try {
@@ -131,12 +131,13 @@ class ForgeStreamTest {
         } finally { in.release(); }
     }
 
-    @Test void missingCodecFallsBackToTerrain() {
+    @Test void missingCodecKeepsVanilla() {
         EmbeddedChannel server = side(), client = side();
         try {
             client.pipeline().remove("decoder");
             register(server, client);
-            assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_CHUNK_CACHE));
+            assertFalse(KeelSession.active(server));
+            assertFalse(KeelSession.active(client));
             assertNull(server.pipeline().get("keel_forge"));
             assertNull(client.pipeline().get("keel_forge"));
             assertNull(client.readOutbound());
@@ -146,40 +147,15 @@ class ForgeStreamTest {
         }
     }
 
-    @Test void oldTerrainAndHudPeersKeepVanillaFraming() {
-        for (boolean server : new boolean[]{true, false}) {
-            EmbeddedChannel ch = side();
-            ForgeTerrain negotiation = ForgeTerrain.start(ch, server, KeelConfig.LEGACY_DEFAULTS);
-            ByteBuf offer = register(true), reply = register(false);
-            try {
-                ByteBuf old = server ? reply : offer;
-                old.writeBytes((server ? "\0Keel|HC1\0Keel|TC13" : "\0Keel|HS1\0Keel|TS13")
-                        .getBytes(StandardCharsets.US_ASCII));
-                if (ANVIL) old.setShort(10, old.readableBytes() - 12);
-                negotiation.payload(ch, offer, server);
-                negotiation.payload(ch, reply, !server);
-                ch.runPendingTasks();
-                assertTrue(KeelSession.supports(ch, NativeSession.CAPABILITY_SERVER_TRAFFIC));
-                assertTrue(KeelSession.supports(ch, NativeSession.CAPABILITY_CHUNK_CACHE));
-                assertNull(ch.pipeline().get("keel_forge"));
-                assertNull(ch.readOutbound());
-            } finally {
-                offer.release();
-                reply.release();
-                ch.finish();
-            }
-        }
-    }
-
     @Test void incompatibleWindowsKeepVanillaCompression() {
         EmbeddedChannel server = side(), client = side();
-        ForgeTerrain a = ForgeTerrain.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-        ForgeTerrain b = ForgeTerrain.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.LEGACY_DEFAULTS);
         ByteBuf offer = register(true), reply = register(false);
         try {
             a.payload(server, offer, true);
             // A 128 MiB window exceeds the default 16 MiB receiver limit.
-            offer.setByte(offer.writerIndex() - 21, 'R');
+            offer.setByte(offer.writerIndex() - 2, 'R');
             b.payload(client, offer, false);
             b.payload(client, reply, true);
             a.payload(server, reply, false);
@@ -187,7 +163,8 @@ class ForgeStreamTest {
             assertNull(client.readOutbound());
             assertNull(client.pipeline().get("keel_forge"));
             assertNull(server.pipeline().get("keel_forge"));
-            assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_CHUNK_CACHE));
+            assertFalse(KeelSession.active(server));
+            assertFalse(KeelSession.active(client));
         } finally {
             offer.release();
             reply.release();
@@ -196,12 +173,39 @@ class ForgeStreamTest {
         }
     }
 
-    @Test void compareAgainstTerrainOnlyTcp() {
+    @Test void variablePayloadsKeepTheFmlLengthAndContents() {
+        EmbeddedChannel server = side(), client = side();
+        try {
+            register(server, client);
+            transfer(client, server);
+            transfer(server, client);
+            for (int size : new int[]{384, 8192}) {
+                for (int i = 0; i < 6; i++) {
+                    int length = size + i;
+                    ByteBuf packet = Unpooled.buffer().writeByte(ANVIL ? 63 : 24).writeByte(4)
+                            .writeBytes("demo".getBytes(StandardCharsets.US_ASCII));
+                    if (ANVIL) packet.writeShort(length);
+                    packet.writeLong(391).writeZero(length - 8);
+                    byte[] expected = new byte[packet.readableBytes()];
+                    packet.getBytes(0, expected);
+                    PlayCompression.encode(server, "custom_payload", packet);
+                    if (i >= 2) assertTrue(packet.readableBytes() < 32);
+                    server.writeOutbound(packet);
+                    transfer(server, client);
+                    receive(client, expected);
+                }
+            }
+        } finally {
+            client.finish();
+            server.finish();
+        }
+    }
+
+    @Test void compareAgainstVanillaTcp() {
         EmbeddedChannel server = side(), client = side();
         Deflater zip = new Deflater();
         try {
-            // Only the new REGISTER suffixes differ from terrain + HUD peers.
-            int wire = register(server, client) - 2 * (9 + 10);
+            int wire = register(server, client);
             byte[] early = {1, 2, 3};
             server.writeOutbound(Unpooled.wrappedBuffer(early));
             wire += transfer(client, server);
@@ -236,9 +240,12 @@ class ForgeStreamTest {
                 }
                 for (byte[] machine : machines) receive(client, machine);
             }
-            System.out.printf("anvil=%s terrain=%d stream=%d%n", ANVIL, baseline, wire);
+            System.out.printf("anvil=%s vanilla=%d stream=%d%n", ANVIL, baseline, wire);
             assertTrue(wire < baseline);
-            assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_UPDATE_DELTA));
+            assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_UPDATE_DELTA
+                    | NativeSession.CAPABILITY_EXTENDED_UPDATES));
+            assertEquals(ANVIL, KeelSession.supports(client, NativeSession.CAPABILITY_SINGLE_LAYERS));
+            assertEquals(ANVIL, KeelSession.supports(server, NativeSession.CAPABILITY_TILE_GZIP));
             assertNull(client.pipeline().get("compress"));
             assertNull(server.pipeline().get("decompress"));
             for (int i = 0; i < 3; i++) {

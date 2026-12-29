@@ -8,11 +8,10 @@ The defaults work for a direct connection with TCP and UDP on the game port.
 
 **Java 8 builds:** New configurations use `compression.level=6` and
 `compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
-On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` and
-`chunkCache.enabled=true` to negotiate terrain reuse and the optional operator
-HUD over TCP. Compatible peers also negotiate streaming Zstd. If the stream
-markers are absent or the windows are incompatible, terrain reuse keeps
-Minecraft's original compression. The LAN host table works independently. On 1.7.10, `connect.tcpDelayMillis`
+On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` for
+streaming Zstd over TCP. Terrain caching is independent. Missing registration
+markers or incompatible windows leave vanilla TCP active.
+On 1.7.10, `connect.tcpDelayMillis`
 ends a pending QUIC attempt before starting TCP. Check `chunkCache.enabled=true`
 and `compression.play=true` if upgrading from a transport-only test build.
 See [Java 8 diagnostics](measurement.md#java-8-builds).
@@ -83,9 +82,9 @@ On 1.7.10, `chunks.prioritize` orders the player's pending bulk list. On 1.12.2
 it ranks the shared load and send queues. On 1.16.5 and 1.20.1 it orders newly
 tracked positions within the same server call. These versions lack chunk batch
 acknowledgements, so batch pacing and flight deferral require a newer target.
-Java 8 builds can use `compression.adaptive` with server level 3 by sampling QUIC
+Builds through 1.20.1 can use `compression.adaptive` with server level 3 by sampling QUIC
 queue depth and RTT. Interaction awareness suspends this extra work after player
-actions. On 1.20.1 there is no bandwidth signal for adaptive compression.
+actions.
 
 | Key | Default | Effect |
 |---|---|---|

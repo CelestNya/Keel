@@ -9,8 +9,7 @@ Forge 1.7.10 also writes `logs/fml-client-latest.log`; Forge 1.12.2 and both
 1.16.5 builds write `logs/latest.log`. Some FML log filters omit mod messages.
 
 Look for `QUIC connected to`, `Keel TCP Zstd connected to` (Forge 1.7.10 and
-1.12.2) or `Keel TCP connected to` (1.16.5) at login. On older Forge connections,
-`Keel TCP terrain connected to` means terrain reuse with Minecraft compression. A server-list
+1.12.2) or `Keel TCP connected to` (1.16.5) at login. A server-list
 ping can open a separate connection. After disconnecting, search for `stream bytes`
 to confirm the transport and the total bytes sent and received at that endpoint.
 The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
@@ -60,7 +59,6 @@ Remote operators see a second section on any Keel TCP or QUIC connection that
 negotiated the feed. They need an entry in the server's OP list. Enabling commands
 for all LAN guests does not grant access. If the section is missing, check the
 transport with F3, confirm both peers have the feature and check the OP list.
-Forge TCP on 1.7.10 and 1.12.2 also requires terrain caching on both sides.
 
 The server counts remote sessions that join play, including their login bytes.
 It keeps totals after disconnects and resets them on restart. The connection
@@ -79,7 +77,6 @@ seconds. Closing the HUD stops updates. Revoking OP clears the section on
 the next check when the channel is writable. Including the packet ID, a toggle
 uses 6 bytes, a snapshot 61 and a revocation 5. With the one-byte length these
 become 7, 62 and 6 bytes before stream encoding, independent of player count.
-Forge TCP with vanilla zlib adds its own packet compression framing.
 
 #### Transfer cost per viewer
 
@@ -127,8 +124,7 @@ matching production JAR on both sides. Check `/keel status`, then join with a
 graphical client and confirm the player's transport in `/keel stats`. Repeat
 with `quic.enabled=false` on the client for **Keel TCP**,
 then remove Keel from the client for **Vanilla TCP**. On 1.7.10 and 1.12.2
-check for `Keel TCP Zstd` or `Keel TCP terrain` in the log to distinguish
-streaming compression from terrain-only fallback. Restart the client between runs.
+look for `Keel TCP Zstd` in the log. Restart the client between runs.
 
 For a single player, compare the increase in `level_chunk_with_light` from
 `/keel packets sent` with the current session's transformed count in
@@ -143,7 +139,8 @@ also check the client for disconnects and rendering errors.
 
 The Keel stream counters are measured. On 1.7.10 the baseline counts serialized
 bytes and framing, including the sender's original zlib size. For negotiated
-bulk layers the client trace contains a local zlib stream with stored blocks.
+single and bulk layers or tile updates the client trace can contain local
+zlib or gzip streams with stored blocks.
 Use the server trace for bandwidth comparisons. Compare inflated bytes, masks,
 coordinates and the sky flag when validating a client trace. On newer
 versions the vanilla comparison assumes a 256-byte

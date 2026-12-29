@@ -55,6 +55,11 @@ abstract class PacketEncoderMixin {
             return;
         }
         if (!metrics.optimized()) return;
+        //? if <1.20.2 {
+        /*if ("level_chunk_with_light".equals(name) || "light_update".equals(name)) {
+            metrics.sampleTerrainPressure(KeelMod.config());
+        }
+        *///?}
         if ("custom_payload".equals(name)) {
             PayloadCache cache = PayloadCache.of(ctx.channel());
             if (cache != null && cache.encode(out, KeelMod.config().publicChannels())) return;

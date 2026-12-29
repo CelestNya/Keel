@@ -1,5 +1,7 @@
 package dev.keel.netty.chunk;
 
+import dev.keel.core.nativeio.NativeSession;
+import dev.keel.netty.KeelSession;
 import dev.keel.netty.chunk.codec.DeltaCodec;
 import dev.keel.netty.chunk.codec.PaletteCodec;
 import dev.keel.netty.chunk.storage.TerrainStore;
@@ -53,7 +55,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
         if (failed) {
             return;
         }
-        stats.originalBulkSize = 0;
+        stats.originalAnvilSize = 0;
         int start = in.readerIndex();
         // VarInt -1 cannot be a vanilla packet ID.
         if (in.readableBytes() < 5 || in.getInt(start) != -1 || in.getByte(start + 4) != 0x0f) {
@@ -172,6 +174,9 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             }
             if (layered) {
                 if (layers == null) layers = new AnvilLayers();
+                if (packet.getUnsignedByte(0) == 33 && !KeelSession.supports(ctx.channel(), NativeSession.CAPABILITY_SINGLE_LAYERS)) {
+                    throw new CorruptedFrameException("Unexpected single chunk layers");
+                }
                 int raw = AnvilLayers.rawSize(packet);
                 if (raw > remaining) throw new CorruptedFrameException("Anvil layer budget exceeded");
                 remaining -= raw;
@@ -179,7 +184,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
                 ByteBuf restored = layers.unpack(packet, raw);
                 packet.release();
                 packet = restored;
-                stats.originalBulkSize = size;
+                stats.originalAnvilSize = size;
             }
             if (remember != null) {
                 snapshot.observe(ChunkLayout.cell(packet, format), remember);

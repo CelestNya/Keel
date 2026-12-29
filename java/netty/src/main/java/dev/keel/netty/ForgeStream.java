@@ -4,6 +4,7 @@ import dev.keel.core.config.KeelConfig;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
 import dev.keel.core.nativeio.NativeSession;
+import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -94,7 +95,9 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 if (ctx.pipeline().get("decompress") != null) ctx.pipeline().remove("decompress");
                 ctx.pipeline().addAfter(ctx.name(), "keel_inner", new Packets());
                 KeelSession.activate(ctx.channel(), session.capabilities());
+                ChunkCache.install(ctx.channel(), server, "keel_inner");
                 PlayCompression.install(ctx.channel(), server, "keel_inner");
+                TrafficFeed.install(ctx.channel(), server, "keel_inner");
                 ready = true;
                 KeelLog.info("Keel TCP Zstd " + (server ? "accepted from " : "connected to ") + ctx.channel().remoteAddress());
                 return;

@@ -71,7 +71,7 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 ## FAQ
 
-**Can I use a TCP-only tunnel?** Yes, if it forwards the byte stream unchanged. On 1.7.10 and 1.12.2, Keel TCP can negotiate streaming Zstd with terrain caching enabled on both ends. Older Keel peers can still reuse terrain. [TCP-only settings](docs/configuration.md#common-setups)
+**Can I use a TCP-only tunnel?** Yes, if it forwards the byte stream unchanged. Keel TCP supports streaming Zstd on all supported versions. [TCP-only settings](docs/configuration.md#common-setups)
 
 **Why does F3 show Vanilla TCP?** The connection is using standard Minecraft networking. Check that both sides have Keel, then run `/keel status` to check the native library and ports. [Troubleshooting](docs/configuration.md#troubleshooting)
 

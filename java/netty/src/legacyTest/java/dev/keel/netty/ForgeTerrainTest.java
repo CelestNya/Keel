@@ -1,6 +1,5 @@
 package dev.keel.netty;
 
-import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.chunk.ChunkCache;
@@ -38,129 +37,14 @@ class ForgeTerrainTest {
         return channel;
     }
 
-    private static ByteBuf registration(boolean server) {
-        return Unpooled.buffer().writeByte(server ? 63 : 23).writeByte(8).writeBytes(new byte[]{
-                'R', 'E', 'G', 'I', 'S', 'T', 'E', 'R', 0, 10, 'F', 'M', 'L', '|', 'H', 'S', 0, 'F', 'M', 'L'});
-    }
-
-    @Test void tcpNeedsAnOfferAndADistinctReply() {
-        EmbeddedChannel server = side(true, 0), client = side(false, 0);
-        ByteBuf offer = registration(true), reply = registration(false);
-        try {
-            ForgeTerrain a = ForgeTerrain.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-            ForgeTerrain b = ForgeTerrain.start(client, false, KeelConfig.LEGACY_DEFAULTS);
-            b.payload(client, reply, true);
-            assertEquals(22, reply.readableBytes());
-            a.payload(server, offer, true);
-            assertEquals(offer.readableBytes() - 12, offer.getUnsignedShort(10));
-            a.payload(server, reply, false);
-            assertFalse(KeelSession.active(server));
-            b.payload(client, offer, false);
-            assertFalse(KeelSession.active(client));
-            b.payload(client, reply, true);
-            assertTrue(KeelSession.supports(client, LAYERS));
-            int last = reply.writerIndex() - 1;
-            byte flags = reply.getByte(last);
-            reply.setByte(last, '9');
-            a.payload(server, reply, false);
-            assertFalse(KeelSession.active(server));
-            reply.setByte(last, flags);
-            a.payload(server, reply, false);
-            assertTrue(KeelSession.supports(server, LAYERS));
-            assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_SERVER_TRAFFIC));
-            assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_SERVER_TRAFFIC));
-            assertFalse(KeelSession.supports(server, NativeSession.CAPABILITY_PLAY));
-        } finally {
-            offer.release();
-            reply.release();
-            server.finish();
-            client.finish();
-        }
-    }
-
-    @Test void oldForgePeersKeepTerrainWithoutReceivingHudFrames() {
-        for (boolean server : new boolean[]{true, false}) {
-            EmbeddedChannel channel = side(server, 0);
-            ByteBuf offer = registration(true), reply = registration(false);
-            try {
-                ForgeTerrain negotiation = ForgeTerrain.start(channel, server, KeelConfig.LEGACY_DEFAULTS);
-                ByteBuf old = server ? reply : offer;
-                old.writeBytes((server ? "\0Keel|TC11" : "\0Keel|TS11").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-                old.setShort(10, old.readableBytes() - 12);
-                negotiation.payload(channel, offer, server);
-                negotiation.payload(channel, reply, !server);
-                assertTrue(KeelSession.supports(channel, LAYERS));
-                assertFalse(KeelSession.supports(channel, NativeSession.CAPABILITY_SERVER_TRAFFIC));
-                assertNull(channel.pipeline().get(TrafficFeed.class));
-                assertNull(TrafficFeed.view(channel, true));
-                assertNull(channel.readOutbound());
-                if (!server) assertEquals(32, reply.readableBytes());
-            } finally {
-                offer.release();
-                reply.release();
-                channel.finish();
-            }
-        }
-    }
-
-    private static void feedPipeline(EmbeddedChannel channel, boolean compression) {
-        channel.pipeline().addLast("prepender", new ChannelInboundHandlerAdapter());
-        if (compression) {
-            channel.pipeline().addAfter("splitter", "decompress", new ChannelInboundHandlerAdapter());
-            channel.pipeline().addLast("compress", new ChannelInboundHandlerAdapter());
-        }
-        channel.pipeline().addLast("encoder", new ChannelInboundHandlerAdapter());
-    }
-
-    private static void transfer(EmbeddedChannel from, EmbeddedChannel to, boolean compression, int body) {
-        ByteBuf frame = (ByteBuf) from.readOutbound();
-        assertNotNull(frame);
-        if (!compression) assertEquals(body, frame.readUnsignedByte());
-        assertEquals(body, frame.readableBytes());
-        assertFalse(to.writeInbound(frame));
-    }
-
-    @Test void forgeHudUsesVanillaPacketCompressionWhenPresent() {
-        for (boolean compression : new boolean[]{true, false}) {
-            EmbeddedChannel server = side(true, 0), client = side(false, 0);
-            ByteBuf offer = registration(true), reply = registration(false);
-            try {
-                feedPipeline(server, compression);
-                feedPipeline(client, compression);
-                ForgeTerrain a = ForgeTerrain.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-                ForgeTerrain b = ForgeTerrain.start(client, false, KeelConfig.LEGACY_DEFAULTS);
-                a.payload(server, offer, true);
-                b.payload(client, offer, false);
-                b.payload(client, reply, true);
-                a.payload(server, reply, false);
-                if (compression) {
-                    java.util.List<String> names = server.pipeline().names();
-                    assertTrue(names.indexOf("decompress") < names.indexOf("keel_traffic"));
-                }
-                assertNull(TrafficFeed.view(client, true));
-                transfer(client, server, compression, 6);
-                ServerTraffic.Snapshot totals = new ServerTraffic.Snapshot(3, 2, 11, 22, 33, 44, 55, 66);
-                TrafficFeed.publish(server, false, totals);
-                assertNull(server.readOutbound());
-                TrafficFeed.publish(server, true, totals);
-                transfer(server, client, compression, 61);
-                assertEquals(22, TrafficFeed.view(client, true).tx);
-                TrafficFeed.publish(server, false, totals);
-                transfer(server, client, compression, 5);
-                assertNull(TrafficFeed.view(client, true));
-            } finally {
-                offer.release();
-                reply.release();
-                server.finish();
-                client.finish();
-            }
-        }
-    }
-
     private static byte[] terrain(boolean wide, boolean sky, boolean add) {
+        return terrain(wide, sky, add, 94);
+    }
+
+    private static byte[] terrain(boolean wide, boolean sky, boolean add, int seed) {
         int column = 256 + 8 * ((wide ? 18432 : 8192) + (sky ? 2048 : 0)) + (add ? 2048 : 0);
         byte[] data = new byte[5 * column];
-        Random random = new Random(94);
+        Random random = new Random(seed);
         for (int c = 0; c < 5; c++) {
             int start = column * c;
             for (int j = 0; j < 32768; j++) {
@@ -179,6 +63,76 @@ class ForgeTerrainTest {
                 .writeByte(38).writeShort(5).writeInt(bytes.size()).writeBoolean(sky).writeBytes(bytes.toByteArray());
         for (int c = 0; c < 5; c++) packet.writeInt(-80 + c).writeInt(99).writeShort(255).writeShort(add ? 4 : 0);
         return packet;
+    }
+
+    @Test void singleColumnsPreserveAllMetadataAndSaveStreamBytes() throws Exception {
+        int control = singleReplay(false);
+        int layers = singleReplay(true);
+        System.out.println("Single columns " + control + " -> " + layers);
+        assertTrue(layers < control);
+    }
+
+    private static int singleReplay(boolean enabled) throws Exception {
+        int bits = LAYERS | (enabled ? NativeSession.CAPABILITY_SINGLE_LAYERS : 0);
+        EmbeddedChannel server = side(true, bits), client = side(false, bits);
+        ByteBuf batch = Unpooled.directBuffer();
+        try (NativeSession session = NativeSession.client(1, 6, 20, 24)) {
+            for (int mode = 0; mode < 12; mode++) {
+                boolean sky = (mode & 1) != 0, full = (mode & 2) != 0;
+                boolean wide = mode >= 8, add = mode >= 4 && !wide;
+                byte[] columns = terrain(wide, sky, add, 1901 + mode);
+                for (int i = 0; i < 5; i++) {
+                    int column = columns.length / 5;
+                    byte[] raw = java.util.Arrays.copyOfRange(columns, column * i, column * (i + 1) - (full ? 0 : 256));
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    try (DeflaterOutputStream zlib = new DeflaterOutputStream(bytes)) { zlib.write(raw); }
+                    ByteBuf packet = Unpooled.directBuffer().writeShort(17).skipBytes(2)
+                            .writeByte(33).writeInt(-100 + i).writeInt(mode).writeBoolean(full).writeShort(255)
+                            .writeShort(add ? 4 : 0).writeInt(bytes.size()).writeBytes(bytes.toByteArray());
+                    int original = packet.readableBytes();
+                    ChunkCache.encode(server, packet, 0, 0, ChunkCache.Format.ANVIL);
+                    assertEquals(enabled, (packet.getUnsignedShort(15) & 0x1000) != 0);
+                    int n = packet.readableBytes();
+                    while (n >= 128) {
+                        batch.writeByte(n | 128);
+                        n >>>= 7;
+                    }
+                    batch.writeByte(n).writeBytes(packet, packet.readerIndex(), packet.readableBytes());
+                    session.write(batch.nioBuffer(), 0, batch.readableBytes());
+                    batch.clear();
+                    assertTrue(client.writeInbound(packet));
+                    ByteBuf decoded = (ByteBuf) client.readInbound();
+                    Inflater inflater = new Inflater();
+                    try {
+                        assertEquals(33, decoded.readUnsignedByte());
+                        assertEquals(-100 + i, decoded.readInt());
+                        assertEquals(mode, decoded.readInt());
+                        assertEquals(full, decoded.readBoolean());
+                        assertEquals(255, decoded.readUnsignedShort());
+                        assertEquals(add ? 4 : 0, decoded.readUnsignedShort());
+                        int length = decoded.readInt();
+                        assertEquals(length, decoded.readableBytes());
+                        byte[] compressed = new byte[length];
+                        decoded.readBytes(compressed);
+                        inflater.setInput(compressed);
+                        byte[] restored = new byte[raw.length];
+                        assertEquals(raw.length, inflater.inflate(restored));
+                        assertTrue(inflater.finished());
+                        assertEquals(0, inflater.getRemaining());
+                        assertArrayEquals(raw, restored);
+                        assertEquals(enabled ? original : 0, ChunkCache.stats(client).originalAnvilSize());
+                    } finally {
+                        inflater.end();
+                        decoded.release();
+                    }
+                }
+            }
+            return session.pendingWire();
+        } finally {
+            batch.release();
+            server.finish();
+            client.finish();
+        }
     }
 
     @Test void regularAddAndWideColumnsSurviveFreshAndCompactRecords() throws Exception {
@@ -218,7 +172,7 @@ class ForgeTerrainTest {
                                 assertEquals(add ? 4 : 0, restored.readUnsignedShort());
                             }
                             assertFalse(restored.isReadable());
-                            assertEquals(original, ChunkCache.stats(client).originalBulkSize());
+                            assertEquals(original, ChunkCache.stats(client).originalAnvilSize());
                             assertEquals(ChunkCache.stats(server).savedBytes(), ChunkCache.stats(client).savedBytes());
                         } finally {
                             inflater.end();
@@ -263,7 +217,7 @@ class ForgeTerrainTest {
         }
     }
 
-    @Test void unnegotiatedClientsRejectLayersAndOldSendersKeepZlib() throws Exception {
+    @Test void unnegotiatedLayersKeepZlibAndRejectLayerRecords() throws Exception {
         EmbeddedChannel server = side(true, BASE), client = side(false, BASE);
         ByteBuf packet = bulk(terrain(false, true, false), true, false);
         ByteBuf expected = packet.copy();

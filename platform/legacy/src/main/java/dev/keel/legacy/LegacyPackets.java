@@ -1,10 +1,7 @@
 package dev.keel.legacy;
 
 import dev.keel.core.config.KeelConfig;
-import dev.keel.core.nativeio.NativeSession;
-import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.ConnectionMetrics;
-import dev.keel.netty.QuicChannel;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
 import dev.keel.netty.play.PayloadCache;
@@ -68,7 +65,7 @@ public final class LegacyPackets {
     volatile String player = "login";
     private String scope;
     //? if launchwrapper {
-    /*dev.keel.netty.ForgeTerrain negotiation;
+    /*dev.keel.netty.ForgeUpgrade negotiation;
 
     private void negotiate(Channel channel, String type, ByteBuf data, boolean outbound) {
         if (negotiation == null) return;
@@ -78,7 +75,6 @@ public final class LegacyPackets {
     *///?}
     private int start;
     private int outputSize;
-    private long nextPressureSample;
 
     LegacyPackets(ConnectionMetrics metrics) { this.metrics = metrics; }
 
@@ -138,27 +134,10 @@ public final class LegacyPackets {
         else if ("light_update".equals(type)) format = ChunkCache.Format.LIGHT_MASKS;
         if (format != null) {
             state.chunks = state.metrics.chunkStats();
-            state.samplePressure();
+            state.metrics.sampleTerrainPressure(LegacyNetwork.settings());
             ChunkCache.encode(channel, out, 0, 0, format);
         }
         PlayCompression.encode(channel, type, out);
-    }
-
-    /** Without batch ACKs use the transport's current queue and RTT, at most once per tick. */
-    private void samplePressure() {
-        QuicChannel quic = metrics.quic();
-        if (quic == null || !quic.supports(NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION)) return;
-        KeelConfig config = LegacyNetwork.settings();
-        if (config.interactionAware() && metrics.interacting(config.interactionHoldMillis())) {
-            quic.setBandwidthLimited(false);
-            return;
-        }
-        long now = System.nanoTime();
-        if (now - nextPressureSample < 0 && nextPressureSample != 0) return;
-        nextPressureSample = now + 50000000L;
-        QuicStats stats = quic.quicStats();
-        quic.setBandwidthLimited(stats != null && !stats.recovering() && (stats.queuedBytes() >= 3072
-                || stats.minRttMicros() > 0 && stats.rttMicros() - stats.minRttMicros() > config.targetQueueMillis() * 500L));
     }
 
     private static int readInt(ByteBuf data) {

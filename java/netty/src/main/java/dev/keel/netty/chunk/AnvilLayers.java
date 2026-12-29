@@ -12,9 +12,11 @@ import java.util.zip.Adler32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
-/** Protocol 5 bulk terrain. The dictionary stores compact columns, never inflated chunks. */
+/** Protocol 5 single and bulk terrain. The dictionary stores compact columns, never inflated chunks. */
 final class AnvilLayers {
     private static final int HEADER = 8;
+    private static final int SINGLE_HEADER = 18;
+    private static final int PARTIAL = 2;
     private static final int COLUMN = 12;
     private static final int MAX_RAW = 5 * (16 * 20480 + 256);
     // The packed header also carries the sender's original size and the zlib trailer.
@@ -25,8 +27,8 @@ final class AnvilLayers {
     private final NativeGrid grid = new NativeGrid();
     private final byte[] indices = new byte[256];
 
-    private static int expected(ByteBuf packet, int offset, int count, boolean sky, boolean wide) {
-        int size = count * 256;
+    private static int expected(ByteBuf packet, int offset, int count, boolean sky, boolean wide, boolean full) {
+        int size = full ? count * 256 : 0;
         for (int i = 0; i < count; i++, offset += COLUMN) {
             int mask = packet.getUnsignedShort(offset + 8);
             int add = packet.getUnsignedShort(offset + 10);
@@ -47,24 +49,49 @@ final class AnvilLayers {
                 || length <= 0 || length != in.readableBytes() - HEADER - COLUMN * count) return null;
         boolean sky = in.getBoolean(7);
         int tail = HEADER + length;
-        int normal = expected(in, tail, count, sky, false);
-        int expanded = expected(in, tail, count, sky, true);
-        int limit = Math.max(normal, expanded);
+        return inflate(original, in.slice(tail, COLUMN * count), count, sky, true, HEADER, length);
+    }
+
+    /** S21 stores its masks before zlib, with no sky bit. Infer light layout only on an exact size match. */
+    ChunkLayout packSingle(ByteBuf original) {
+        ByteBuf in = original.slice();
+        if (in.readableBytes() < SINGLE_HEADER || in.getUnsignedByte(0) != 33
+                || in.getUnsignedByte(9) > 1 || in.getShort(10) == 0) return null;
+        int length = in.getInt(14);
+        if (length != in.readableBytes() - SINGLE_HEADER) return null;
+        ByteBuf column = Unpooled.buffer(COLUMN, COLUMN);
+        try {
+            column.writeLong(in.getLong(1)).writeInt(in.getInt(10));
+            return inflate(original, column, 1, true, in.getBoolean(9), SINGLE_HEADER, length);
+        } finally {
+            column.release();
+        }
+    }
+
+    private ChunkLayout inflate(ByteBuf original, ByteBuf columns, int count, boolean sky, boolean full,
+                                int header, int length) {
+        ByteBuf in = original.slice();
+        int limit = Math.max(expected(columns, 0, count, sky, false, full),
+                expected(columns, 0, count, sky, true, full));
         if (limit <= 0 || limit > MAX_RAW || length < 6 || length > limit / 3) return null;
         byte[] raw = SPARE.getAndSet(null);
         if (raw == null || raw.length < limit) raw = new byte[limit];
         Inflater inflater = new Inflater();
         try {
-            if (in.hasArray()) inflater.setInput(in.array(), in.arrayOffset() + HEADER, length);
+            if (in.hasArray()) inflater.setInput(in.array(), in.arrayOffset() + header, length);
             else {
                 byte[] compressed = new byte[length];
-                in.getBytes(HEADER, compressed);
+                in.getBytes(header, compressed);
                 inflater.setInput(compressed);
             }
             int size = inflater.inflate(raw, 0, limit);
-            if (!inflater.finished() || inflater.getRemaining() != 0 || (size != normal && size != expanded)
-                    || length > size / 3) return null;
-            return packColumns(original, in, count, sky, tail, raw, size, size != normal);
+            if (!inflater.finished() || inflater.getRemaining() != 0 || length > size / 3) return null;
+            boolean single = header == SINGLE_HEADER;
+            if (single && size != expected(columns, 0, count, true, false, full)
+                    && size != expected(columns, 0, count, true, true, full)) sky = false;
+            boolean wide = size != expected(columns, 0, count, sky, false, full);
+            if (wide && size != expected(columns, 0, count, sky, true, full)) return null;
+            return packColumns(original, columns, count, sky, full, raw, size, wide, in.getInt(header + length - 4));
         } catch (DataFormatException invalid) {
             return null;
         } finally {
@@ -73,39 +100,41 @@ final class AnvilLayers {
         }
     }
 
-    private ChunkLayout packColumns(ByteBuf original, ByteBuf in, int count, boolean sky, int tail,
-                                    byte[] raw, int size, boolean wide) {
-        ByteBuf packed = Unpooled.buffer(in.readableBytes() + 4096);
+    private ChunkLayout packColumns(ByteBuf original, ByteBuf columns, int count, boolean sky, boolean full,
+                                    byte[] raw, int size, boolean wide, int trailer) {
+        ByteBuf packed = Unpooled.buffer(original.readableBytes() + 4096);
         try {
-            packed.writeByte(38).writeShort(count).writeInt(size).writeBoolean(sky)
-                    .writeInt(in.readableBytes()).writeInt(in.getInt(tail - 4)).writeBytes(in, tail, COLUMN * count);
-            ChunkLayout layout = ChunkLayout.layers(in.getLong(tail), packed.writerIndex());
+            packed.writeByte(original.getByte(original.readerIndex())).writeShort(count).writeInt(size)
+                    .writeByte((sky ? 1 : 0) | (full ? 0 : PARTIAL))
+                    .writeInt(original.readableBytes()).writeInt(trailer).writeBytes(columns, 0, COLUMN * count);
+            ChunkLayout layout = ChunkLayout.layers(columns.getLong(0), packed.writerIndex());
             int pos = 0;
             for (int c = 0; c < count; c++) {
                 int start = packed.writerIndex();
-                int sections = Integer.bitCount(in.getUnsignedShort(tail + 8));
-                int add = Integer.bitCount(in.getUnsignedShort(tail + 10));
-                tail += COLUMN;
+                int sections = Integer.bitCount(columns.getUnsignedShort(c * COLUMN + 8));
+                int add = Integer.bitCount(columns.getUnsignedShort(c * COLUMN + 10));
                 int planes = wide ? 4 : 1;
                 for (int j = 0; j < sections * planes; j++) {
                     int stride = wide ? 2 : 1;
                     blocks(packed, raw, pos + j % stride, stride);
-                    if (packed.writerIndex() >= in.readableBytes()) return null;
+                    if (packed.writerIndex() >= original.readableBytes()) return null;
                     if ((j + 1) % stride == 0) pos += stride * 4096;
                 }
                 for (int j = 0; j < sections * ((wide ? 1 : 2) + (sky ? 1 : 0)) + add; j++) {
                     light(packed, raw, pos);
-                    if (packed.writerIndex() >= in.readableBytes()) return null;
+                    if (packed.writerIndex() >= original.readableBytes()) return null;
                     pos += 2048;
                 }
-                packed.writeBytes(raw, pos, 256);
-                pos += 256;
-                if (packed.writerIndex() >= in.readableBytes()) return null;
+                if (full) {
+                    packed.writeBytes(raw, pos, 256);
+                    pos += 256;
+                }
+                if (packed.writerIndex() >= original.readableBytes()) return null;
                 layout.append(packed.writerIndex() - start, true);
             }
             if (pos != size || !ChunkCache.eligible(packed.readableBytes())
                     || packed.readableBytes() + ChunkCache.HEADER + layout.count() * ChunkCache.TOKEN_BYTES
-                    >= in.readableBytes()) return null;
+                    >= original.readableBytes()) return null;
             original.writerIndex(original.readerIndex()).writeBytes(packed);
             return layout;
         } finally {
@@ -177,7 +206,9 @@ final class AnvilLayers {
                 || originalSize(packet) <= packet.readableBytes()) throw invalid();
         int n = packet.getUnsignedShort(1);
         int size = packet.getInt(3);
-        if (packet.getUnsignedByte(0) != 38 || n < 1 || n > 5 || packet.getUnsignedByte(7) > 1
+        boolean single = packet.getUnsignedByte(0) == 33;
+        if ((single ? n != 1 : packet.getUnsignedByte(0) != 38) || n < 1 || n > 5
+                || packet.getUnsignedByte(7) > (single ? 3 : 1)
                 || size < 256 || size > MAX_RAW || packet.readableBytes() < PACKED + COLUMN * n) throw invalid();
         return size;
     }
@@ -185,12 +216,15 @@ final class AnvilLayers {
     ByteBuf unpack(ByteBuf packet, int size) {
         ByteBuf in = packet.slice();
         int n = in.getUnsignedShort(1);
-        boolean sky = in.getBoolean(7);
-        boolean wide = size != expected(in, PACKED, n, sky, false);
-        if (wide && size != expected(in, PACKED, n, sky, true)) throw invalid();
+        boolean single = in.getUnsignedByte(0) == 33;
+        int header = single ? SINGLE_HEADER : HEADER;
+        boolean sky = (in.getByte(7) & 1) != 0;
+        boolean full = (in.getByte(7) & PARTIAL) == 0;
+        boolean wide = size != expected(in, PACKED, n, sky, false, full);
+        if (wide && size != expected(in, PACKED, n, sky, true, full)) throw invalid();
         int blocks = (size + STORED_BLOCK - 1) / STORED_BLOCK;
         int length = 2 + blocks * 5 + size + 4;
-        byte[] raw = new byte[HEADER + length + n * COLUMN];
+        byte[] raw = new byte[header + length + (single ? 0 : n * COLUMN)];
         int pos = 0;
         in.skipBytes(PACKED + n * COLUMN);
         for (int c = 0; c < n; c++) {
@@ -209,8 +243,10 @@ final class AnvilLayers {
                 else throw invalid();
                 pos += 2048;
             }
-            in.readBytes(raw, pos, 256);
-            pos += 256;
+            if (full) {
+                in.readBytes(raw, pos, 256);
+                pos += 256;
+            }
         }
         if (in.isReadable() || pos != size) throw invalid();
         Adler32 adler = new Adler32();
@@ -224,13 +260,18 @@ final class AnvilLayers {
         for (int i = blocks - 1; i >= 0; --i) {
             int start = i * STORED_BLOCK;
             int bytes = Math.min(size - start, STORED_BLOCK);
-            int dest = HEADER + 2 + start + 5 * i;
+            int dest = header + 2 + start + 5 * i;
             System.arraycopy(raw, start, raw, dest + 5, bytes);
             raw[dest] = (byte) (i == blocks - 1 ? 1 : 0);
             out.putShort(dest + 1, Short.reverseBytes((short) bytes));
             out.putShort(dest + 3, Short.reverseBytes((short) ~bytes));
         }
-        out.putInt(HEADER + length - 4, trailer);
+        out.putInt(header + length - 4, trailer);
+        if (single) {
+            return Unpooled.wrappedBuffer(raw).clear().writeByte(33).writeLong(in.getLong(PACKED))
+                    .writeBoolean(full).writeInt(in.getInt(PACKED + 8)).writeInt(length)
+                    .writeShort(0x7801).writerIndex(header + length);
+        }
         return Unpooled.wrappedBuffer(raw).clear().writeByte(38).writeShort(n).writeInt(length)
                 .writeBoolean(sky).writeShort(0x7801).writerIndex(HEADER + length).writeBytes(packet, PACKED, n * COLUMN);
     }

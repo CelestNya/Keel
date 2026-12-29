@@ -17,7 +17,6 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     private LightCodec lights;
     private final int lastTag;
     private final boolean legacyLight;
-    private final boolean delta;
     private UpdateDelta updates;
     private byte[][] prefixes;
     private boolean failed;
@@ -35,9 +34,12 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
     }
 
     PlayDecoder(boolean indexed, boolean legacyLight, boolean delta) {
-        this.delta = delta;
+        this(legacyLight, delta ? PATCH : indexed ? PAYLOAD : ESCAPE);
+    }
+
+    PlayDecoder(boolean legacyLight, int lastTag) {
         this.legacyLight = legacyLight;
-        lastTag = delta ? PATCH : indexed ? PAYLOAD : ESCAPE;
+        this.lastTag = lastTag;
     }
 
     @Override
@@ -73,9 +75,11 @@ final class PlayDecoder extends MessageToMessageDecoder<ByteBuf> {
                 out.add(in.retain());
                 return;
             }
-            if (delta && (tag == SEED || tag == PATCH)) {
+            if (tag == TILE) {
+                packet = TileGzip.decode(ctx, in, remaining);
+            } else if (tag >= SEED) {
                 if (updates == null) updates = new UpdateDelta();
-                packet = updates.decode(tag == SEED, in, ctx.alloc(), remaining);
+                packet = updates.decode(tag, in, ctx.alloc(), remaining);
             } else if (tag == PAYLOAD) {
                 int slot = in.readUnsignedByte();
                 if (prefixes == null || prefixes[slot] == null || in.readableBytes() > PayloadIndex.MAX_BODY) {

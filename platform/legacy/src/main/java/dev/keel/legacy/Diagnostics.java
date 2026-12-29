@@ -49,12 +49,7 @@ public final class Diagnostics {
             }
             reply.accept("Keel " + NativeLibrary.classifier() + " | native: " + (NativeLibrary.isAvailable() ? "loaded" : "unavailable")
                     + " | QUIC UDP: " + (LegacyNetwork.settings().quicEnabled() ? LegacyNetwork.ports : "disabled") + " | Keel TCP: "
-                    //? if launchwrapper {
-                    /*+ (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled()
-                    && LegacyNetwork.settings().chunkCacheEnabled() ? "Forge terrain + Zstd" : "disabled"));
-                    *///?} else {
                     + (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled() ? "enabled" : "disabled"));
-                    //?}
             reply.accept("Remote connections: QUIC " + quic + " | Keel TCP " + tcp + " | Vanilla TCP " + (metrics.size() - quic - tcp));
         } else if (cmd.equals("packets") || cmd.equals("payloads")) {
             boolean payloads = cmd.equals("payloads");

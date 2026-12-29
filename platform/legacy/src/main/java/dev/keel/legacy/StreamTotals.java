@@ -32,7 +32,7 @@ public final class StreamTotals {
         LegacyPackets packets = new LegacyPackets(metrics);
         //? if launchwrapper {
         /*metrics.legacyPayloads();
-        packets.negotiation = dev.keel.netty.ForgeTerrain.start(channel, server, LegacyNetwork.settings());
+        packets.negotiation = dev.keel.netty.ForgeUpgrade.start(channel, server, LegacyNetwork.settings());
         *///?}
         channel.attr(KEY).set(packets);
         if (server) servers.add(packets);

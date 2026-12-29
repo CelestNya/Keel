@@ -143,23 +143,23 @@ library. A missing native library leaves vanilla TCP available.
 
 | Feature | QUIC over UDP | Forge TCP on 1.7.10 and 1.12.2 | Keel TCP from 1.16.5 | Vanilla TCP |
 |---|---|---|---|---|
-| Negotiation | QUIC and Keel hello | Forge `REGISTER` and optional Keel hello | Minecraft login query and Keel hello | Minecraft login |
-| Compression | Streaming Zstd | Streaming Zstd or terrain-only fallback | Streaming Zstd | Minecraft defaults |
-| [Compact uplink](protocol.md#compact-uplink) | Yes | Streaming only | Yes | No |
+| Negotiation | QUIC and Keel hello | Forge `REGISTER` and Keel hello | Minecraft login query and Keel hello | Minecraft login |
+| Compression | Streaming Zstd | Streaming Zstd | Streaming Zstd | Minecraft defaults |
+| [Compact uplink](protocol.md#compact-uplink) | Yes | Yes | Yes | No |
 | Short-outage recovery | Up to 15 s after loss detection by default | No | No | No |
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
-| Entity updates and repeated mod channel headers | Yes | Streaming only | Yes | No |
-| [Sparse block entity and mod updates](protocol.md#sparse-updates) | Yes | Streaming only | Yes | No |
+| Entity updates and repeated mod channel headers | Yes | Yes | Yes | No |
+| [Sparse block entity and mod updates](protocol.md#sparse-updates) | Yes | Yes | Yes | No |
 | Nearby chunk priority | Yes | Yes | Yes | No Keel scheduling |
 | Batch pacing and flight prediction | 764–779 | No | 764–779 | No Keel scheduling |
-| Adaptive terrain Zstd | Optional, except 763 | No | No | No |
+| Adaptive terrain Zstd | Optional | No | No | No |
 | Personal HUD on a Keel client | Measured and estimated | Measured and estimated | Measured and estimated | Measured only |
-| Remote OP table | Hello bit 10 | Separate HUD markers | Hello bit 10 | No |
+| Remote OP table | Hello bit 10 | Hello bit 10 | Hello bit 10 | No |
 | Counted by the LAN host or a Keel server | Yes | Yes | Yes | Yes |
 
 Both ends must support a feature for Keel to enable it. Compact uploads
 require hello bit 12 on both peers. The client sends small updates immediately
-and falls back to the original framing with older peers.
+and uses the negotiated framing.
 
 Keep TCP available for ordinary clients and fallback. Forward UDP on the same
 port for QUIC unless both peers set a separate `quic.port`. A TCP-only tunnel
@@ -168,19 +168,16 @@ Minecraft packets may require [vanilla TCP](configuration.md#common-setups).
 Protocol 5 ends the QUIC attempt before starting TCP. Other supported clients
 can race the two connections after a default 250 ms head start for QUIC.
 
-- **Forge TCP on 5 and 340** requires `tcp.enabled=true` and
-  `chunkCache.enabled=true` on both sides. Compatible peers exchange stream
-  hellos after registration. A terrain-only peer can still use
-  the [terrain handshake](protocol.md#forge-tcp-terrain) without receiving HUD
-  records. On protocol 5, bulk layers preserve the inflated terrain and metadata.
-  The client can reconstruct different zlib bytes.
-- **Streaming TCP** uses a [login query](protocol.md#tcp-login-upgrade) before
+- **Forge TCP on 5 and 340** uses [Forge registration](protocol.md#forge-tcp-terrain)
+  followed by Keel stream hellos. Both peers need `tcp.enabled=true`.
+  Missing markers or incompatible windows keep vanilla TCP active.
+- **Keel TCP from 1.16.5** uses a [login query](protocol.md#tcp-login-upgrade) before
   vanilla packet compression starts. A missing or declined query leaves vanilla
   TCP active. Protocols 778 and 779 also have a separate login options acknowledgement.
 - **Adaptive compression** defaults to off. Both peers must opt in and enable
   terrain caching. The server must use level 3. Java 8 builds default to level 6
-  and use queue depth and RTT when configured for level 3. Protocol 763 lacks
-  the pressure signal. Newer builds use the QUIC batch pacer.
+  and need level 3 for this option. Through 1.20.1 the sender samples
+  queue depth and RTT. Newer builds use the QUIC batch pacer.
 - **Batch scheduling** uses Minecraft's existing ACKs. Keel TCP uses write
   pressure and ACK timing. QUIC also uses congestion window, RTT and queued
   bytes. Both can defer distant chunks behind a flying player for up to ten

@@ -92,29 +92,11 @@ enables login encryption, its ciphers operate on the compressed frames.
 
 ### Forge TCP terrain
 
-Protocols 5 and 340 can exchange terrain records inside vanilla TCP
-framing. Both peers must have TCP and terrain caching enabled. During the FML
-handshake the server appends NUL and ASCII `Keel|TS1d` to its initial
-`REGISTER` list starting with `FML|HS` and NUL. The client appends NUL and
-`Keel|TC1d` to its own list only after the offer. The final `d` is an ASCII
-digit 0–3, with bit 0 for retention and bit 1 for regional offers. The client
-returns the intersection. Protocol 5 updates the two-byte payload length.
-The server requires the distinct answer before encoding. Unknown, missing or
-incompatible markers leave vanilla packets in use. No extra round trip is
-needed. The answer enables terrain records and manifests, including bulk
-layers on protocol 5. Without the stream extension below, this path keeps
-Minecraft compression and carries no play records.
-
-The optional [operator feed](#operator-traffic-hud) uses a separate pair of
-NUL-prefixed ASCII entries. The server places `Keel|HS1` immediately before
-`Keel|TS1d`. Only a client that received this offer may insert `Keel|HC1`
-immediately before `Keel|TC1d`. Both entries must fit within the 32,767-byte
-packet limit. Prefer the terrain suffix alone if the HUD entry would overflow.
-An older peer can recognize the final terrain suffix and ignore the HUD entry.
-Without a matching HUD reply, neither side sends traffic records.
-
-The optional streaming extension places NUL and `Keel|ZS1xy` (server) or
-`Keel|ZC1xy` (client) directly before the HUD and terrain suffixes. Each
+Protocols 5 and 340 negotiate streaming TCP during the FML handshake.
+The server appends NUL and ASCII `Keel|ZS1xy` to its initial `REGISTER`
+list starting with `FML|HS` and NUL. The client appends NUL and
+`Keel|ZC1xy` only after a compatible offer. Protocol 5 updates the two-byte
+payload length. Missing markers leave vanilla TCP active. Each
 letter encodes a window log, A through R for 10 through 27. The first is
 the sender window and the second the maximum accepted peer window.
 Require both markers and compatible windows. Omit the extension if the
@@ -133,9 +115,9 @@ writes. Flush all pending bytes on flush. Close on malformed stream data.
 
 ### Java 8 packet layouts
 
-- Protocol 5 preserves the original zlib bytes in single chunks and ordinary
-  bulk records. Negotiated [bulk layers](#protocol-5-bulk-layers) preserve
-  the inflated data and metadata.
+- Protocol 5 keeps the original zlib bytes unless negotiated
+  [terrain layers](#protocol-5-bulk-layers) can preserve the inflated data
+  and metadata in a smaller record.
   Bulk coordinates follow the data. Entity IDs are 32-bit integers. Before the
   shared entity codec, sign-extend byte movement to shorts, zero-extend fixed-point
   coordinates to 64 bits and supply a zero ground flag. Reverse these steps on receipt.
@@ -189,6 +171,9 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   [operator traffic HUD](#operator-traffic-hud). Bit 11 (`0x800`) permits protocol 5
   bulk layers with bit 0. Bit 12 (`0x1000`) permits [compact uplink](#compact-uplink).
   Bit 13 (`0x2000`) permits [sparse updates](#sparse-updates) with bits 1 and 6.
+  Bit 14 permits single Anvil columns with bits 0 and 11. Bit 15 extends
+  bit 13 with large and variable-size updates. Bit 16 adds protocol 5
+  tile gzip records with bit 15.
   Ignore unknown bits and `ext`.
 
 ## Frames
@@ -301,6 +286,23 @@ Each logical connection has 256 slots, up to 512 KiB per endpoint.
 The sender predicts equal-length block entity and mod updates by prefix,
 checks every changed byte and seeds only after observing a sparse change.
 No packet contents enter a shared or persistent cache through this feature.
+
+With bit 15, extend escaping through `0xe9`. Tags `0xe6` and `0xe7`
+use the same seed and patch formats for a separate 32-slot history
+of 2049–16384 byte packets. Tags `0xe8` (small) and `0xe9` (large)
+carry a slot byte, two VarInts for retained prefix and suffix lengths,
+and the replacement middle. Reject overlapping ranges and outputs outside
+the slot size class. Copy the result back into the slot. An unused seed
+costs two bytes. After two unproductive seeds, the sender skips eight
+candidates in that slot and then probes again.
+
+Bit 16 extends escaping through `0xea` on protocol 5. This tag replaces
+S35 ID `0x35` and carries the coordinates, action and original gzip length
+followed by inflated compound bytes. Require gzip size 64–16384, inflated
+size 4–16384 and at most 8× expansion. The sender validates a single
+flag-free member, CRC and length. The client builds a local gzip member
+with a stored block and restores the short length. Charge the original
+length to the vanilla estimate and the rebuilt packet to the read budget.
 
 ### Entity updates
 
@@ -433,11 +435,15 @@ detects inconsistent reconstruction. It provides no authentication.
 
 ### Protocol 5 bulk layers
 
-Part-count flag `0x1000` selects an alternate body for S26 only. It can
+Part-count flag `0x1000` selects an alternate body for S26 and negotiated S21. It can
 combine with compact revisits. Reject it without negotiation or with heightmap
 flags. The record length and CRC32 cover the packed body. Its prefix is
 `0x26 | columns:u16 | rawBytes:u32 | sky:u8 | originalPacketBytes:u32 | adler32:u32`
 followed by the original 12 bytes of coordinates and masks for each column.
+For S21 use ID `0x21`, one column, and sky bit 1 (value 2) to mark a
+partial column without a biome tail. Bit 0 indicates sky light. Infer sky
+light from the exact inflated length. Restore the full flag and masks
+before the compressed length in S21.
 Only column bodies enter snapshots. Integers use network byte order.
 
 There are 1–5 columns. Let S and A be the populations of the primary and Add
@@ -445,7 +451,7 @@ masks. Add must be a subset of the primary mask. In a standard column, read
 S block planes, then 2S + sky × S + A nibble planes. In the wide layout
 used by NotEnoughIDs, read 4S block planes, then S + sky × S nibble planes.
 Each pair of wide planes holds alternating bytes of a 16-bit array. Wide
-columns have no Add mask. Each column ends with 256 biome bytes. Accept only
+columns have no Add mask. Each full column ends with 256 biome bytes. Accept only
 a total size matching one layout for the entire batch, up to 1,639,680 bytes.
 
 A block plane begins with a one-byte palette count. Zero introduces 4096
@@ -560,12 +566,10 @@ equal to low and exact consumption of the coded stream.
 
 ## Operator traffic HUD
 
-After both peers agree on bit 10 or the Forge TCP HUD markers, both directions
+After both peers agree on bit 10, both directions
 reserve packet ID -3 (`fd ff ff ff 0f`) inside Minecraft length framing.
 The records follow the connection's normal compression and encryption path.
-On protocol 340 with vanilla TCP compression still active, pass the ID and body
-through Minecraft's packet compressor before adding the outer length.
-Read the ID after decompression. A client sends one byte after the ID
+A client sends one byte after the ID
 when the HUD opens (1) or closes (0). This controls interest only. Each second
 the server checks the player's entry in its OP list and sends the first snapshot to a subscribed
 operator, then one every five samples. An empty clientbound body clears the
