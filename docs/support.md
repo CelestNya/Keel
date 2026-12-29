@@ -8,7 +8,7 @@ translate between game versions or loaders.
 ## Support goals
 
 We plan to maintain 1.7.10 and 1.12.2 and expand coverage across the
-Minecraft releases from 1.16.5 through 26.4. The table below tracks
+Minecraft releases from 1.16.5 through 26.4.1. The table below tracks
 current builds. Use the exact game version listed for your loader.
 
 ## Build validation
@@ -17,7 +17,7 @@ The 1.17–1.20 builds are experimental. They cover 11 Fabric and 10 Forge
 targets. Forge starts at 1.17.1 for this series. They passed the same Windows
 loopback checks as the matrix below.
 
-The 1.20.1–26.4 matrix includes 24 Fabric, 22 Forge and 24 NeoForge builds.
+The 1.20.1–26.4.1 matrix includes 25 Fabric, 23 Forge and 25 NeoForge builds.
 The [Forge repository](https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json)
 lists no 1.20.5 or 1.21.2 release. Each build targets one exact game version,
 even when two releases share a protocol number.
@@ -26,8 +26,9 @@ The automated checks inspect packaged mixins and loader metadata, compare
 injection points with mapped Minecraft classes and apply the Fabric mixins
 through Knot without starting a world.
 
-Windows x86-64 loopback tests ran all 91 combinations with production JARs on
-dedicated servers and graphical clients. Each combination joined over QUIC,
+Windows x86-64 loopback tests covered all 94 combinations from 1.17 through
+26.4.1 using production JARs on dedicated servers and graphical clients.
+Each combination joined over QUIC,
 Keel TCP and ordinary TCP with Keel absent from the client. The tests checked
 chunk transmission after movement, a return visit with disk cache, and travel
 to the Nether and back. The 26.3 NeoForge client required a separate
@@ -85,6 +86,7 @@ ending in `+1.21.1-fabric.jar`.
 | 26.2 | 25 | ≥ 0.20.1 | ≥ 65.1.10, < 66 | 26.2.0.95 |
 | 26.3 | 25 | ≥ 0.20.1 | ≥ 66.1.13, < 67 | 26.3.0.119 |
 | 26.4 | 25 | ≥ 0.20.1 | ≥ 67.0.8, < 68 | 26.4.0.34-beta |
+| 26.4.1 | 25 | ≥ 0.20.1 | ≥ 68.0.1, < 69 | 26.4.1.7-beta |
 
 ## Game protocols
 
@@ -131,6 +133,7 @@ The protocol numbers below identify Minecraft Java Edition versions.
 | 26.2 | 776 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
 | 26.3 | 777 | Fabric, Forge, NeoForge | 25 | Fluid counts, 64 biome cells per section | Pending batches | Yes |
 | 26.4 | 778 | Fabric, Forge, NeoForge | 25 | Fluid counts, 4,096 biome cells per section | Pending batches | Yes |
+| 26.4.1 | 779 | Fabric, Forge, NeoForge | 25 | Fluid counts, 4,096 biome cells per section | Pending batches | Yes |
 
 A [release bundle](native-bundles.md#runtime-requirements)
 targets 12 native platforms. A local build normally includes just the build host's
@@ -147,7 +150,7 @@ library. A missing native library leaves vanilla TCP available.
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
 | Entity updates and repeated mod channel headers | Yes | No | Yes | No |
 | Nearby chunk priority | Yes | Yes | Yes | No Keel scheduling |
-| Batch pacing and flight prediction | 764–778 | No | 764–778 | No Keel scheduling |
+| Batch pacing and flight prediction | 764–779 | No | 764–779 | No Keel scheduling |
 | Adaptive terrain Zstd | Optional, except 763 | No | No | No |
 | Personal HUD on a Keel client | Measured and estimated | Measured and estimated | Measured and estimated | Measured only |
 | Remote OP table | Hello bit 10 | Separate HUD markers | Hello bit 10 | No |
@@ -171,7 +174,7 @@ can race the two connections after a default 250 ms head start for QUIC.
   The client can reconstruct different zlib bytes.
 - **Streaming TCP** uses a [login query](protocol.md#tcp-login-upgrade) before
   vanilla packet compression starts. A missing or declined query leaves vanilla
-  TCP active. Protocol 778 also has a separate login options acknowledgement.
+  TCP active. Protocols 778 and 779 also have a separate login options acknowledgement.
 - **Adaptive compression** defaults to off. Both peers must opt in and enable
   terrain caching. The server must use level 3. Java 8 builds default to level 6
   and use queue depth and RTT when configured for level 3. Protocol 763 lacks

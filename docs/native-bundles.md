@@ -44,7 +44,7 @@ This does not add Bedrock support or bypass Android platform restrictions.
 
 The JNI binaries do not supply Java, Fabric, LWJGL or graphics drivers.
 The 1.7.10, 1.12.2 and 1.16.5 builds target Java 8. Minecraft 1.20.1–1.20.4 needs
-Java 17, 1.20.5–1.21.11 needs Java 21 and 26.1–26.4 needs Java 25. All targets require
+Java 17, 1.20.5–1.21.11 needs Java 21 and 26.1–26.4.1 needs Java 25. All targets require
 a 64-bit JVM. Native tests on macOS ARM64 and Rosetta x86_64 are not device
 tests on other systems.
 

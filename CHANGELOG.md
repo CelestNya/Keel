@@ -2,7 +2,7 @@
 
 ## 0.1.0 — Unreleased
 
-Keel builds [95 Minecraft and loader combinations](README.md#version-and-protocol-support).
+Keel builds [98 Minecraft and loader combinations](README.md#version-and-protocol-support).
 New targets and all NeoForge builds are experimental.
 
 ### Connections and compression
@@ -29,6 +29,7 @@ New targets and all NeoForge builds are experimental.
 
 ### Compatibility
 
+- Added Minecraft 26.4.1 builds for Fabric, Forge and NeoForge (Java 25, protocol 779).
 - Added 60 builds across Minecraft 1.20.1–26.4. Fabric and NeoForge cover every release in that range. Forge has no upstream release for 1.20.5 or 1.21.2.
 - Added 21 builds across Minecraft 1.17–1.20: 11 Fabric and 10 Forge. Forge starts at 1.17.1.
 - Passed Windows x86-64 loopback checks on all 21 new builds and retested the five combinations affected by the shared class-loader fix.

@@ -53,7 +53,7 @@ Lost reports delay reclamation until a later report or window eviction.
 
 TCP starts as vanilla, including authentication and any login encryption.
 Protocols 5 and 340 lack login queries and always use vanilla framing on TCP.
-On protocols 754 and 763–778 the server asks once during login verification,
+On protocols 754 and 763–779 the server asks once during login verification,
 before enabling vanilla zlib. Both packets below have ordinary Minecraft
 length prefixes. `cb a5 02` is the encoded transaction VarInt.
 
@@ -77,7 +77,7 @@ stay outside the Keel codec throughout. After switching, malformed records
 close the connection; never reinterpret them as vanilla data. No QUIC
 preface, recovery, adaptive level or UDP metrics apply to TCP.
 
-Protocol 778 announces compression separately from applying the login options.
+Protocols 778 and 779 announce compression separately from applying the login options.
 An active Keel session suppresses both the threshold and the compression flag.
 The encryption flag follows Minecraft's normal exchange: the client enables
 inbound encryption, sends the options acknowledgement, then enables outbound
@@ -85,7 +85,7 @@ encryption. A declining peer retains Minecraft's normal compression settings.
 
 ## Handshake
 
-On QUIC, all nine supported Minecraft protocols use the common feature bitmap.
+On QUIC, all supported Minecraft protocols use the common feature bitmap.
 Only protocol 5 uses bulk layers.
 The game version determines the layout restored inside each packet. When Minecraft
 enables login encryption, its ciphers operate on the compressed frames.
@@ -444,7 +444,7 @@ of at most five bytes and validate every count against the available bytes.
   described in [Java 8 packet layouts](#java-8-packet-layouts).
   On 1.17 and 1.17.1 the section mask is a VarInt count of 64-bit words
   after the coordinates. A counted array of biome VarInts follows the NBT.
-- **1.21.5–26.4** use a VarInt map count followed by numeric ID VarInts, each followed
+- **1.21.5–26.4.1** use a VarInt map count followed by numeric ID VarInts, each followed
   by a VarInt word count and big-endian words.
 
 Require at least one 37-word array. Transform every such array and preserve

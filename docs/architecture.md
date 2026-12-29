@@ -127,7 +127,7 @@ Fabric hook starts negotiation before this tick. Both login sites share
 one result, including a decline. An active Keel session skips the early
 compression packet and its callback. If a TCP pipeline already contains
 `compress` or `decompress` when the query task runs, it keeps the existing
-framing and sends no Keel query. Protocol 778 uses its own options exchange.
+framing and sends no Keel query. Protocols 778 and 779 use a separate options exchange.
 
 ## Play compression
 
@@ -185,7 +185,7 @@ long arrays and walks the block-state and biome palettes of each vertical
 section. It preserves 1.20.1's trailing zero padding. From 1.21.5, the
 palette width determines the packed array size. A single-value section can
 take just six bytes. Version 26.1 adds a two-byte fluid count. The biome
-palette covers 64 cells per section through 26.3 and 4,096 on 26.4.
+palette covers 64 cells per section through 26.3 and 4,096 on 26.4 and 26.4.1.
 It groups adjacent tiny sections. The platform supplies sky and
 block light array counts, allowing the parser to locate the two lists from
 the end without interpreting block entities. Each light layer starts a fresh

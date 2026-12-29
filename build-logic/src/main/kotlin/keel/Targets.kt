@@ -29,11 +29,11 @@ data class Game(
     // NeoForge 47 still uses Forge entrypoints, metadata and SRG mappings.
     fun platform(loader: String) = if (loader == "neoforge" && fml == 47) "forge" else loader
 
-    // Keep the two ModDev reference builds on patched Minecraft. Other FML targets
+    // Keep the ModDev reference builds on patched Minecraft. Other FML targets
     // share Loom's mapped vanilla classpath with the corresponding Fabric build.
     fun buildScript(loader: String) = when {
         loader == "fabric" -> "build.fabric.gradle.kts"
-        loader == "neoforge" && minecraft in listOf("1.21.1", "26.4") -> "build.neoforge.gradle.kts"
+        loader == "neoforge" && (minecraft == "1.21.1" || binaryPatches) -> "build.neoforge.gradle.kts"
         else -> "build.forge.gradle.kts"
     }
 
@@ -113,6 +113,8 @@ val games = listOf(
     Game("26.3", allLoaders, 25, Terrain.COMPACT, fml = 66, packFormat = 97, unobfuscated = true,
         extractHud = true, recordPos = true, recordLight = true),
     Game("26.4", allLoaders, 25, Terrain.BLOCK_BIOMES, fml = 67, packFormat = 104, unobfuscated = true,
+        extractHud = true, recordPos = true, recordLight = true, loginOptions = true, binaryPatches = true),
+    Game("26.4.1", allLoaders, 25, Terrain.BLOCK_BIOMES, fml = 68, packFormat = 104, unobfuscated = true,
         extractHud = true, recordPos = true, recordLight = true, loginOptions = true, binaryPatches = true),
 )
 

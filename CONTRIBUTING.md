@@ -62,7 +62,7 @@ Use the production JAR and the
   4.1.77, 4.1.82, 4.1.97, 4.1.115, 4.1.118, 4.2.7, 4.2.15, 4.2.16 and 4.2.19.
   Verify both a cold login and a return visit to the same endpoint. See the
   [loader checklist](docs/measurement.md#checking-a-loader-build).
-- Modern Fabric uses Loom. NeoForge 1.21.1 and 26.4 use ModDevGradle.
+- Modern Fabric uses Loom. NeoForge 1.21.1, 26.4 and 26.4.1 use ModDevGradle.
 - Modern Forge and the remaining NeoForge targets use `build.forge.gradle.kts`.
   Loom provides the vanilla game classes. Match FML and Mixin to the loader's
   userdev configuration. Forge versions before 60 bundle MixinExtras through

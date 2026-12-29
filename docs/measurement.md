@@ -26,7 +26,7 @@ Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 Press **F3** after joining to check the active connection. Toggle the traffic HUD
 with `F3` + `K`. The personal section refreshes once a second and shows a rolling five-second
 rate. Session totals include traffic while hidden. You can rebind `K` under
-Miscellaneous, or under Debug on 1.21.11 through 26.4.
+Miscellaneous, or under Debug on 1.21.11 through 26.4.1.
 
 The table compares the estimated vanilla stream with the measured stream. Download
 and upload rates use binary byte units per second. Bandwidth combines both directions
