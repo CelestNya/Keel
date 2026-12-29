@@ -6,8 +6,8 @@ Keel creates `config/keel.properties` on first launch. Each client and server ha
 own file. Edit the existing keys, save and restart the affected game or server.
 The defaults work for a direct connection with TCP and UDP on the game port.
 
-**Java 8 builds:** New configurations use `compression.level=6` and
-`compression.windowLog=20` (1 MiB). Existing explicit values are preserved.
+**Java 8 builds:** New configurations use the same `compression.level=3` and
+`compression.windowLog=22` (4 MiB) defaults as modern builds. Existing explicit values are preserved.
 On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` for
 streaming Zstd over TCP. Terrain caching is independent. Missing registration
 markers or incompatible windows leave vanilla TCP active.
@@ -61,8 +61,8 @@ you have [measured a representative session](measurement.md#checking-the-hud-est
 
 | Key | Default | Effect |
 |---|---|---|
-| `compression.level` | `3` (Java 8: `6`) | Outgoing Zstd level, −7 to 19. Higher levels generally cost more CPU. |
-| `compression.windowLog` | `22` (Java 8: `20`) | Outgoing Zstd history window as a power of two in bytes, 10–27. Defaults to 4 MiB on modern targets and 1 MiB on Java 8. |
+| `compression.level` | `3` | Outgoing Zstd level, −7 to 19. Higher levels generally cost more CPU. |
+| `compression.windowLog` | `22` | Outgoing Zstd history window as a power of two in bytes, 10–27. Defaults to 4 MiB on all targets. |
 | `compression.maxPeerWindowLog` | `24` | Largest peer window accepted, 10–27. Default 16 MiB. A larger requested window prevents negotiation. |
 | `compression.play` | `true` | Lossless entity movement, rotation, velocity, teleport, standalone light, repeated mod channel headers and sparse block entity or custom payload updates. |
 | `compression.adaptive` | `false` | Allow Zstd level 6 on selected bandwidth-limited QUIC terrain batches. Requires both peers to opt in, chunk caching, server level 3 and a bandwidth signal. Uses extra CPU and memory. |

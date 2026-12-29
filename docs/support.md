@@ -175,8 +175,8 @@ can race the two connections after a default 250 ms head start for QUIC.
   vanilla packet compression starts. A missing or declined query leaves vanilla
   TCP active. Protocols 778 and 779 also have a separate login options acknowledgement.
 - **Adaptive compression** defaults to off. Both peers must opt in and enable
-  terrain caching. The server must use level 3. Java 8 builds default to level 6
-  and need level 3 for this option. Through 1.20.1 the sender samples
+  terrain caching. The server must use level 3, the default on all builds.
+  Through 1.20.1 the sender samples
   queue depth and RTT. Newer builds use the QUIC batch pacer.
 - **Batch scheduling** uses Minecraft's existing ACKs. Keel TCP uses write
   pressure and ACK timing. QUIC also uses congestion window, RTT and queued

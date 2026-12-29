@@ -22,7 +22,8 @@ play transforms nor terrain caching contributed to this comparison.
 | 1.12.2, Netty 4.1.9 | 1,328,279 | 829,561 | 37.55% |
 
 The control uses Minecraft lengths and, on 1.12.2, per-packet zlib with a
-256-byte threshold. Streaming uses level 6, a 1 MiB window, and includes
+256-byte threshold. At the time of this replay, streaming used level 6 with
+a 1 MiB window, and includes
 the extra registration bytes and both stream hellos. This is a compression
 replay. It does not reproduce the packet mix or login of either older game.
 
@@ -92,7 +93,8 @@ each optimization. Individual percentages cannot be added.
 | Pause after two unused seeds | 229,692 | 228,533 | 0.50% |
 | Adaptive terrain under simulated pressure | 1,057,677 | 1,007,239 | 4.77% |
 
-The synthetic cases use the Java 8 defaults. Columns span full and partial
+The synthetic cases use the Java 8 defaults at the time of measurement
+(level 6 with a 1 MiB window). Columns span full and partial
 updates, both lighting layouts, Add masks and wide IDs. Gzip and payload
 tests use 12 updates per flush for 96 flushes. We compare the metadata
 and inflated contents for embedded zlib and gzip, and exact bytes otherwise.

@@ -18,16 +18,20 @@ class KeelConfigTest {
         assertTrue(legacy.serverTrafficSupported());
         assertTrue(legacy.streamOnly().serverTrafficSupported());
         assertTrue(KeelConfig.load(file).serverTrafficSupported());
-        assertEquals(6, legacy.compressionLevel());
-        assertEquals(20, legacy.compressionWindowLog());
+        assertEquals(3, legacy.compressionLevel());
+        assertEquals(22, legacy.compressionWindowLog());
         assertTrue(legacy.chunkCacheEnabled() && legacy.playCompression());
-        assertEquals(20, KeelConfig.load(file).compressionWindowLog());
+        assertEquals(22, KeelConfig.load(file).compressionWindowLog());
         Files.write(file, java.util.Arrays.asList("compression.level=3", "chunkCache.enabled=false"));
         assertEquals(3, KeelConfig.loadLegacy(file).compressionLevel());
-        assertEquals(20, KeelConfig.loadLegacy(file).compressionWindowLog());
+        assertEquals(22, KeelConfig.loadLegacy(file).compressionWindowLog());
         assertFalse(KeelConfig.loadLegacy(file).chunkCacheEnabled());
         assertEquals(22, KeelConfig.load(file).compressionWindowLog());
         assertFalse(KeelConfig.load(file).chunkCacheEnabled());
+        Files.write(file, java.util.Arrays.asList("compression.level=6", "compression.windowLog=20"));
+        KeelConfig preserved = KeelConfig.loadLegacy(file);
+        assertEquals(6, preserved.compressionLevel());
+        assertEquals(20, preserved.compressionWindowLog());
     }
 
     @Test void streamOnlyKeepsTransportSettingsWithoutAdvertisingModernCodecs(@TempDir Path directory) throws Exception {

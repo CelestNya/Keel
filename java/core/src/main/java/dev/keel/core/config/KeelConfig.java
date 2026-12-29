@@ -20,15 +20,7 @@ import java.util.Set;
 public final class KeelConfig {
     /** Configuration with every option at its default value. */
     public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
-    public static final KeelConfig LEGACY_DEFAULTS = legacyDefaults();
-
-    private static KeelConfig legacyDefaults() {
-        Properties properties = new Properties();
-        // A smaller window offsets the level 6 workspace on Java 8 clients.
-        properties.setProperty("compression.level", "6");
-        properties.setProperty("compression.windowLog", "20");
-        return new KeelConfig(properties);
-    }
+    public static final KeelConfig LEGACY_DEFAULTS = DEFAULTS;
 
     private final boolean quicEnabled;
     private final boolean tcpEnabled;

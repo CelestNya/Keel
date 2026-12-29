@@ -189,8 +189,8 @@ transforms, so it cannot reproduce the full mod's creative flight replay by itse
 For uploads, compare the ordinary Keel row with `Keel compact uplink` in the
 client's sent section. The latter runs a negotiated session and checks decoded
 bytes after every flush. It excludes the hellos and includes the switch marker.
-The server's received section uses read boundaries instead. For Java 8 defaults
-use `--levels 6 --window-log 20`. On 1.7.10 use the raw row as the vanilla
+The server's received section uses read boundaries instead. For current defaults
+use `--levels 3 --window-log 22`. On 1.7.10 use the raw row as the vanilla
 reference because that protocol has no packet compression threshold.
 See the [uplink replay](benchmarks/uplink.md) for examples.
 

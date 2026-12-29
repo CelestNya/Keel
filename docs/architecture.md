@@ -39,7 +39,7 @@ player name and dimension. `TrackingOrder` sorts the pending per-player list on
 1.7.10 and the shared load and delivery queues on 1.12.2. On 1.16.5 it defers
 only additions until the current tracking call returns. No packets are held
 across ticks. The game has no chunk batch acknowledgements on these versions.
-QUIC and streaming TCP on Java 8 default to Zstd level 6 with a 1 MiB window
+QUIC and streaming TCP on Java 8 default to Zstd level 3 with a 4 MiB window
 in each direction. Forge 1.7.10 and 1.12.2 negotiate [terrain and Zstd](protocol.md#forge-tcp-terrain)
 during registration. The original splitter delimits encoded batches so that
 one read can safely span the last vanilla packet and the first compressed
