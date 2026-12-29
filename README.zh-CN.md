@@ -56,7 +56,7 @@
 | 1.20.6、1.21～1.21.1、1.21.3～1.21.11 | Fabric、Forge、NeoForge | 21 |
 | 26.1～26.4.1 | Fabric、Forge、NeoForge | 25 |
 
-新增构建和所有 NeoForge 构建均为实验性，详见[验证范围](docs/support.md#build-validation)。Keel 不支持跨版本联机。已发布版本请以发布说明为准。[加载器版本要求](docs/support.md#loader-versions) · [各协议支持的功能](docs/support.md#transport-features)
+Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验证范围](docs/support.md#build-validation) · [加载器版本要求](docs/support.md#loader-versions) · [各协议支持的功能](docs/support.md#transport-features)
 
 ## 游戏内查看流量
 

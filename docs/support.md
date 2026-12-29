@@ -13,9 +13,9 @@ current builds. Use the exact game version listed for your loader.
 
 ## Build validation
 
-The 1.17–1.20 builds are experimental. They cover 11 Fabric and 10 Forge
-targets. Forge starts at 1.17.1 for this series. They passed the same Windows
-loopback checks as the matrix below.
+The 1.17–1.20 matrix includes 11 Fabric and 10 Forge builds. Forge starts
+at 1.17.1 for this series. All 21 builds passed the same Windows loopback
+checks as the builds below.
 
 The 1.20.1–26.4.1 matrix includes 25 Fabric, 23 Forge and 25 NeoForge builds.
 The [Forge repository](https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json)
