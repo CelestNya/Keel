@@ -55,6 +55,9 @@ jobs:
           echo "Keel $version / live publication: $live" >> "$GITHUB_STEP_SUMMARY"
 
   bundles:
+    permissions:
+      contents: read
+      actions: read
     needs: prepare
     uses: ./.github/workflows/bundles.yml
     with:

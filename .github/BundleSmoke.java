@@ -9,6 +9,9 @@ import java.nio.file.Files;
 /** Run with only a finished mod jar on the class path, not Gradle's resources. */
 public class BundleSmoke {
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && !args[0].equals(NativeLibrary.classifier())) {
+            throw new AssertionError("Expected " + args[0] + " but JVM selected " + NativeLibrary.classifier());
+        }
         if (!NativeLibrary.load(Files.createTempDirectory("keel-smoke-"))) {
             throw new IllegalStateException(NativeLibrary.classifier(), NativeLibrary.failure());
         }
