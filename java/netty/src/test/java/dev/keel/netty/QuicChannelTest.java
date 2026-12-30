@@ -443,9 +443,12 @@ class QuicChannelTest {
                     int value = data.readUnsignedByte();
                     if (value == 1) {
                         QuicChannel quic = (QuicChannel) ch;
+                        assertFalse(quic.encryptionEnabled());
                         quic.enableInboundEncryption(cipher(Cipher.DECRYPT_MODE));
+                        assertFalse(quic.encryptionEnabled());
                         ctx.writeAndFlush(ctx.alloc().buffer().writeByte(2));
                         quic.enableOutboundEncryption(cipher(Cipher.ENCRYPT_MODE));
+                        assertTrue(quic.encryptionEnabled());
                     } else {
                         result.complete(value);
                     }
@@ -467,15 +470,13 @@ class QuicChannelTest {
         ChannelInitializer<Channel> echo = new ChannelInitializer<Channel>() {
             @Override protected void initChannel(Channel channel) {
                 channel.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
-                    private boolean encrypted;
-
                     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
-                        if (!encrypted) {
+                        QuicChannel quic = (QuicChannel) channel;
+                        if (!quic.encryptionEnabled()) {
                             if (data.readableBytes() != 1 || data.readByte() != 42) {
                                 throw new IOException("Invalid cleartext marker");
                             }
-                            ((QuicChannel) channel).enableEncryption(cipher(Cipher.DECRYPT_MODE), cipher(Cipher.ENCRYPT_MODE));
-                            encrypted = true;
+                            quic.enableEncryption(cipher(Cipher.DECRYPT_MODE), cipher(Cipher.ENCRYPT_MODE));
                             ctx.writeAndFlush(Unpooled.wrappedBuffer(payload));
                         } else {
                             ctx.writeAndFlush(data.retain());

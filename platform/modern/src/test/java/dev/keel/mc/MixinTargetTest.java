@@ -135,21 +135,28 @@ class MixinTargetTest {
                 .filter(i -> i instanceof MethodInsnNode call && call.name.equals(name)).count();
     }
 
-    //? if cipher_extension {
     @Test
     void optionalEncryptionExtensionDelegatesToMinecraft() throws IOException {
         var hook = hook("ConnectionEncryptionMixin", "keel$extensionEncryption");
         var inject = injection(hook);
+        //? if loginoptions {
+        /*assertEquals("setupEncryption(Ljavax/crypto/SecretKey;Ljavax/crypto/SecretKey;"
+                + "Lnet/minecraft/util/crypto/StreamCryptoUtils$IVPair;)V", selector(hook));
+        var ivPair = "Lnet/minecraft/util/crypto/StreamCryptoUtils$IVPair;";
+        assertTrue(invokes(hook, ivPair + "clientToServer()Ljavax/crypto/spec/IvParameterSpec;"));
+        assertTrue(invokes(hook, ivPair + "serverToClient()Ljavax/crypto/spec/IvParameterSpec;"));
+        *///?} else {
         assertEquals("setupEncryption(Ljavax/crypto/SecretKey;)V", selector(hook));
+        //?}
         assertEquals(false, attribute(inject, "remap"));
         assertEquals(0, attribute(inject, "require"));
         assertEquals(0, attribute(inject, "expect"));
         assertEquals(true, attribute(inject, "cancellable"));
+        assertTrue(invokes(hook, "Ldev/keel/netty/QuicChannel;encryptionEnabled()Z"));
         assertTrue(invokes(hook, "Lnet/minecraft/network/Connection;setEncryptionKey"
                 + "(Ljavax/crypto/Cipher;Ljavax/crypto/Cipher;)V"));
     }
 
-    //?}
     @Test
     void optionalVoiceChatHookRunsBeforeTheHostDisconnects() throws IOException {
         var mixin = read("dev/keel/mc/mixin/VoiceChatLanMixin");

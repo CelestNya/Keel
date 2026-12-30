@@ -193,6 +193,12 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         }
     }
 
+    /** Login extensions can run twice or follow vanilla. Never restart an active cipher stream. */
+    public boolean encryptionEnabled() {
+        if (!loop.inEventLoop()) throw new IllegalStateException("Encryption state belongs to the event loop");
+        return decrypt != null && encrypt != null;
+    }
+
     /** Install Minecraft's stream ciphers at the login boundary, outside the zstd session. */
     public void enableEncryption(Cipher decrypt, Cipher encrypt) {
         if (!loop.inEventLoop() || this.encrypt != null || this.decrypt != null) {

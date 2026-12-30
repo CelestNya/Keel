@@ -17,11 +17,11 @@ class MinecraftApiTest {
     }
 
     @Test
-    fun cipherExtensionIncludesKryptonAndPluto() {
-        assertTrue(gameFor("1.21.11-fabric").constants("fabric").getValue("cipher_extension"))
-        assertTrue(gameFor("1.19.2-forge").constants("forge").getValue("cipher_extension"))
-        assertFalse(gameFor("1.21.1-neoforge").constants("neoforge").getValue("cipher_extension"))
-        assertFalse(gameFor("26.4-fabric").constants("fabric").getValue("cipher_extension"))
+    fun directionalLoginKeysStartAt26_4() {
+        for (loader in listOf("fabric", "forge", "neoforge")) {
+            assertFalse(gameFor("26.3-$loader").constants(loader).getValue("loginoptions"))
+            assertTrue(gameFor("26.4-$loader").constants(loader).getValue("loginoptions"))
+        }
     }
 
     @Test

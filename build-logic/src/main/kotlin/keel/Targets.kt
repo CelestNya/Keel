@@ -67,7 +67,6 @@ data class Game(
         "recordlight" to recordLight,
         "loginoptions" to loginOptions,
         "fabriclogin" to fabricLogin(loader),
-        "cipher_extension" to ((loader == "fabric" && !unobfuscated) || (loader == "forge" && minecraft == "1.19.2")),
     )
 }
 

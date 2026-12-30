@@ -34,9 +34,14 @@ The port can change when reopening a world. Dedicated servers and hosts using
 a different QUIC port keep Simple Voice Chat's usual port selection. For
 voice chat versions without the LAN hook, use a separate QUIC port on both sides.
 
-Modern servers also report active Krypton or Pluto encryption compatibility and connections
-where Keel skipped the TCP upgrade because compression was already active or
-the expected packet framing handlers were missing.
+### Krypton compatibility
+
+On encrypted QUIC connections, Keel applies Minecraft's login ciphers to the
+compressed stream once, including when Krypton handles login on both peers.
+TCP connections keep Krypton's encryption handlers. No configuration change is
+needed. On modern servers, `/keel status` reports when the server used the
+Krypton or Pluto encryption hook. It also reports skipped TCP upgrades when
+compression was already active or the expected framing handlers were missing.
 
 On Minecraft 1.16.5 and later, Keel clients handle four-byte packet lengths with
 Krypton, Krypton Reno, Krypton FNP or Pluto when Packet Fixer is installed or
