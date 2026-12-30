@@ -6,12 +6,22 @@ import org.junit.jupiter.api.Test
 
 class MinecraftApiTest {
     @Test
-    fun earlyLoginIncludesTheReforgedNetworkingAddon() {
+    fun earlyLoginIncludesReforgedAndForgifiedNetworkingAddons() {
         assertTrue(gameFor("1.19.2-forge").fabricLogin("forge"))
         assertFalse(gameFor("1.19.3-forge").fabricLogin("forge"))
         assertTrue(gameFor("1.19.2-fabric").fabricLogin("fabric"))
+        assertTrue(gameFor("1.21.1-neoforge").fabricLogin("neoforge"))
+        assertFalse(gameFor("1.21.1-forge").fabricLogin("forge"))
         assertTrue(gameFor("26.3-fabric").fabricLogin("fabric"))
         assertFalse(gameFor("26.4-fabric").fabricLogin("fabric"))
+    }
+
+    @Test
+    fun cipherExtensionIncludesKryptonAndPluto() {
+        assertTrue(gameFor("1.21.11-fabric").constants("fabric").getValue("cipher_extension"))
+        assertTrue(gameFor("1.19.2-forge").constants("forge").getValue("cipher_extension"))
+        assertFalse(gameFor("1.21.1-neoforge").constants("neoforge").getValue("cipher_extension"))
+        assertFalse(gameFor("26.4-fabric").constants("fabric").getValue("cipher_extension"))
     }
 
     @Test

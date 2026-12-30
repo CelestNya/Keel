@@ -22,6 +22,7 @@ See [Java 8 diagnostics](measurement.md#java-8-builds).
 |---|---|
 | Use only TCP on a host without UDP | Set `quic.enabled=false`. Leave `tcp.enabled=true` on both sides to allow Keel TCP. |
 | Put QUIC on a separate port | Set e.g. `quic.port=25566` on both sides. Allow and forward UDP 25566. Players still join the usual Minecraft address and TCP port. |
+| Use Sable on NeoForge 1.21.1 | With Sable's UDP pipeline active on the game port, Keel skips QUIC probes and negotiates Keel TCP. To use both UDP transports, set a separate `quic.port` on both sides. |
 | Use Simple Voice Chat on a LAN world | Leave `quic.port=0`. On modern builds, when QUIC owns the LAN port, Keel keeps the existing voice socket open. Simple Voice Chat tells joining clients which UDP port to use. |
 | Use a proxy that parses Minecraft packets | Unless the proxy explicitly supports Keel, set `quic.enabled=false` and `tcp.enabled=false` to use vanilla TCP. |
 | Keep caching in memory only | On the client set `chunkCache.persistent=false` and leave `payloadCache.channels=` empty. |
@@ -33,7 +34,7 @@ The port can change when reopening a world. Dedicated servers and hosts using
 a different QUIC port keep Simple Voice Chat's usual port selection. For
 voice chat versions without the LAN hook, use a separate QUIC port on both sides.
 
-Modern servers also report active Pluto encryption compatibility and connections
+Modern servers also report active Krypton or Pluto encryption compatibility and connections
 where Keel skipped the TCP upgrade because compression was already active or
 the expected packet framing handlers were missing.
 

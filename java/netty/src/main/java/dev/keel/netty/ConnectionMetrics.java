@@ -75,7 +75,7 @@ public final class ConnectionMetrics {
     private volatile long lastInteraction;
     private volatile long tcpQueryNanos;
     private volatile String tcpFallback;
-    private volatile boolean plutoEncryption;
+    private volatile boolean extensionEncryption;
     private TraceWriter trace;
     private TraceSettings traceSettings;
     private volatile boolean tracing;
@@ -317,8 +317,8 @@ public final class ConnectionMetrics {
     void tcpFallback(String reason) { tcpFallback = reason; }
     public String tcpFallback() { return tcpFallback; }
 
-    public void markPlutoEncryption() { plutoEncryption = true; }
-    public boolean plutoEncryption() { return plutoEncryption; }
+    public void markExtensionEncryption() { extensionEncryption = true; }
+    public boolean extensionEncryption() { return extensionEncryption; }
 
     /** The client HUD subscribes only on negotiated channels. */
     public ServerTraffic.Snapshot serverTraffic(boolean visible) {

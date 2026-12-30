@@ -85,6 +85,27 @@ class MixinTargetTest {
         assertTrue(login.methods.stream().anyMatch(m -> method.equals(m.name) && m.desc.endsWith(")V")), method);
     }
 
+    //? if fabriclogin {
+    @Test
+    void earlyLoginSharesTheVanillaGateAndSkipsNegotiatedCompression() throws IOException {
+        var login = read("dev/keel/mc/mixin/ServerLoginMixin");
+        assertTrue(login.interfaces.contains("dev/keel/mc/fabric/LoginGate"));
+        var addon = read("dev/keel/mc/mixin/FabricLoginMixin");
+        assertTrue(addon.invisibleAnnotations.stream().anyMatch(a -> a.desc.endsWith("/Pseudo;")));
+        var query = hook("FabricLoginMixin", "keel$beforeQueries");
+        var compression = hook("FabricLoginMixin", "keel$skipZlib");
+        assertEquals("queryTick", selector(query));
+        assertTrue(invokes(query, "Ldev/keel/mc/fabric/LoginGate;keel$loginReady()Z"));
+        assertEquals("sendCompressionPacket", selector(compression));
+        assertTrue(invokes(compression, "Ldev/keel/netty/KeelSession;active(Lio/netty/channel/Channel;)Z"));
+        for (var hook : List.of(query, compression)) {
+            var inject = injection(hook);
+            assertEquals("HEAD", attribute((AnnotationNode) ((List<?>) attribute(inject, "at")).get(0), "value"));
+            assertEquals(true, attribute(inject, "cancellable"));
+        }
+    }
+    //?}
+
     @Test
     void terrainFormatMatchesTheGameWriters() throws IOException {
         var encoder = hook("PacketEncoderMixin", "keel$encoded");
@@ -114,10 +135,10 @@ class MixinTargetTest {
                 .filter(i -> i instanceof MethodInsnNode call && call.name.equals(name)).count();
     }
 
-    //? if forge && =1.19.2 {
-    /*@Test
-    void optionalPlutoEncryptionHookDelegatesToMinecraft() throws IOException {
-        var hook = hook("ConnectionEncryptionMixin", "keel$plutoEncryption");
+    //? if cipher_extension {
+    @Test
+    void optionalEncryptionExtensionDelegatesToMinecraft() throws IOException {
+        var hook = hook("ConnectionEncryptionMixin", "keel$extensionEncryption");
         var inject = injection(hook);
         assertEquals("setupEncryption(Ljavax/crypto/SecretKey;)V", selector(hook));
         assertEquals(false, attribute(inject, "remap"));
@@ -128,7 +149,7 @@ class MixinTargetTest {
                 + "(Ljavax/crypto/Cipher;Ljavax/crypto/Cipher;)V"));
     }
 
-    *///?}
+    //?}
     @Test
     void optionalVoiceChatHookRunsBeforeTheHostDisconnects() throws IOException {
         var mixin = read("dev/keel/mc/mixin/VoiceChatLanMixin");
@@ -190,8 +211,8 @@ class MixinTargetTest {
                     var targets = game.methods.stream().filter(m -> selector.equals(m.name)
                             || selector.equals(m.name + m.desc)).toList();
                     var label = name + "." + hook.name + " -> " + game.name + "." + selector;
-                    // This method is merged into Connection only when Pluto's encryption mixin is enabled.
-                    if (name.equals("ConnectionEncryptionMixin") && hook.name.equals("keel$plutoEncryption")) continue;
+                    // This method is merged into Connection by Krypton or Pluto.
+                    if (name.equals("ConnectionEncryptionMixin") && hook.name.equals("keel$extensionEncryption")) continue;
                     assertFalse(targets.isEmpty(), label);
                     for (var entry : sites) {
                         var at = (AnnotationNode) entry;

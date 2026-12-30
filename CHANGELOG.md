@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Fixed QUIC logins hanging or disconnecting at the encryption step with Krypton on Fabric.
+- On NeoForge 1.21.1, Keel now negotiates TCP compression before Forgified Fabric API enables vanilla compression. When Sable uses the game's UDP port, Keel skips QUIC probes and can still compress traffic over TCP.
+
 ## 0.1.0 — 2026-12-30
 
 Initial release for Minecraft 1.7.10, 1.12.2 and 1.16.5 through 26.4.1.
