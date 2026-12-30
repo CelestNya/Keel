@@ -102,6 +102,11 @@ selected and skipped targets. All publishing jobs use the exact
 `targets.txt` stored with the JARs. Remote permission and catalog checks
 run only on live tags.
 
+The macOS ARM64 build runner tests the finished JARs before uploading them.
+Linux and Windows runners test the same JARs on x64 and ARM64. Windows ARM64
+uses Temurin 21 for the standalone JNI probe. All other probes use JDK 25.
+Each probe checks the JVM's platform before loading the native library.
+
 ## One-time setup
 
 Create the two projects and grant the publishing accounts file upload rights.

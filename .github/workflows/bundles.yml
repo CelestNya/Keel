@@ -19,32 +19,72 @@ permissions:
   contents: read
 
 jobs:
-  # Only the v0.1.0 recovery tag uses this workflow. Keep the exact original JARs.
-  restore:
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
+  build:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify build inputs and recover the original v0.1.0 bundles
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,riscv64gc-unknown-linux-gnu,loongarch64-unknown-linux-gnu,aarch64-linux-android,x86_64-unknown-freebsd
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Resolve selected targets and recommend a release scope
         env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          ONLY: ${{ inputs.targets }}
+        run: |
+          ./gradlew --configure-on-demand :releaseTargets
+          python3 -B .github/release/scope.py --version "$VERSION" --only "$ONLY"
+      - name: Install cross compilers and sysroots
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/tags/v0.1.0
-          git diff --exit-code 1fbe80668fcc5fffec29585aef15594f649f113b HEAD -- . \
-            ':(exclude).github/workflows/bundles.yml' ':(exclude).github/workflows/release.yml' \
-            ':(exclude).github/BundleSmoke.java' ':(exclude).github/smoke-bundles.sh' ':(exclude)docs/releasing.md'
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18231510450/zip" > bundles.zip
-          echo '1a15b5187614c5a3b671ce0762ed034264a95fbe77612340a8047aad2c369aee  bundles.zip' | sha256sum -c -
-          mkdir -p build/bundles
-          unzip -q bundles.zip -d build/bundles
-          test "$(wc -l < build/bundles/targets.txt)" -eq 98
-          python3 -B .github/release/release.py dry-run --tag v0.1.0 --targets build/bundles/targets.txt
+          brew install zig mingw-w64
+          cargo install cargo-zigbuild --version 0.24.0 --locked
+          fetch() {
+            curl -fLsS --retry 4 -o "$2" "$1"
+            printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
+          }
+          mingw=llvm-mingw-20261215-ucrt-macos-universal
+          fetch "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$mingw.tar.xz" mingw.tar.xz b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c
+          tar -xf mingw.tar.xz
+          fetch https://dl.google.com/android/repository/android-ndk-r27d-darwin.zip ndk.zip e69092f9d2bfa5d1199039980a14eb91c03cc971ab5c6968fc08a8e6b84e7bb7
+          unzip -q ndk.zip 'android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/*'
+          fetch https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz amd64.txz 769f60a6eea2938ad6b7943cfbcc17dfaf7d1f7ba59a32b869a00349302df853
+          mkdir freebsd-amd64
+          tar -xf amd64.txz -C freebsd-amd64 ./usr/include ./usr/lib ./lib
+          {
+            echo "LLVM_MINGW_HOME=$PWD/$mingw"
+            echo "ANDROID_NDK_HOME=$PWD/android-ndk-r27d"
+            echo "LLVM_BIN=$PWD/android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+            echo "FREEBSD_SYSROOTS=$PWD"
+          } >> "$GITHUB_ENV"
+      - name: Build and test selected jars with all 12 native platforms
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          args=()
+          if [[ -n "$VERSION" ]]; then args+=("-Pmod.version=$VERSION"); fi
+          targets=$(paste -sd, build/release/selected.txt)
+          ./gradlew --configure-on-demand :build :java:core:build :java:netty:build :collectModJars \
+            -Pkeel.natives=release "-Pkeel.targets=$targets" "${args[@]}"
+          cp build/release/selected.txt build/bundles/targets.txt
+          wc -c build/bundles/*.jar
+      # Reuse this Mac instead of queueing a second ARM64 runner after the build.
+      - name: Smoke-test packaged JNI on macOS
+        run: bash .github/smoke-bundles.sh build/bundles macos-aarch64
       - uses: actions/upload-artifact@v7
         with:
           name: keel-bundles
@@ -53,14 +93,11 @@ jobs:
           if-no-files-found: error
 
   smoke:
-    needs: restore
+    needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            platform: macos-aarch64
-            java: '25'
           - os: ubuntu-latest
             platform: linux-x86_64
             java: '25'
