@@ -12,6 +12,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -202,7 +203,20 @@ public class LoginTest {
                     });
             Channel channel = LegacyNetwork.connect(tcp, host, listener.port()).sync().channel();
             try {
-                channel.writeAndFlush(Unpooled.buffer().writeByte(42)).addListener(done -> fixture.login(channel));
+                // Register before dispatch so a fast loopback reply cannot overtake the cipher switch.
+                ChannelPromise login = channel.newPromise();
+                login.addListener(done -> {
+                    if (!done.isSuccess()) {
+                        received.completeExceptionally(done.cause());
+                        return;
+                    }
+                    try {
+                        fixture.login(channel);
+                    } catch (Exception | AssertionError error) {
+                        received.completeExceptionally(error);
+                    }
+                });
+                channel.writeAndFlush(Unpooled.buffer().writeByte(42), login);
                 assertArrayEquals(payload, received.get(5, TimeUnit.SECONDS));
                 assertTrue(((QuicChannel) channel).wireBytesReceived() < 1024);
             } finally {

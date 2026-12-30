@@ -14,6 +14,7 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
@@ -506,8 +507,13 @@ class QuicChannelTest {
             try {
                 Cipher decrypt = cipher(Cipher.DECRYPT_MODE);
                 Cipher encrypt = cipher(Cipher.ENCRYPT_MODE);
-                client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {42})).addListener(done ->
-                        ((QuicChannel) client).enableEncryption(decrypt, encrypt));
+                // Register before dispatch so a fast loopback reply cannot overtake the cipher switch.
+                ChannelPromise login = client.newPromise();
+                login.addListener(done -> {
+                    if (done.isSuccess()) ((QuicChannel) client).enableEncryption(decrypt, encrypt);
+                    else reply.completeExceptionally(done.cause());
+                });
+                client.writeAndFlush(Unpooled.wrappedBuffer(new byte[] {42}), login);
                 assertArrayEquals(payload, reply.get(10, TimeUnit.SECONDS));
                 ConnectionMetrics metrics = ConnectionMetrics.of(client);
                 assertEquals(((QuicChannel) client).wireBytesReceived(), metrics.streamBytesReceived());
