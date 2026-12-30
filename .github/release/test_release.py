@@ -40,7 +40,8 @@ class Planning(unittest.TestCase):
         self.assertEqual(len(jars), 1)
         meta = jars[0].metadata(VERSION, "test")
         self.assertEqual(meta["modrinth"]["loaders"], ["neoforge"])
-        self.assertEqual(meta["curseforge"]["gameVersionNames"], ["1.20.1", "NeoForge"])
+        self.assertEqual(meta["modrinth"]["environment"], "client_or_server_prefers_both")
+        self.assertEqual(meta["curseforge"]["gameVersionNames"], ["1.20.1", "NeoForge", "Client", "Server"])
         self.assertEqual(meta["modrinth"]["version_type"], "beta")
         for selection in ("1.17-forge", "../bad", ","):
             with self.assertRaises(ValueError):
@@ -79,11 +80,18 @@ class Planning(unittest.TestCase):
                             GITHUB_REF=ref, GITHUB_ACTIONS="true"), self.assertRaisesRegex(ValueError, "tag push"):
                 release.live_config("github", VERSION.tag)
 
-    def test_missing_platform_mapping(self):
-        responses = [{"id": "test"}, {}, [{"version": "1.17"}],
-                     [{"name": "fabric", "supported_project_types": ["mod"]}], [{"name": "1.17"}]]
-        with patch("services.request", side_effect=responses), self.assertRaisesRegex(ValueError, "CurseForge Fabric"):
-            services.check_catalogs(plan(VERSION, "1.17-fabric", ""), "test")
+    def test_curseforge_catalog(self):
+        jars = plan(VERSION, "1.17-fabric", "")
+        for missing in (None, "1.17", "Fabric", "Client", "Server"):
+            versions = [{"name": name} for name in ("1.17", "Fabric", "Client", "Server") if name != missing]
+            responses = [{"id": "test"}, {}, [{"version": "1.17"}],
+                         [{"name": "fabric", "supported_project_types": ["mod"]}], versions]
+            with self.subTest(missing=missing), patch("services.request", side_effect=responses):
+                if missing is None:
+                    services.check_catalogs(jars, "test")
+                else:
+                    with self.assertRaisesRegex(ValueError, "CurseForge " + missing):
+                        services.check_catalogs(jars, "test")
 
     def test_retry_only_safe_requests(self):
         with patch.dict(os.environ, MODRINTH_TOKEN="test"), patch("services.build_opener") as opener, \
@@ -133,10 +141,12 @@ class FakeServices:
         assert file.get_param("name", header="content-disposition") == "file"
         if service == "modrinth":
             assert field.get_param("name", header="content-disposition") == "data"
+            assert meta["environment"] == "client_or_server_prefers_both"
             digest = hashlib.sha512(file.get_payload(decode=True)).hexdigest()
             self.versions.append(dict(meta, id=str(len(self.versions)), files=[{"hashes": {"sha512": digest}}]))
             return self.versions[-1]
         assert field.get_param("name", header="content-disposition") == "metadata"
+        assert {"Client", "Server"}.issubset(meta["gameVersionNames"])
         if self.fail:
             raise self.fail
         self.files.append(file.get_filename())
@@ -176,6 +186,13 @@ class Recovery(unittest.TestCase):
         self.jars.pop()
         with self.assertRaisesRegex(ValueError, "inputs changed"):
             self.github().publish(self.directory, self.report)
+
+    def test_modrinth_environment_conflict(self):
+        services.modrinth(VERSION, self.jars, self.directory, "mod", self.report)
+        self.fake.versions[0]["environment"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "Conflicting Modrinth version"):
+            services.modrinth(VERSION, self.jars, self.directory, "mod", self.report)
+        self.assertEqual(len(self.fake.versions), len(self.jars))
 
     def test_uncertain_upload_must_not_repeat(self):
         self.github().publish(self.directory, self.report)

@@ -149,6 +149,9 @@ in a draft and verifies their SHA-256 digests before publishing. Separate
 jobs then send one file per Minecraft and loader pair to
 [Modrinth](https://docs.modrinth.com/api/operations/createversion/) and
 [CurseForge](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-upload-api).
+Each upload includes both `Client` and `Server` on CurseForge and sets
+`environment` to `client_or_server_prefers_both` on Modrinth. Either side
+can use traffic monitoring alone. Keel transport optimizations require both.
 Each job reports results and links in the Actions summary. A successful
 upload can still require platform review.
 

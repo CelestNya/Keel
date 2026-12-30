@@ -11,6 +11,7 @@ from pathlib import Path
 NUMBER = r"(?:0|[1-9][0-9]*)"
 TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER})(?:-(alpha|beta|rc)\.({NUMBER}))?")
 LOADERS = {"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}
+CURSEFORGE_ENVIRONMENTS = ("Client", "Server")
 NATIVES = set("""
 macos-aarch64 macos-x86_64 windows-x86_64 windows-aarch64 linux-x86_64 linux-aarch64
 linux-x86_64-musl linux-aarch64-musl linux-riscv64 linux-loongarch64 android-aarch64 freebsd-x86_64
@@ -66,11 +67,12 @@ class Jar:
                 "version_number": f"{release.version}+{self.target}",
                 "version_type": release.channel, "changelog": release.notes,
                 "game_versions": [game], "loaders": [loader], "dependencies": [],
+                "environment": "client_or_server_prefers_both",
                 "featured": False, "file_parts": ["file"], "primary_file": "file",
             },
             "curseforge": {
                 "displayName": name, "releaseType": release.channel,
-                "gameVersionNames": [game, LOADERS[loader]],
+                "gameVersionNames": [game, LOADERS[loader], *CURSEFORGE_ENVIRONMENTS],
                 "changelog": release.notes, "changelogType": "markdown",
             },
         }

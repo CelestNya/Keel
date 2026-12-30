@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from plan import LOADERS, require
+from plan import CURSEFORGE_ENVIRONMENTS, LOADERS, require
 
 MODRINTH = "https://api.modrinth.com/v2"
 CURSEFORGE = "https://minecraft.curseforge.com/api"
@@ -78,7 +78,7 @@ def check_catalogs(jars, project):
     games = {v["version"] for v in request("modrinth", MODRINTH + "/tag/game_version")}
     loaders = {v["name"] for v in request("modrinth", MODRINTH + "/tag/loader") if "mod" in v["supported_project_types"]}
     versions = {v["name"] for v in request("curseforge", CURSEFORGE + "/game/versions")}
-    missing = set()
+    missing = {"CurseForge " + name for name in CURSEFORGE_ENVIRONMENTS if name not in versions}
     for jar in jars:
         game, loader = jar.target.split("-")
         missing.update("Modrinth " + name for name, values in ((game, games), (loader, loaders))
@@ -207,7 +207,7 @@ def modrinth(release, jars, directory, project, report):
             version = request("modrinth", MODRINTH + "/version", "POST", *payload)
             status = "uploaded"
             time.sleep(2)
-        require(all(version[key] == meta[key] for key in ("game_versions", "loaders", "version_type"))
+        require(all(version.get(key) == meta[key] for key in ("game_versions", "loaders", "version_type", "environment"))
                 and any(f["hashes"]["sha512"] == jar.sha512 for f in version["files"]),
                 f"Conflicting Modrinth version: {meta['version_number']}")
         report.record(jar.filename, status, f"https://modrinth.com/mod/{project}/version/{version['id']}")
