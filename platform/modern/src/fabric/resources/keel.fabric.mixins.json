@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "dev.keel.mc.fabric.mixin",
   "compatibilityLevel": "JAVA_${java}",
-  "client": ["ClientLanguageMixin"],
+  "client": ["ClientLanguageMixin"${kryptonFrameMixin}],
   "injectors": {
     "defaultRequire": 1
   }

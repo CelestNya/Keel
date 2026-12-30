@@ -5,6 +5,7 @@
 ### Fixed
 
 - Fixed QUIC logins hanging or disconnecting at the encryption step with Krypton on Fabric.
+- Fixed `VarInt too big` disconnects while loading terrain on Fabric 1.20.1 with Krypton and Packet Fixer installed. Keel clients now accept packets from 2 MiB through 8 MiB on Keel connections.
 - On NeoForge 1.21.1, Keel now negotiates TCP compression before Forgified Fabric API enables vanilla compression. When Sable uses the game's UDP port, Keel skips QUIC probes and can still compress traffic over TCP.
 
 ## 0.1.0 — 2026-12-30
