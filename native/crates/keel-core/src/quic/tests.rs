@@ -148,7 +148,8 @@ async fn client_observes_server_shutdown() {
 
     server.close();
     match next(&mut rx).await {
-        Event::Closed(CloseReason::PeerClosed { reason, .. }) => {
+        Event::Closed(CloseReason::PeerClosed { code, reason }) => {
+            assert_eq!(code, 0);
             assert_eq!(reason, "server closed")
         }
         other => panic!("unexpected event {other:?}"),

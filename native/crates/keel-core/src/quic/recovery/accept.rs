@@ -92,7 +92,12 @@ async fn drive(
                 None
             }
             candidate = registration.inbox.recv() => match candidate {
-                None => return CloseReason::Local,
+                None => {
+                    // Registry shutdown can beat Quinn's queued endpoint close. Dropping
+                    // the last link here would otherwise send an empty close reason.
+                    link.connection.close(0u32.into(), crate::quic::SERVER_CLOSE_REASON);
+                    return CloseReason::Local;
+                }
                 Some(candidate) => Some(candidate),
             },
         };

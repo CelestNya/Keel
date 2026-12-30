@@ -33,6 +33,8 @@ pub const ALPN: &[u8] = b"keel/1";
 /// Server name presented by clients when the target is not a DNS name.
 pub const FALLBACK_SERVER_NAME: &str = "keel.invalid";
 
+const SERVER_CLOSE_REASON: &[u8] = b"server closed";
+
 /// Callbacks for a single connection. Invoked from the transport's I/O threads.
 pub trait ConnectionEvents: Send + Sync + 'static {
     /// The client finished the QUIC handshake and opened its stream.

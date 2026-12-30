@@ -65,7 +65,8 @@ impl QuicServer {
 
     /// Stops accepting and closes every connection.
     pub fn close(&self) {
-        self.endpoint.close(VarInt::from_u32(0), b"server closed");
+        self.endpoint
+            .close(VarInt::from_u32(0), super::SERVER_CLOSE_REASON);
     }
 }
 
