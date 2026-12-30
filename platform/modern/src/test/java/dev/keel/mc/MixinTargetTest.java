@@ -167,9 +167,20 @@ class MixinTargetTest {
     }
 
     @Test
+    void largeFrameHookPrecedesKryptonRenoCancellation() throws IOException {
+        var mixin = read("dev/keel/mc/mixin/KryptonFrameMixin");
+        var target = mixin.invisibleAnnotations.stream().filter(a -> a.desc.endsWith("/Mixin;"))
+                .findFirst().orElseThrow();
+        assertTrue((int) attribute(target, "priority") < 1000);
+        var inject = injection(hook("KryptonFrameMixin", "keel$largeClientboundFrame"));
+        assertEquals("HEAD", attribute((AnnotationNode) ((List<?>) attribute(inject, "at")).get(0), "value"));
+        assertEquals(true, attribute(inject, "cancellable"));
+    }
+
+    @Test
     void networkAndDebugInjectionPointsExistInTheGame() throws IOException {
         for (String name : List.of("ConnectionMixin", "ConnectionPipelineMixin", "ConnectionEncryptionMixin",
-                "PacketEncoderMixin", "PacketDecoderMixin", "PlayerListMixin", "ServerConnectionListenerMixin",
+                "PacketEncoderMixin", "PacketDecoderMixin", "KryptonFrameMixin", "PlayerListMixin", "ServerConnectionListenerMixin",
                 "ServerKeepAliveMixin", "ServerLoginMixin", "DebugScreenOverlayMixin", "OptionsMixin", "CommandsMixin")) {
             checkInjections(name);
         }

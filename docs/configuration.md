@@ -38,6 +38,12 @@ Modern servers also report active Krypton or Pluto encryption compatibility and 
 where Keel skipped the TCP upgrade because compression was already active or
 the expected packet framing handlers were missing.
 
+On Minecraft 1.16.5 and later, Keel clients handle four-byte packet lengths with
+Krypton, Krypton Reno, Krypton FNP or Pluto when Packet Fixer is installed or
+Krypton's variable-length encoder is active. This covers sync packets from 2 MiB
+through 8 MiB on QUIC and Keel TCP. Vanilla connections and packets sent to the
+server keep their existing length checks.
+
 ## Connection settings
 
 | Key | Default | Effect |

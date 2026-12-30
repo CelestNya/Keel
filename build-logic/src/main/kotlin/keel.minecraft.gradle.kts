@@ -11,7 +11,6 @@ val loader = target.substringAfterLast('-')
 val game = gameFor(target)
 val trackingOrder = game.controller == "modern" && !game.api.chunkBatches
 val platform = game.platform(loader)
-val kryptonFrames = target == "1.20.1-fabric"
 val loaderSources = project.parent!!.layout.projectDirectory.dir("src/$platform")
 val modId = property("mod.id").toString()
 val modVersion = property("mod.version").toString()
@@ -32,7 +31,6 @@ base.archivesName = modId
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
     if (platform != "fabric") java.exclude("**/ClientLanguageMixin.java")
-    if (!kryptonFrames) java.exclude("**/KryptonFrameMixin.java")
     if (!game.fabricLogin(loader)) java.exclude("**/FabricLoginMixin.java", "**/LoginGate.java")
     if (game.api.packetTypes) java.exclude("**/LegacyPacketNames.java")
     if (trackingOrder) {
@@ -68,7 +66,6 @@ val metadata = mutableMapOf(
     "mixinPlugin" to if (platform == "forge" && game.fml != null && (game.shadeExtras || game.fml in 49..59))
         "\"plugin\": \"dev.keel.mc.mixin.MixinExtrasPlugin\"," else "",
     "fabricLoginMixin" to if (game.fabricLogin(loader)) "\"FabricLoginMixin\"," else "",
-    "kryptonFrameMixin" to if (kryptonFrames) ", \"KryptonFrameMixin\"" else "",
     "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
 )
 
