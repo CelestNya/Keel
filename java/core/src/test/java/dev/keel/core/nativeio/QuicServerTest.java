@@ -5,10 +5,12 @@ import dev.keel.core.server.QuicListeners;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.net.DatagramSocket;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.nio.ByteBuffer;
 import java.util.Enumeration;
 import java.util.concurrent.BlockingQueue;
@@ -20,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 class QuicServerTest {
     @BeforeAll
@@ -31,20 +34,25 @@ class QuicServerTest {
     void refusingAcceptorClosesClientWithCodeOne() throws Exception {
         try (QuicServer server = QuicServer.bind(InetAddress.getLoopbackAddress(), 0, "bbr", (c, h, p) -> null)) {
             assertNotEquals(0, server.port());
-            BlockingQueue<String> events = new LinkedBlockingQueue<>();
-            long client = NativeBridge.quicConnect("127.0.0.1", server.port(), "keel.invalid", 0, 5000, 15,
-                    new QuicConnectionListener() {
-                        @Override public void onConnected() { events.add("connected"); }
-                        @Override public void onData(ByteBuffer data) { events.add("data"); }
-                        @Override public void onClosed(String reason) { events.add(reason); }
-                    });
-            ByteBuffer hello = ByteBuffer.allocateDirect(1);
-            NativeBridge.quicSend(client, hello, 0, 1);
+            assertRefused(InetAddress.getLoopbackAddress(), server.port());
+        }
+    }
 
+    private static void assertRefused(InetAddress address, int port) throws Exception {
+        BlockingQueue<String> events = new LinkedBlockingQueue<>();
+        // The native preface triggers admission. A first application write can race the refusal.
+        QuicConnection client = QuicConnection.connect(new InetSocketAddress(address, port),
+                "bbr", 5000, 15, new QuicConnectionListener() {
+                    @Override public void onConnected() { events.add("connected"); }
+                    @Override public void onData(ByteBuffer data) { events.add("data"); }
+                    @Override public void onClosed(String reason) { events.add(reason); }
+                });
+        try {
             assertEquals("connected", events.poll(10, TimeUnit.SECONDS));
             String reason = events.poll(10, TimeUnit.SECONDS);
             assertTrue(reason != null && reason.contains("code 1") && reason.contains("connection refused"), reason);
-            NativeBridge.quicFree(client);
+        } finally {
+            client.close();
         }
     }
 
@@ -103,19 +111,7 @@ class QuicServerTest {
         try (QuicServer server = QuicListeners.open(KeelConfig.DEFAULTS, epollWildcard, 0, (c, h, p) -> null)) {
             assertNotNull(server);
             assertTrue(server.port() > 0);
-            BlockingQueue<String> events = new LinkedBlockingQueue<>();
-            try (QuicConnection client = QuicConnection.connect(
-                    new InetSocketAddress(InetAddress.getByName("127.0.0.1"), server.port()),
-                    "bbr", 5000, 15,
-                    new QuicConnectionListener() {
-                        @Override public void onConnected() { events.add("connected"); }
-                        @Override public void onData(ByteBuffer data) { events.add("data"); }
-                        @Override public void onClosed(String reason) { events.add(reason); }
-                    })) {
-                ByteBuffer hello = ByteBuffer.allocateDirect(1);
-                client.send(hello);
-                assertEquals("connected", events.poll(10, TimeUnit.SECONDS));
-            }
+            assertRefused(InetAddress.getByName("127.0.0.1"), server.port());
         }
 
         for (String host : new String[]{"0:0:0:0:0:0:0:0%0", "::%0", "0.0.0.0", "127.0.0.1"}) {
@@ -139,29 +135,15 @@ class QuicServerTest {
         byte[] loopbackV6 = InetAddress.getByName("::1").getAddress();
         Inet6Address epollLoopback = Inet6Address.getByAddress(null, loopbackV6, 0);
         assertEquals("0:0:0:0:0:0:0:1%0", epollLoopback.getHostAddress());
-        QuicServer server;
-        try {
-            server = QuicServer.bind(epollLoopback, 0, "bbr", (c, h, p) -> null);
-        } catch (NativeException unavailable) {
-            // Skip if the host has IPv6 disabled, while still asserting the literal parsed cleanly.
-            assertTrue(!unavailable.getMessage().contains("not an IP literal"), unavailable.getMessage());
-            return;
+        // Probe the operating system independently so a native bind regression fails the test.
+        try (DatagramSocket probe = new DatagramSocket(0, epollLoopback)) {
+            assertTrue(probe.isBound());
+        } catch (SocketException unavailable) {
+            abort("IPv6 loopback unavailable: " + unavailable);
         }
-        try (QuicServer bound = server) {
-            assertTrue(bound.port() > 0);
-            BlockingQueue<String> events = new LinkedBlockingQueue<>();
-            try (QuicConnection client = QuicConnection.connect(
-                    new InetSocketAddress(epollLoopback, bound.port()),
-                    "bbr", 5000, 15,
-                    new QuicConnectionListener() {
-                        @Override public void onConnected() { events.add("connected"); }
-                        @Override public void onData(ByteBuffer data) { events.add("data"); }
-                        @Override public void onClosed(String reason) { events.add(reason); }
-                    })) {
-                ByteBuffer hello = ByteBuffer.allocateDirect(1);
-                client.send(hello);
-                assertEquals("connected", events.poll(10, TimeUnit.SECONDS));
-            }
+        try (QuicServer server = QuicServer.bind(epollLoopback, 0, "bbr", (c, h, p) -> null)) {
+            assertTrue(server.port() > 0);
+            assertRefused(epollLoopback, server.port());
         }
     }
 }
