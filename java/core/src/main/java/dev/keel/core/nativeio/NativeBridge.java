@@ -3,6 +3,8 @@ package dev.keel.core.nativeio;
 import dev.keel.core.log.LogLevel;
 import dev.keel.core.log.KeelLog;
 
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.nio.ByteBuffer;
 
 /**
@@ -71,6 +73,31 @@ final class NativeBridge {
     static native boolean quicStats(long connection, long[] out) throws NativeException;
 
     static native void quicFree(long connection);
+
+    /**
+     * Formats an {@link InetAddress} as an IP literal accepted by {@code keel-jni}.
+     *
+     * <p>Netty's native transports construct IPv6 addresses with an explicit scope ID
+     * (including {@code 0} for wildcard and global addresses), causing
+     * {@link InetAddress#getHostAddress()} to append {@code %0} or {@code %<ifname>}.
+     * Drop zero or wildcard scopes and normalize non-zero IPv6 scopes to their numeric
+     * interface index.
+     */
+    static String hostLiteral(InetAddress address) {
+        String host = address.getHostAddress();
+        int scope = host.indexOf('%');
+        if (scope < 0) {
+            return host;
+        }
+        String ip = host.substring(0, scope);
+        if (address instanceof Inet6Address) {
+            int scopeId = ((Inet6Address) address).getScopeId();
+            if (scopeId > 0 && !address.isAnyLocalAddress()) {
+                return ip + "%" + scopeId;
+            }
+        }
+        return ip;
+    }
 
     /** Called from native code for every Rust log record. */
     @SuppressWarnings("unused")

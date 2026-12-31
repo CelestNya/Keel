@@ -1,6 +1,6 @@
 //! Natives backing `dev.keel.core.nativeio.QuicServer` and `QuicConnection`.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,13 +41,54 @@ fn settings(congestion: jint, grace_seconds: jint) -> Result<TransportSettings> 
 
 fn socket_addr(env: &mut JNIEnv<'_>, host: &JString<'_>, port: jint) -> Result<SocketAddr> {
     let host: String = env.get_string(host)?.into();
-    let ip = if host.is_empty() {
-        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-    } else {
-        host.parse()
-            .map_err(|_| Error::invalid(format!("not an IP literal: {host}")))?
-    };
+    parse_socket_addr(&host, port)
+}
+
+fn parse_socket_addr(host: &str, port: jint) -> Result<SocketAddr> {
     let port = u16::try_from(port).map_err(|_| Error::invalid(format!("invalid port {port}")))?;
+    if host.is_empty() {
+        return Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port));
+    }
+
+    let (literal, bracketed) = match host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Some(inner) => (inner, true),
+        None => (host, false),
+    };
+
+    if let Some((ip_part, scope)) = literal.split_once('%') {
+        if scope.is_empty()
+            || scope != scope.trim()
+            || scope.contains(['%', '[', ']'])
+            || scope.bytes().any(|b| b.is_ascii_control())
+        {
+            return Err(Error::invalid(format!("not an IP literal: {host}")));
+        }
+        let ip: Ipv6Addr = ip_part
+            .parse()
+            .map_err(|_| Error::invalid(format!("not an IP literal: {host}")))?;
+        let scope_id = if scope.bytes().all(|b| b.is_ascii_digit()) {
+            scope
+                .parse::<u32>()
+                .map_err(|_| Error::invalid(format!("invalid IPv6 scope id: {host}")))?
+        } else {
+            // Non-numeric zone IDs (such as interface names) cannot be mapped without OS lookups;
+            // Java normalizes scoped Inet6Address instances to their numeric scope ID before JNI.
+            0
+        };
+        let scope_id = if ip.is_unspecified() { 0 } else { scope_id };
+        return Ok(SocketAddr::V6(SocketAddrV6::new(ip, port, 0, scope_id)));
+    }
+
+    if bracketed {
+        let ip: Ipv6Addr = literal
+            .parse()
+            .map_err(|_| Error::invalid(format!("not an IP literal: {host}")))?;
+        return Ok(SocketAddr::V6(SocketAddrV6::new(ip, port, 0, 0)));
+    }
+
+    let ip: IpAddr = literal
+        .parse()
+        .map_err(|_| Error::invalid(format!("not an IP literal: {host}")))?;
     Ok(SocketAddr::new(ip, port))
 }
 
@@ -233,4 +274,93 @@ pub(super) extern "system" fn stats(
 pub(super) extern "system" fn free(_env: JNIEnv<'_>, _class: JClass<'_>, handle: jlong) {
     // SAFETY: Java frees each connection handle exactly once.
     unsafe { handle::drop_raw::<Arc<QuicConnection>>(handle) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ipv4_and_unscoped_ipv6_literals() {
+        assert_eq!(
+            parse_socket_addr("", 25565).unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 25565)
+        );
+        assert_eq!(
+            parse_socket_addr("0.0.0.0", 24724).unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 24724)
+        );
+        assert_eq!(
+            parse_socket_addr("127.0.0.1", 25565).unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 25565)
+        );
+        assert_eq!(
+            parse_socket_addr("::", 24724).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 24724, 0, 0))
+        );
+        assert_eq!(
+            parse_socket_addr("::1", 25565).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 25565, 0, 0))
+        );
+        assert_eq!(
+            parse_socket_addr("[::1]", 25565).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 25565, 0, 0))
+        );
+    }
+
+    #[test]
+    fn parses_scoped_ipv6_literals() {
+        assert_eq!(
+            parse_socket_addr("0:0:0:0:0:0:0:0%0", 24724).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 24724, 0, 0))
+        );
+        assert_eq!(
+            parse_socket_addr("::%0", 38525).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 38525, 0, 0))
+        );
+        assert_eq!(
+            parse_socket_addr("[::%0]", 38525).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 38525, 0, 0))
+        );
+        assert_eq!(
+            parse_socket_addr("0:0:0:0:0:0:0:0%2", 24724).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 24724, 0, 0))
+        );
+        let link_local: Ipv6Addr = "fe80::1".parse().unwrap();
+        assert_eq!(
+            parse_socket_addr("fe80::1%2", 25565).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 2))
+        );
+        assert_eq!(
+            parse_socket_addr("fe80::1%eth0", 25565).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 0))
+        );
+        assert_eq!(
+            parse_socket_addr("[fe80::1%eth0]", 25565).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 0))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_hosts_and_ports() {
+        for invalid in [
+            "example.invalid",
+            "127.0.0.1%0",
+            "fe80::1%",
+            "fe80::1% ",
+            "fe80::1%eth0%0",
+            "fe80::1%eth0]",
+            "fe80::1%4294967296",
+            "[127.0.0.1]",
+            "[::1",
+            "::1]",
+        ] {
+            assert!(
+                parse_socket_addr(invalid, 25565).is_err(),
+                "expected error for host {invalid:?}"
+            );
+        }
+        assert!(parse_socket_addr("127.0.0.1", -1).is_err());
+        assert!(parse_socket_addr("127.0.0.1", 65536).is_err());
+    }
 }
