@@ -225,5 +225,133 @@
     "error": "RuntimeError('MEM_GATE_BLOCKED at runtime recheck host: avail_phys=11.13GiB (need>=2.5) commit_avail=2.75GiB (need>=3.0). Do not force-run; free memory first.')",
     "host_last_state": "ERR ConnectionRefusedError(10061, '由于目标计算机积极拒绝，无法连接。', None, 10061, None)",
     "client_last_state": null
+  },
+  {
+    "label": "s1_2_j8_client_to_j21_lan",
+    "mode": "lan_pair",
+    "host_modset": "J21_AL",
+    "client_modset": "J8_AL",
+    "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\s1_2_j8_client_to_j21_lan_1798746202",
+    "host_stack": "j21",
+    "client_stack": "j8",
+    "ok": false,
+    "error": "RuntimeError('MEM_GATE_BLOCKED at runtime recheck host: avail_phys=10.11GiB (need>=2.5) commit_avail=2.73GiB (need>=3.0). Do not force-run; free memory first.')",
+    "host_last_state": "ERR ConnectionRefusedError(10061, '由于目标计算机积极拒绝，无法连接。', None, 10061, None)",
+    "client_last_state": null
+  },
+  {
+    "label": "s1_3_j21_client_to_j8_lan",
+    "mode": "lan_pair",
+    "host_modset": "J8_AL",
+    "client_modset": "J21_AL",
+    "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\s1_3_j21_client_to_j8_lan_1798746261",
+    "host_stack": "j8",
+    "client_stack": "j21",
+    "host_menu_s": 113.03,
+    "host_world_s": 17.61,
+    "sharelan_raw": "OK lan=64213 port=4",
+    "host_listening_ports": [
+      64213
+    ],
+    "host_lan_port_used": 64213,
+    "client_menu_s": 167.21,
+    "connect_raw": "OK connecting 127.0.0.1:64213",
+    "client_connected_stable": false,
+    "client_state_end": "OK world=0 rd=8 gui=GuiConnecting x=0 y=0 z=0 yaw=0 pitch=0 save= wn=",
+    "client_qstats": "OK transport=QUIC optimized=true firstChunkMs=-1 streamRx=395 vanillaRx=358 streamTx=49 vanillaTx=31 chunkPkts=0 chunkBytes=0 rttUs=1255 minRttUs=90 cwnd=248928 congEvents=0 sent=124 lost=0 lostBytes=0 udpSent=12529 udpRecv=11750 mtu=1452 resumptions=0 queued=0 recovering=false csHits=0 csPersHits=0 csSavedB=0",
+    "host_qstats": "OK none",
+    "host_health": {
+      "MixinApplyError": 0,
+      "VerifyError": 0,
+      "ClassCircularityError": 0,
+      "NoClassDefFoundError": 0,
+      "[AschersLink] Transformer failed": 0,
+      "Took too long to log in": 0,
+      "ascherslink_transformer_errors": 0
+    },
+    "client_health": {
+      "MixinApplyError": 0,
+      "VerifyError": 0,
+      "ClassCircularityError": 0,
+      "NoClassDefFoundError": 0,
+      "[AschersLink] Transformer failed": 0,
+      "Took too long to log in": 0,
+      "ascherslink_transformer_errors": 0
+    },
+    "ok": false
+  },
+  {
+    "label": "s1_2_j8_client_to_j21_lan",
+    "mode": "lan_pair",
+    "host_modset": "J21_AL",
+    "client_modset": "J8_AL",
+    "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\s1_2_j8_client_to_j21_lan_1798746690",
+    "host_stack": "j21",
+    "client_stack": "j8",
+    "host_menu_s": 152.95,
+    "host_world_s": 15.94,
+    "sharelan_raw": "OK lan=62182 port=4",
+    "host_listening_ports": [
+      62182
+    ],
+    "host_lan_port_used": 62182,
+    "ok": false,
+    "error": "RuntimeError('MEM_GATE_BLOCKED at cli launch: avail_phys=9.71GiB (need>=8.0) commit_avail=9.02GiB (need>=10.0). Do not force-run; free memory first.')",
+    "host_last_state": "OK world=1 rd=8 gui=none x=54.4 y=73.6 z=151.3 yaw=131.6 pitch=9.0 save=ABMasterPop wn=MpServer java=21.0.13.1 fly=0 sp=1",
+    "client_last_state": null
+  },
+  {
+    "label": "s1_2_j8_client_to_j21_lan",
+    "mode": "lan_pair",
+    "host_modset": "J21_AL",
+    "client_modset": "J8_AL",
+    "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\s1_2_j8_client_to_j21_lan_1798746886",
+    "host_stack": "j21",
+    "client_stack": "j8",
+    "host_menu_s": 167.18,
+    "host_world_s": 15.49,
+    "sharelan_raw": "OK lan=62442 port=4",
+    "host_listening_ports": [
+      62442
+    ],
+    "host_lan_port_used": 62442,
+    "client_menu_s": 105.09,
+    "connect_raw": "OK connecting 127.0.0.1:62442",
+    "client_connected_stable": false,
+    "client_state_end": "OK world=0 rd=8 gui=GuiConnecting x=0 y=0 z=0 yaw=0 pitch=0 save= wn=",
+    "client_qstats": "OK transport=QUIC optimized=true firstChunkMs=-1 streamRx=482 vanillaRx=429 streamTx=49 vanillaTx=31 chunkPkts=0 chunkBytes=0 rttUs=1304 minRttUs=79 cwnd=250000 congEvents=0 sent=183 lost=0 lostBytes=0 udpSent=14746 udpRecv=14149 mtu=1452 resumptions=0 queued=0 recovering=false csHits=0 csPersHits=0 csSavedB=0",
+    "host_qstats": "OK transport=QUIC optimized=true firstChunkMs=-1 streamRx=49 vanillaRx=31 streamTx=482 vanillaTx=429 chunkPkts=0 chunkBytes=0 rttUs=1449 minRttUs=122 cwnd=251505 congEvents=0 sent=179 lost=0 lostBytes=0 udpSent=14189 udpRecv=13586 mtu=1452 resumptions=0 queued=0 recovering=false csHits=0 csPersHits=0 csSavedB=0",
+    "host_health": {
+      "MixinApplyError": 0,
+      "VerifyError": 0,
+      "ClassCircularityError": 0,
+      "NoClassDefFoundError": 0,
+      "[AschersLink] Transformer failed": 0,
+      "Took too long to log in": 0,
+      "ascherslink_transformer_errors": 0
+    },
+    "client_health": {
+      "MixinApplyError": 0,
+      "VerifyError": 0,
+      "ClassCircularityError": 0,
+      "NoClassDefFoundError": 0,
+      "[AschersLink] Transformer failed": 0,
+      "Took too long to log in": 0,
+      "ascherslink_transformer_errors": 0
+    },
+    "ok": false
+  },
+  {
+    "label": "s1_3_keelstock_ctrl",
+    "mode": "lan_pair",
+    "host_modset": "J8_AL",
+    "client_modset": "J21_KeelStock",
+    "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\s1_3_keelstock_ctrl_1798747236",
+    "host_stack": "j8",
+    "client_stack": "j21",
+    "ok": false,
+    "error": "RuntimeError('MEM_GATE_BLOCKED at runtime recheck host: avail_phys=4.63GiB (need>=2.5) commit_avail=2.18GiB (need>=3.0). Do not force-run; free memory first.')",
+    "host_last_state": "ERR ConnectionRefusedError(10061, '由于目标计算机积极拒绝，无法连接。', None, 10061, None)",
+    "client_last_state": null
   }
 ]
