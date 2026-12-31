@@ -33,6 +33,11 @@ base.archivesName = modId
 // Stonecutter supplies src/main. Only add the selected loader's entrypoint and resources.
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
+    if (game.minecraft == "1.21.1") {
+        java.srcDir(project.parent!!.file("src/config1211/java"))
+        if (platform == "neoforge") java.exclude("**/Config*Mixin.java")
+        else java.exclude("**/NeoConfigNetwork.java")
+    }
     if (platform != "fabric") java.exclude("**/ClientLanguageMixin.java")
     if (!game.fabricLogin(loader)) java.exclude("**/FabricLoginMixin.java", "**/LoginGate.java")
     if (game.api.packetTypes) java.exclude("**/LegacyPacketNames.java")

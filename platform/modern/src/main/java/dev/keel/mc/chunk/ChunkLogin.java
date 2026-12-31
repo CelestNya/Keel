@@ -20,7 +20,7 @@ public final class ChunkLogin {
     }
 
     public static void observe(Channel channel, Packet<?> packet) {
-        if (!KeelMod.config().persistentChunks() && KeelMod.config().publicChannels().isEmpty()) {
+        if (!KeelMod.clientConfig().persistentChunks() && KeelMod.clientConfig().publicChannels().isEmpty()) {
             return;
         }
         if (packet instanceof ClientIntentionPacket intent) {
@@ -53,8 +53,8 @@ public final class ChunkLogin {
         String scope = channel.attr(SCOPE).getAndSet(null);
         if (scope != null) {
             PayloadCache cache = PayloadCache.of(channel);
-            if (cache != null) cache.start(channel, KeelMod.chunkDirectory(), scope, KeelMod.config().publicChannels());
-            if (KeelMod.config().persistentChunks()) ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
+            if (cache != null) cache.start(channel, KeelMod.chunkDirectory(), scope, KeelMod.clientConfig().publicChannels());
+            if (KeelMod.clientConfig().persistentChunks()) ChunkCache.startPersistence(channel, KeelMod.chunkDirectory(), scope);
         }
     }
 }

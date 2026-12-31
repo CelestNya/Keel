@@ -1,15 +1,14 @@
 package dev.keel.core.config;
 
-import dev.keel.core.log.KeelLog;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
@@ -51,43 +50,53 @@ public final class KeelConfig {
     private final boolean traceEnabled;
     private final int traceMaxMegabytes;
 
+    private final Map<ConfigOption, String> values = new EnumMap<>(ConfigOption.class);
+
     private KeelConfig(Properties properties) {
-        this.quicEnabled = booleanValue(properties, "quic.enabled", true);
-        this.tcpEnabled = booleanValue(properties, "tcp.enabled", true);
-        this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
-        this.congestion = properties.getProperty("quic.congestion",
-                CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT)).trim();
-        this.resumeGraceSeconds = intValue(properties, "quic.resumeGraceSeconds", 15, 0, 15);
-        batchSmallWrites = booleanValue(properties, "quic.batchSmallWrites", true);
-        this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
-        this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
-        this.chunkCacheEnabled = booleanValue(properties, "chunkCache.enabled", true);
-        this.chunkDeltas = booleanValue(properties, "chunkCache.delta", true);
-        this.persistentChunks = booleanValue(properties, "chunkCache.persistent", true);
-        this.prioritizeChunks = booleanValue(properties, "chunks.prioritize", true);
-        flightDeferral = booleanValue(properties, "chunks.flightDeferral", true);
-        interactionAware = booleanValue(properties, "chunks.interactionAware", true);
-        interactionHoldMillis = intValue(properties, "chunks.interactionHoldMillis", 500, 50, 3000);
-        targetQueueMillis = intValue(properties, "chunks.targetQueueMillis", 40, 10, 200);
-        heightmaps = booleanValue(properties, "chunkCache.heightmaps", true);
-        chunkRetention = booleanValue(properties, "chunkCache.retention", true);
-        adaptiveCompression = booleanValue(properties, "compression.adaptive", false);
-        this.playCompression = booleanValue(properties, "compression.play", true);
-        regionalOffers = booleanValue(properties, "chunkCache.regionalOffers", true);
-        Set<String> channels = new LinkedHashSet<>();
-        for (String entry : properties.getProperty("payloadCache.channels", "").split(",")) {
-            String name = entry.trim();
-            if (channels.size() < 64 && name.length() <= 127 && (name.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
-                    || name.matches("legacy:[A-Za-z0-9_.|:-]{1,20}"))) {
-                channels.add(name);
-            }
+        for (ConfigOption option : ConfigOption.values()) {
+            values.put(option, option.read(properties.getProperty(option.key)));
         }
+        quicEnabled = Boolean.parseBoolean(value(ConfigOption.QUIC));
+        tcpEnabled = Boolean.parseBoolean(value(ConfigOption.TCP));
+        quicPort = Integer.parseInt(value(ConfigOption.PORT));
+        congestion = value(ConfigOption.CONGESTION);
+        resumeGraceSeconds = Integer.parseInt(value(ConfigOption.GRACE));
+        batchSmallWrites = Boolean.parseBoolean(value(ConfigOption.BATCH));
+        quicTimeoutMillis = Integer.parseInt(value(ConfigOption.TIMEOUT));
+        tcpDelayMillis = Integer.parseInt(value(ConfigOption.DELAY));
+        chunkCacheEnabled = Boolean.parseBoolean(value(ConfigOption.CACHE));
+        chunkDeltas = Boolean.parseBoolean(value(ConfigOption.DELTA));
+        persistentChunks = Boolean.parseBoolean(value(ConfigOption.PERSISTENT));
+        prioritizeChunks = Boolean.parseBoolean(value(ConfigOption.PRIORITIZE));
+        flightDeferral = Boolean.parseBoolean(value(ConfigOption.FLIGHT));
+        interactionAware = Boolean.parseBoolean(value(ConfigOption.INTERACTION));
+        interactionHoldMillis = Integer.parseInt(value(ConfigOption.HOLD));
+        targetQueueMillis = Integer.parseInt(value(ConfigOption.QUEUE));
+        heightmaps = Boolean.parseBoolean(value(ConfigOption.HEIGHTMAPS));
+        chunkRetention = Boolean.parseBoolean(value(ConfigOption.RETENTION));
+        adaptiveCompression = Boolean.parseBoolean(value(ConfigOption.ADAPTIVE));
+        playCompression = Boolean.parseBoolean(value(ConfigOption.PLAY));
+        regionalOffers = Boolean.parseBoolean(value(ConfigOption.REGIONAL));
+        compressionLevel = Integer.parseInt(value(ConfigOption.LEVEL));
+        compressionWindowLog = Integer.parseInt(value(ConfigOption.WINDOW));
+        maxPeerWindowLog = Integer.parseInt(value(ConfigOption.PEER_WINDOW));
+        traceEnabled = Boolean.parseBoolean(value(ConfigOption.TRACE));
+        traceMaxMegabytes = Integer.parseInt(value(ConfigOption.TRACE_LIMIT));
+        Set<String> channels = new LinkedHashSet<>();
+        String list = value(ConfigOption.CHANNELS);
+        if (!list.isEmpty()) Collections.addAll(channels, list.split(","));
         publicChannels = Collections.unmodifiableSet(channels);
-        this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
-        this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
-        this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
-        this.traceEnabled = booleanValue(properties, "trace.enabled", false);
-        this.traceMaxMegabytes = intValue(properties, "trace.maxMegabytes", 512, 1, 65536);
+    }
+
+    /** Raw preference, including options currently disabled by a parent switch. */
+    public String value(ConfigOption option) {
+        return values.get(option);
+    }
+
+    public KeelConfig with(Map<ConfigOption, String> edits) {
+        Properties properties = toProperties();
+        edits.forEach((option, raw) -> properties.setProperty(option.key, option.validate(raw)));
+        return new KeelConfig(properties);
     }
 
     /** Loads {@code file}, writing a file with defaults first if it does not exist. */
@@ -153,6 +162,9 @@ public final class KeelConfig {
         return chunkCacheEnabled && chunkDeltas;
     }
 
+    /** A listener can outlive a change to the negotiated cache switch. */
+    public boolean deltaHistoryEnabled() { return chunkDeltas; }
+
     /** Allow the client to retain terrain and lighting across logins. */
     public boolean persistentChunks() {
         return chunkCacheEnabled && persistentChunks;
@@ -205,56 +217,7 @@ public final class KeelConfig {
 
     private Properties toProperties() {
         Properties properties = new Properties();
-        properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
-        properties.setProperty("tcp.enabled", Boolean.toString(tcpEnabled));
-        properties.setProperty("quic.port", Integer.toString(quicPort));
-        properties.setProperty("quic.congestion", congestion);
-        properties.setProperty("quic.resumeGraceSeconds", Integer.toString(resumeGraceSeconds));
-        properties.setProperty("quic.batchSmallWrites", Boolean.toString(batchSmallWrites));
-        properties.setProperty("connect.quicTimeoutMillis", Integer.toString(quicTimeoutMillis));
-        properties.setProperty("connect.tcpDelayMillis", Integer.toString(tcpDelayMillis));
-        properties.setProperty("chunkCache.enabled", Boolean.toString(chunkCacheEnabled));
-        properties.setProperty("chunkCache.delta", Boolean.toString(chunkDeltas));
-        properties.setProperty("chunkCache.persistent", Boolean.toString(persistentChunks));
-        properties.setProperty("chunks.prioritize", Boolean.toString(prioritizeChunks));
-        properties.setProperty("chunks.flightDeferral", Boolean.toString(flightDeferral));
-        properties.setProperty("chunks.interactionAware", Boolean.toString(interactionAware));
-        properties.setProperty("chunks.interactionHoldMillis", Integer.toString(interactionHoldMillis));
-        properties.setProperty("chunks.targetQueueMillis", Integer.toString(targetQueueMillis));
-        properties.setProperty("chunkCache.heightmaps", Boolean.toString(heightmaps));
-        properties.setProperty("chunkCache.retention", Boolean.toString(chunkRetention));
-        properties.setProperty("compression.adaptive", Boolean.toString(adaptiveCompression));
-        properties.setProperty("compression.play", Boolean.toString(playCompression));
-        properties.setProperty("chunkCache.regionalOffers", Boolean.toString(regionalOffers));
-        properties.setProperty("payloadCache.channels", String.join(",", publicChannels));
-        properties.setProperty("compression.level", Integer.toString(compressionLevel));
-        properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));
-        properties.setProperty("compression.maxPeerWindowLog", Integer.toString(maxPeerWindowLog));
-        properties.setProperty("trace.enabled", Boolean.toString(traceEnabled));
-        properties.setProperty("trace.maxMegabytes", Integer.toString(traceMaxMegabytes));
+        values.forEach((option, value) -> properties.setProperty(option.key, value));
         return properties;
-    }
-
-    private static boolean booleanValue(Properties properties, String key, boolean fallback) {
-        String raw = properties.getProperty(key);
-        if (raw == null) return fallback;
-        String value = raw.trim();
-        if ("true".equalsIgnoreCase(value)) return true;
-        // Preserve the previous opt-out behavior for malformed values.
-        if (!"false".equalsIgnoreCase(value)) KeelLog.warn("Invalid boolean for " + key + ", using false");
-        return false;
-    }
-
-    private static int intValue(Properties properties, String key, int fallback, int min, int max) {
-        String raw = properties.getProperty(key);
-        if (raw == null) {
-            return fallback;
-        }
-        try {
-            int value = Integer.parseInt(raw.trim());
-            return value < min || value > max ? fallback : value;
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
     }
 }

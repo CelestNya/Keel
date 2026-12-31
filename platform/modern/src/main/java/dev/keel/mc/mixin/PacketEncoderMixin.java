@@ -38,7 +38,7 @@ abstract class PacketEncoderMixin {
         metrics.packetSent(name, out, out.readerIndex(), out.readableBytes());
         if (!metrics.server()) {
             if (packet instanceof ServerboundHelloPacket) {
-                TcpLogin.listen(ctx.channel(), KeelMod.config());
+                TcpLogin.listen(ctx.channel(), KeelMod.clientConfig());
                 //? if srg {
                 /*// FML 47 queues auto-read changes during activation. A pending clearReadPending
                 // can remove read interest even when auto-read is already back on. Re-arm it

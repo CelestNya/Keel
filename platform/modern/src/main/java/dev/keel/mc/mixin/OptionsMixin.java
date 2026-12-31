@@ -26,6 +26,10 @@ abstract class OptionsMixin {
     private void keel$registerTrafficKey(CallbackInfo ci) {
         if (keel$registered) return;
         keel$registered = true;
+        //? if =1.21.1 {
+        keyMappings = Arrays.copyOf(keyMappings, keyMappings.length + 1);
+        keyMappings[keyMappings.length - 1] = dev.keel.mc.client.ConfigScreen.OPEN;
+        //?}
         keyMappings = Arrays.copyOf(keyMappings, keyMappings.length + 1);
         keyMappings[keyMappings.length - 1] = TrafficOverlay.TOGGLE;
     }

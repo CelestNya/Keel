@@ -1,6 +1,7 @@
 package dev.keel.mc;
 
 import dev.keel.core.Keel;
+import dev.keel.core.config.ConfigStore;
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.log.LogLevel;
 import dev.keel.core.log.KeelLog;
@@ -16,7 +17,7 @@ import java.nio.file.Paths;
 /** Loader-independent bootstrap shared by every platform entrypoint. */
 public final class KeelMod {
     private static final Logger LOGGER = LoggerFactory.getLogger(Keel.NAME);
-    private static volatile KeelConfig config = KeelConfig.DEFAULTS;
+    private static volatile ConfigStore store;
     private static volatile Path chunkDirectory;
     private static volatile Path traceDirectory = Paths.get("keel", "traces");
 
@@ -32,14 +33,14 @@ public final class KeelMod {
     public static void initialize(Path configDir, Path gameDir) {
         KeelLog.install(KeelMod::log, LOGGER.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
         try {
-            config = KeelConfig.load(configDir.resolve(Keel.MOD_ID + ".properties"));
-        } catch (IOException e) {
+            store = new ConfigStore(configDir.resolve(Keel.MOD_ID + ".properties"));
+        } catch (IOException | IllegalArgumentException e) {
             KeelLog.error("Could not read configuration, using defaults", e);
         }
         NativeLibrary.load(gameDir.resolve(".keel").resolve("natives"));
         chunkDirectory = gameDir.resolve(".keel").resolve("terrain");
         traceDirectory = gameDir.resolve("keel").resolve("traces");
-        ConnectionMetrics.setAutoTrace(config.traceEnabled() ? traceSettings() : null);
+        ConnectionMetrics.setAutoTrace(config().traceEnabled() ? traceSettings() : null);
     }
 
     public static Path chunkDirectory() {
@@ -48,12 +49,18 @@ public final class KeelMod {
 
     /** Where packet traces are written, with the configured size limit. */
     public static ConnectionMetrics.TraceSettings traceSettings() {
-        return new ConnectionMetrics.TraceSettings(traceDirectory, (long) config.traceMaxMegabytes() << 20);
+        return new ConnectionMetrics.TraceSettings(traceDirectory, (long) config().traceMaxMegabytes() << 20);
     }
 
-    /** The active configuration. */
+    public static ConfigStore store() { return store; }
+
+    public static KeelConfig clientConfig() {
+        return store == null ? KeelConfig.DEFAULTS : store.saved();
+    }
+
+    /** Server-side settings, excluding pending listener changes. */
     public static KeelConfig config() {
-        return config;
+        return store == null ? KeelConfig.DEFAULTS : store.server();
     }
 
     private static void log(LogLevel level, String logger, String message, Throwable error) {

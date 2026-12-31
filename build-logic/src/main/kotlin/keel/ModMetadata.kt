@@ -17,6 +17,11 @@ fun mixinConfig(template: File, game: Game, loader: String, java: Int): String {
             add("PlayerChunkSenderMixin")
         } else add("TrackingOrderMixin")
         if (game.fabricLogin(loader)) add("FabricLoginMixin")
+        if (game.minecraft == "1.21.1" && loader != "neoforge") {
+            add("ConfigCodecMixin")
+            add("ConfigServerMixin")
+            config["client"] = (config["client"] as List<*>) + "ConfigClientMixin"
+        }
         addAll(common)
     }
     return JsonOutput.prettyPrint(JsonOutput.toJson(config))

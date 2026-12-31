@@ -87,7 +87,7 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
         var config = KeelMod.config();
-        if (config.tcpEnabled() && config.chunkDeltas()) new TerrainHistory().attach(bound.channel());
+        if (config.deltaHistoryEnabled()) new TerrainHistory().attach(bound.channel());
         //? if neofml && =1.21.1 {
         /*if (config.quicEnabled() && dev.keel.mc.neoforge.SableCompat.reservesPort(config.quicPort(), local.getPort())) {
             KeelLog.info("Sable uses UDP " + local.getPort() + ". Skipping QUIC and keeping TCP available.");
@@ -97,7 +97,7 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
         int port = config.quicPort() == 0 ? local.getPort() : config.quicPort();
         QuicServer server = QuicListeners.open(config, local.getAddress(), local.getPort(),
                 QuicChannel.acceptor(tcp.config().childGroup(), new InetSocketAddress(local.getAddress(), port),
-                        tcp.config().childHandler(), config, keel$metrics));
+                        tcp.config().childHandler(), KeelMod::config, keel$metrics));
         if (server != null) {
             synchronized (keel$quicServers) {
                 keel$quicServers.add(server);

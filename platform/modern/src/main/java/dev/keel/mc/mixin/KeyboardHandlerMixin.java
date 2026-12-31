@@ -22,6 +22,12 @@ abstract class KeyboardHandlerMixin {
             *///?} else {
             target = "Lnet/minecraft/client/KeyboardHandler;handleDebugKeys(I)Z"))
     private boolean keel$debugKey(boolean handled, long window, int key, int scan, int action, int modifiers) {
+        //? if =1.21.1 {
+        if (!handled && Minecraft.getInstance().screen == null && dev.keel.mc.client.ConfigScreen.OPEN.matches(key, scan)) {
+            if (action == InputConstants.PRESS) dev.keel.mc.client.ConfigScreen.local();
+            return true;
+        }
+        //?}
         if (handled || TrafficOverlay.screenOpen(Minecraft.getInstance()) || !TrafficOverlay.TOGGLE.matches(key, scan)) {
             //?}
             return handled;

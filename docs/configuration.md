@@ -20,6 +20,33 @@ before starting TCP when `connect.tcpDelayMillis` expires. If upgrading from
 a transport-only test build, check `chunkCache.enabled` and `compression.play`.
 See [Java 8 diagnostics](measurement.md#java-8-builds).
 
+## In-game settings on Minecraft 1.21.1
+
+Press **F3 + J** to edit local settings. Rebind J in Controls → Key Binds.
+In a local world this opens the shared client and LAN host file. Only the
+host can edit that file, even when guests have permission to use commands.
+
+On a dedicated server, operators with permission level 2 or higher can use
+`/keel config` or `/keel gui` to open the server tab and switch to their
+client settings. Server packet recording controls require level 4. Install
+a build with the editor on both ends. Other Minecraft versions and the
+server console still use the properties file.
+
+Hover over a setting for its description, key and default. Scroll or use the
+arrows to page through a long group. **Reset group** changes the draft for
+the entire group. **Apply** validates and saves all edited groups on the
+selected side. Cancel or press Esc to discard changes.
+
+| Timing | Effect |
+|---|---|
+| Immediate | Server chunk scheduling updates on the next scheduling pass. Editing server recording settings starts fresh captures or stops recording according to the automatic recording switch. |
+| Next connection | Local client settings and server negotiation settings apply to new connections. Existing streams keep their negotiated parameters. |
+| On restart | Server QUIC listener settings, terrain delta history and the public channel list keep their running values until restart. Hover over a pending option to see its running value. Restart the game for a LAN host. |
+
+The server checks permissions again on save. If another operator saved first,
+reopen the screen to get the current values. After manual edits to the file,
+restart the affected process before saving through the editor.
+
 ## Common setups
 
 | Goal | Settings |

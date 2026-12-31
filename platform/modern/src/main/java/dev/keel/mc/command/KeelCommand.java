@@ -48,6 +48,10 @@ public final class KeelCommand {
                 *///?} else {
                 .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 //?}
+                //? if =1.21.1 {
+                .then(Commands.literal("config").executes(ctx -> dev.keel.mc.config.ConfigService.open(ctx.getSource())))
+                .then(Commands.literal("gui").executes(ctx -> dev.keel.mc.config.ConfigService.open(ctx.getSource())))
+                //?}
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                 .then(Commands.literal("stats").executes(ctx -> stats(ctx.getSource())))
                 .then(Commands.literal("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))

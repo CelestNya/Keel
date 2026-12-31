@@ -35,6 +35,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * One ordered QUIC stream. The assigned event loop owns all session and pipeline state.
@@ -86,7 +87,13 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
 
     public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
                                                ChannelHandler initializer, KeelConfig settings, ServerMetrics metrics) {
-        TerrainHistory history = settings.chunkDeltas() ? new TerrainHistory() : null;
+        return acceptor(group, local, initializer, () -> settings, metrics);
+    }
+
+    /** Pin negotiation choices at accept time, leaving established streams untouched. */
+    public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
+                                               ChannelHandler initializer, Supplier<KeelConfig> settings, ServerMetrics metrics) {
+        TerrainHistory history = settings.get().deltaHistoryEnabled() ? new TerrainHistory() : null;
         ClassLoader current = Thread.currentThread().getContextClassLoader();
         ClassLoader loader = current != null ? current : initializer.getClass().getClassLoader();
         return (connection, host, port) -> {
@@ -106,7 +113,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                     // lazy Netty worker, mod loaders cannot resolve mixin classes.
                     Thread thread = Thread.currentThread();
                     if (thread.getContextClassLoader() == null && loader != null) thread.setContextClassLoader(loader);
-                    channel.start(settings, () -> true);
+                    channel.start(settings.get(), () -> true);
                 });
                 return channel;
             } catch (RejectedExecutionException e) {

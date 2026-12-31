@@ -81,6 +81,8 @@ Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验�
 
 **断线后角色安全吗？** QUIC 检测到超时或连接重置后，默认最多尝试恢复 15 秒。角色仍可能受伤。主动退出、被踢或服务器重启会结束会话。
 
+**能在游戏里改配置吗？** 在 Minecraft 1.21.1 中，按 **F3 + J** 打开本地设置。管理员输入 `/keel config` 或 `/keel gui` 打开服务器设置。悬停可查看说明和默认值。[权限与生效时间](docs/configuration.md#in-game-settings-on-minecraft-1211)
+
 **配置文件在哪？** 首次启动后编辑 `config/keel.properties`，重启对应端生效。公网服务器请保持 [`online-mode=true`](docs/protocol.md#security)。地形缓存默认开启，客户端可能向服务器发送缓存标识。[缓存与隐私](docs/configuration.md#storage-and-privacy)
 
 ## 更多文档
