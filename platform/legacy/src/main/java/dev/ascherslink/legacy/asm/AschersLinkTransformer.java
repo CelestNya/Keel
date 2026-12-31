@@ -71,6 +71,7 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.network.NetworkManager":
             case "net.minecraft.command.ServerCommandManager":
             case "net.minecraft.client.multiplayer.GuiConnecting":
+            case "net.minecraft.client.network.NetHandlerPlayClient":
             case "net.minecraft.client.gui.GuiDisconnected":
             case "net.minecraft.network.play.server.S21PacketChunkData":
             case "net.minecraft.network.play.server.S26PacketMapChunkBulk":
@@ -96,6 +97,7 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.network.NetworkManager": hookNetworkManager(cn); break;
             case "net.minecraft.command.ServerCommandManager": hookCommandManager(cn); break;
             case "net.minecraft.client.multiplayer.GuiConnecting": hookGuiConnecting(cn); break;
+            case "net.minecraft.client.network.NetHandlerPlayClient": hookPlayClient(cn); break;
             case "net.minecraft.client.gui.GuiDisconnected": hookGuiDisconnected(cn); break;
             case "net.minecraft.network.play.server.S21PacketChunkData":
             case "net.minecraft.network.play.server.S26PacketMapChunkBulk":
@@ -249,17 +251,32 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
                 new MethodInsnNode(INVOKESTATIC, CH, "onGuiConnecting", "(Ljava/lang/Object;Ljava/lang/String;I)V", false)));
     }
 
+    /** Entering the PLAY handler means the connection succeeded; end the auto-reconnect episode. */
+    private static void hookPlayClient(ClassNode cn) {
+        MethodNode ctor = AsmHooks.findMethod(cn, "<init>",
+                "(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/gui/GuiScreen;Lnet/minecraft/network/NetworkManager;)V");
+        AsmHooks.insertBeforeReturns(ctor, RETURN, () -> AsmHooks.ins(
+                new MethodInsnNode(INVOKESTATIC, AR, "markJoinSuccess", "()V", false)));
+    }
+
     private static void hookGuiDisconnected(ClassNode cn) {
+        // GuiDisconnected's constructor assigns its reason/message/parent fields AFTER super().
+        // Reading them there would see an empty reason and a null parent screen, so run the
+        // reconnect decision at constructor return, once the object is fully populated.
         for (Object mo : cn.methods) {
             MethodNode m = (MethodNode) mo;
             if (m.name.equals("<init>")) {
-                AsmHooks.insertAfterSuperInit(cn, m, AsmHooks.ins(
+                AsmHooks.insertBeforeReturns(m, RETURN, () -> AsmHooks.ins(
                         new VarInsnNode(ALOAD, 0),
                         new MethodInsnNode(INVOKESTATIC, AR, "onDisconnected", "(Ljava/lang/Object;)V", false)));
             }
         }
         MethodNode action = AsmHooks.findMethod(cn, "func_146284_a", "(Lnet/minecraft/client/gui/GuiButton;)V");
         AsmHooks.insertBeforeReturns(action, RETURN, () -> AsmHooks.ins(
+                new MethodInsnNode(INVOKESTATIC, AR, "markUserCancel", "()V", false)));
+        // GuiDisconnected.func_73869_a is an empty override: any key (Esc included) reaches it.
+        MethodNode key = AsmHooks.findMethod(cn, "func_73869_a", "(CI)V");
+        AsmHooks.insertAtEntry(key, AsmHooks.ins(
                 new MethodInsnNode(INVOKESTATIC, AR, "markUserCancel", "()V", false)));
     }
 

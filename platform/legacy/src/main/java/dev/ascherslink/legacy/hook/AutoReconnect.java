@@ -38,12 +38,37 @@ public final class AutoReconnect {
 
     private AutoReconnect() {}
 
-    public static void noteAttemptStarted() {
+    /** True only for the GuiConnecting construction initiated by one of our own retry timers. */
+    private static volatile boolean autoAttempt;
+
+    /**
+     * A fresh manual connection attempt starts a new retry budget: any pending timer is invalidated
+     * and the 2s/5s/10s stage sequence restarts. Without this, a player who had once auto-reconnected
+     * to a server would hit "maximum retries" on the next, unrelated disconnect to the same address.
+     * Our own retry attempts must keep the current stage, or the three-retry cap would never be hit.
+     */
+    public static synchronized void noteAttemptStarted() {
+        userCancelled = false;
+        if (!autoAttempt) {
+            stage = 0;
+            activeKey = "";
+        }
+        autoAttempt = false;
+        GENERATION.incrementAndGet();
+    }
+
+    /** Called when the client actually enters the PLAY state: a successful (re)connect ends the episode. */
+    public static synchronized void markJoinSuccess() {
+        stage = 0;
+        activeKey = "";
+        autoAttempt = false;
         userCancelled = false;
         GENERATION.incrementAndGet();
     }
 
-    public static void markUserCancel() {
+    /** Any manual cancel (Esc/back/button) aborts the pending timer and marks the episode cancelled. */
+    public static synchronized void markUserCancel() {
+        userCancelled = true;
         GENERATION.incrementAndGet();
         lastStatus = "已离开断线页或手动取消，停止重连";
     }
@@ -84,24 +109,21 @@ public final class AutoReconnect {
             }
 
             String key = host.toLowerCase(Locale.ROOT) + ":" + port;
+            final int myStage;
             synchronized (AutoReconnect.class) {
-                if (key.equals(activeKey) && stage > 0) {
-                    // Keep current stage (incremented below on schedule).
-                } else {
+                if (!key.equals(activeKey) || stage <= 0) {
                     activeKey = key;
                     stage = 0;
                 }
+                if (stage >= BACKOFF_SECONDS.length) {
+                    lastStatus = "已达最大重试次数（3 次），停止重连";
+                    stage = 0;
+                    activeKey = "";
+                    return;
+                }
+                myStage = stage;
+                stage++;
             }
-
-            if (stage >= BACKOFF_SECONDS.length) {
-                lastStatus = "已达最大重试次数（3 次），停止重连";
-                stage = 0;
-                activeKey = "";
-                return;
-            }
-
-            final int myStage = stage;
-            stage++;
             final long delaySec = BACKOFF_SECONDS[myStage];
             final long gen = GENERATION.incrementAndGet();
             final Object capturedGui = gui;
@@ -134,14 +156,20 @@ public final class AutoReconnect {
                     userCancelled = false;
                     Class<?> guiConnecting = Class.forName("net.minecraft.client.multiplayer.GuiConnecting");
                     Object next;
-                    if (serverData != null) {
-                        Constructor<?> ctor = guiConnecting.getConstructor(Class.forName("net.minecraft.client.gui.GuiScreen"),
-                                mcClass, Class.forName("net.minecraft.client.multiplayer.ServerData"));
-                        next = ctor.newInstance(parent, mc, serverData);
-                    } else {
-                        Constructor<?> ctor = guiConnecting.getConstructor(Class.forName("net.minecraft.client.gui.GuiScreen"),
-                                mcClass, String.class, int.class);
-                        next = ctor.newInstance(parent, mc, host, port);
+                    autoAttempt = true;
+                    try {
+                        if (serverData != null) {
+                            Constructor<?> ctor = guiConnecting.getConstructor(Class.forName("net.minecraft.client.gui.GuiScreen"),
+                                    mcClass, Class.forName("net.minecraft.client.multiplayer.ServerData"));
+                            next = ctor.newInstance(parent, mc, serverData);
+                        } else {
+                            Constructor<?> ctor = guiConnecting.getConstructor(Class.forName("net.minecraft.client.gui.GuiScreen"),
+                                    mcClass, String.class, int.class);
+                            next = ctor.newInstance(parent, mc, host, port);
+                        }
+                    } finally {
+                        // The hook fires synchronously inside the GuiConnecting constructor.
+                        autoAttempt = false;
                     }
                     mcClass.getMethod("func_147108_a", Class.forName("net.minecraft.client.gui.GuiScreen")).invoke(mc, next);
                 } catch (Throwable error) {
