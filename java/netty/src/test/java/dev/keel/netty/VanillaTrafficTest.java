@@ -9,18 +9,94 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Random;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class VanillaTrafficTest {
     private static int frameSize(byte[] data) throws IOException {
+        return frameSize(data, Deflater.DEFAULT_COMPRESSION);
+    }
+
+    private static int frameSize(byte[] data, int level) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        try (DeflaterOutputStream zlib = new DeflaterOutputStream(output)) {
+        Deflater deflater = new Deflater(level);
+        try (DeflaterOutputStream zlib = new DeflaterOutputStream(output, deflater)) {
             zlib.write(data);
+        } finally {
+            deflater.end();
         }
-        int body = output.size() + 2; // Test inputs are between 256 and 16383 bytes.
-        return body + (body < 128 ? 1 : 2);
+        int body = output.size() + varIntBytes(data.length);
+        return body + varIntBytes(body);
+    }
+
+    private static int varIntBytes(int value) {
+        int bytes = 1;
+        while ((value >>>= 7) != 0) bytes++;
+        return bytes;
+    }
+
+    private static long sampledBytes(VanillaTraffic traffic) throws InterruptedException {
+        long start = System.nanoTime();
+        while (traffic.pending() && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)) {
+            Thread.sleep(1);
+        }
+        assertFalse(traffic.pending());
+        return traffic.bytes();
+    }
+
+    @Test void workerReuseKeepsFramesIndependentAcrossConnections() throws Exception {
+        byte[] random = new byte[131072];
+        new Random(31).nextBytes(random);
+        byte[] mostlyZeros = new byte[random.length];
+        System.arraycopy(random, 0, mostlyZeros, 0, 8192);
+        System.arraycopy(random, random.length - 8192, mostlyZeros, random.length - 8192, 8192);
+        for (int connection = 0; connection < 2; connection++) {
+            VanillaTraffic traffic = new VanillaTraffic();
+            traffic.enableCompression(true);
+            long expected = 4;
+            int index = 0;
+            for (byte[] data : new byte[][] {random, mostlyZeros, random, new byte[8192], mostlyZeros}) {
+                boolean sync = index++ < 3;
+                if (index == 4) {
+                    traffic.record("level_chunk_with_light", Unpooled.EMPTY_BUFFER, 0, 0);
+                    expected += 2;
+                }
+                ByteBuf packet = Unpooled.wrappedBuffer(data.clone());
+                try {
+                    traffic.record("custom_payload", packet, 0, data.length, "test:sync");
+                } finally {
+                    assertTrue(packet.release());
+                }
+                expected += sync ? frameSize(data, 5) : frameSize(data);
+            }
+            assertEquals(expected, sampledBytes(traffic));
+        }
+    }
+
+    @Test void sharedTerrainSizesFollowContentAndStaySeparateFromLoginPayloads() throws Exception {
+        byte[] terrain = new byte[65536];
+        Random random = new Random(850);
+        for (int i = 0; i < terrain.length; i++) terrain[i] = (byte) random.nextInt(8);
+        byte[] changed = new byte[terrain.length];
+        assertNotEquals(frameSize(terrain), frameSize(changed));
+        assertNotEquals(frameSize(terrain), frameSize(terrain, 5));
+        for (int connection = 0; connection < 3; connection++) {
+            VanillaTraffic traffic = new VanillaTraffic(null, true);
+            traffic.enableCompression(true);
+            ByteBuf packet = Unpooled.buffer(terrain.length + 1).writeByte(0).writeBytes(terrain);
+            try {
+                traffic.record("custom_payload", packet, 1, terrain.length, "test:sync");
+                traffic.record("level_chunk_with_light", packet, 1, terrain.length);
+                packet.setBytes(1, changed);
+                traffic.record("level_chunk_with_light", packet, 1, changed.length);
+            } finally {
+                assertTrue(packet.release());
+            }
+            assertEquals(4L + frameSize(terrain, 5) + frameSize(terrain) + frameSize(changed), sampledBytes(traffic));
+        }
     }
 
     @Test void largeFragmentsOnOneChannelUseTheirOwnCompressedSizes() throws IOException {

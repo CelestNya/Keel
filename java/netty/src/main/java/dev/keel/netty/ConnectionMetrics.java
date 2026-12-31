@@ -93,7 +93,7 @@ public final class ConnectionMetrics {
         payloads = server ? new ConcurrentHashMap<>() : java.util.Collections.emptyMap();
         network = server ? null : new NetworkTraffic(channel.remoteAddress());
         vanillaRx = compare ? new VanillaTraffic(server ? null : network.vanillaRx) : null;
-        vanillaTx = compare ? new VanillaTraffic(server ? null : network.vanillaTx) : null;
+        vanillaTx = compare ? new VanillaTraffic(server ? null : network.vanillaTx, server) : null;
     }
 
     /** Vanilla servers since 1.20.2 defer world updates until the end of a tick. */

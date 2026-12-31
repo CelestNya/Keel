@@ -13,6 +13,8 @@
 
 ### Performance
 
+- Reduced CPU work when estimating large mod sync packets during login and repeat joins.
+- Servers reuse vanilla size estimates for identical chunk packets when players load the same terrain.
 - Small, repetitive server updates use less bandwidth over QUIC and Keel TCP.
 - On Netty 4.1 and later, QUIC servers group small updates to reduce overhead. Player interactions and knockback take priority. Hosts can disable batching with `quic.batchSmallWrites=false`.
 

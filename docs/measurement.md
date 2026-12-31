@@ -197,6 +197,12 @@ Minecraft version.
   it samples one per pair for the next 256 packets before switching to one
   per group of eight.
 
+For outgoing server chunks with lighting, the background worker caches
+the vanilla frame sizes of up to 512 sampled packets by SHA-256 digest.
+Players receiving identical terrain can share a result. Changes to the
+packet, including lighting or block entities, require a new estimate.
+The cache stores no packet contents and does not change the sampling rate.
+
 Keel groups compressed custom payloads by channel and size range. It tracks
 up to 128 combinations per direction and groups the rest by size alone.
 For custom payloads of 8 KiB or more, a separate background worker tries
@@ -204,6 +210,13 @@ to compress each packet. Across all connections, Keel limits outstanding
 packet copies to 16 MiB for the large payload worker and 4 MiB for the
 ordinary worker. A new payload group can use the ordinary worker for its
 first sample.
+
+During initial sync, the sampler uses zlib level 5 for clientbound custom
+payloads of at least 64 KiB. This ends at the first terrain packet or after
+30 seconds, whichever comes first. The payload worker caches up to 256
+compressed sizes by SHA-256 digest in memory for repeat joins. It keeps no
+packet contents in the cache. Play uses separate ratios and the default
+compression level. The initial estimate still contributes to session totals.
 
 Unsampled packets use a moving compression ratio. If the sampler cannot
 queue a group's first sample, Keel falls back to the packet length.
