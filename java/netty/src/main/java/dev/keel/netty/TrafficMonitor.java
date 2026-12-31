@@ -11,6 +11,7 @@ public final class TrafficMonitor {
     private final TrafficTable table = new TrafficTable();
     private WeakReference<ConnectionMetrics> session = new WeakReference<>(null);
     private TrafficWindow rx, tx, vanillaRx, vanillaTx, udpRx, udpTx;
+    private TrafficWindow network, vanillaNetwork;
     private QuicStats path;
     private final List<String> details = new ArrayList<>(7);
     private long nextSample, nextPath, resumptions, restoredUntil;
@@ -28,11 +29,12 @@ public final class TrafficMonitor {
             local = isLocal;
             path = null;
             rx = tx = vanillaRx = vanillaTx = udpRx = udpTx = null;
+            network = vanillaNetwork = null;
             nextSample = nextPath = Long.MIN_VALUE;
             resumptions = restoredUntil = 0;
             recovering = false;
         }
-        if (metrics != null && now >= nextPath) {
+        if (metrics != null && (now >= nextPath || now >= nextSample)) {
             nextPath = now + 250;
             path = metrics.quicStats();
             recovering = path != null && path.recovering();
@@ -49,6 +51,7 @@ public final class TrafficMonitor {
             rx = new TrafficWindow(); tx = new TrafficWindow();
             vanillaRx = new TrafficWindow(); vanillaTx = new TrafficWindow();
             udpRx = new TrafficWindow(); udpTx = new TrafficWindow();
+            network = new TrafficWindow(); vanillaNetwork = new TrafficWindow();
         }
         rx.sample(now, metrics.streamBytesReceived());
         tx.sample(now, metrics.streamBytesSent());
@@ -58,6 +61,15 @@ public final class TrafficMonitor {
             udpRx.sample(now, path.udpBytesReceived());
             udpTx.sample(now, path.udpBytesSent());
         }
+        NetworkTraffic model = metrics.network();
+        if (model == null) return;
+        if (metrics.quic() == null) {
+            network.sample(now, model.tcpBytes(rx.bytes(), tx.bytes()));
+        } else if (path != null) {
+            network.sample(now, model.quicBytes(udpRx.bytes() + udpTx.bytes(), path.udpDatagrams()));
+        }
+        vanillaNetwork.sample(now, metrics.optimized()
+                ? model.vanillaBytes(vanillaRx.bytes(), vanillaTx.bytes()) : network.bytes());
     }
 
     public void layout(TrafficTable.Labels labels, ConnectionMetrics metrics) {
@@ -68,7 +80,7 @@ public final class TrafficMonitor {
         table.clear();
         if (metrics != null) {
             table.layout(labels, metrics, path, rx, tx, vanillaRx, vanillaTx,
-                    udpRx.rate() + udpTx.rate(), udpRx.bytes() + udpTx.bytes());
+                    udpRx.rate() + udpTx.rate(), udpRx.bytes() + udpTx.bytes(), network, vanillaNetwork);
         } else if (server == null || !local) {
             table.message("Keel: " + labels.get(local ? "keel.traffic.local" : "keel.traffic.waiting"));
             return;

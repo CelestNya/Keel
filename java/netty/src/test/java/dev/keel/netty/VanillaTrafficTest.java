@@ -56,7 +56,8 @@ class VanillaTrafficTest {
     @Test
     void burstQueuesOnlySamplesAndUsesTheFirstResultForPendingBytes() throws IOException {
         ArrayDeque<Runnable> tasks = new ArrayDeque<>();
-        VanillaTraffic traffic = new VanillaTraffic(tasks::add);
+        VanillaSegments segments = new VanillaSegments(1460);
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add, segments);
         traffic.enableCompression(false);
         byte[] data = new byte[32768];
         ByteArrayOutputStream compressed = new ByteArrayOutputStream();
@@ -74,6 +75,7 @@ class VanillaTrafficTest {
             assertEquals(0, traffic.bytes());
             while (!tasks.isEmpty()) tasks.remove().run();
             assertEquals(258L * frame, traffic.bytes());
+            assertEquals(258, segments.count());
             assertFalse(traffic.pending());
 
             for (int i = 0; i < 8; i++) {
@@ -83,9 +85,68 @@ class VanillaTrafficTest {
             assertEquals(265L * frame, traffic.bytes());
             tasks.remove().run();
             assertEquals(266L * frame, traffic.bytes());
+            assertEquals(266, segments.count());
         } finally {
             buf.release();
         }
+    }
+
+    @Test void explicitBundlesAndChunkBatchesSurviveDelayedCompression() {
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        VanillaSegments segments = new VanillaSegments(1460);
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add, segments);
+        traffic.enableCompression(true);
+        ByteBuf buf = Unpooled.buffer().writeZero(1024);
+        try {
+            for (int i = 0; i < 3; i++) {
+                traffic.record("chunk_batch_start", buf, 0, 1);
+                traffic.record("level_chunk_with_light", buf, 0, 1024);
+                traffic.record("chunk_batch_finished", buf, 0, 2);
+            }
+            traffic.record("bundle_delimiter", buf, 0, 1);
+            traffic.record("add_entity", buf, 0, 26);
+            traffic.record("set_entity_data", buf, 0, 42);
+            traffic.record("bundle_delimiter", buf, 0, 1);
+            traffic.record("block_update", buf, 0, 11);
+            // One threshold, three chunk batches, one bundle, one update.
+            assertEquals(6, segments.count());
+            while (!tasks.isEmpty()) tasks.removeLast().run();
+            assertEquals(6, segments.count());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test void deferredFramesCrossTheMssInTheirOwnBatch() {
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        VanillaSegments segments = new VanillaSegments(100);
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add, segments);
+        traffic.enableCompression(false);
+        ByteBuf buf = Unpooled.buffer().writeZero(256);
+        try {
+            for (int i = 0; i < 3; i++) {
+                traffic.record("chunk_batch_start", buf, 0, 90);
+                traffic.record("level_chunk_with_light", buf, 0, 256);
+                traffic.record("chunk_batch_finished", buf, 0, 1);
+            }
+            assertEquals(3, segments.count());
+            while (!tasks.isEmpty()) tasks.removeFirst().run();
+            assertEquals(6, segments.count());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test void worldUpdatesUseTickBurstsOnlyOnNewerServers() {
+        VanillaSegments segments = new VanillaSegments(1440);
+        assertNull(segments.begin("move_entity_pos", 0));
+        segments.enableTickBatches();
+        Object batch = segments.begin("move_entity_pos", 0);
+        assertNotNull(batch);
+        assertSame(batch, segments.begin("rotate_head", 500_000));
+        assertNotSame(batch, segments.begin("move_entity_pos", 50_000_000));
+        assertNull(segments.begin("custom_payload", 50_100_000));
+        assertNull(segments.begin("forget_level_chunk", 50_200_000));
     }
 
     @Test

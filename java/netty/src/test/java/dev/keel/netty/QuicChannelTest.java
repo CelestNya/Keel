@@ -285,6 +285,7 @@ class QuicChannelTest {
                 QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), echo, KeelConfig.DEFAULTS))) {
             Channel client = connect(server.port(), ch -> {
                 ch.config().setAutoRead(false);
+                ConnectionMetrics.install(ch, false);
                 ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
                     private int position;
 
@@ -314,6 +315,16 @@ class QuicChannelTest {
                 QuicStats stats = quic.quicStats();
                 assertNotNull(stats);
                 assertTrue(stats.udpBytesSent() > quic.wireBytesSent(), "UDP adds QUIC overhead");
+                assertTrue(stats.udpDatagrams() > 0);
+                TrafficMonitor monitor = new TrafficMonitor();
+                ConnectionMetrics metrics = ConnectionMetrics.of(client);
+                monitor.sample(metrics, false, 1000);
+                monitor.layout((key, args) -> key, metrics);
+                TrafficTable table = monitor.table();
+                assertEquals("keel.traffic.udp", table.row(10).cell(0));
+                assertEquals("QUIC", table.row(11).cell(2));
+                assertEquals("keel.traffic.network_total", table.row(15).cell(0));
+                assertNotEquals("0 B", table.row(15).cell(2));
                 client.close().sync();
                 assertNull(quic.quicStats());
                 assertTrue(peer.closeFuture().await(5, TimeUnit.SECONDS));

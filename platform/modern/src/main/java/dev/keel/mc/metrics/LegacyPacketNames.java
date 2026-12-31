@@ -17,9 +17,14 @@ final class LegacyPacketNames {
             // The HUD starts accounting for vanilla zlib at login success.
             if (type == ClientboundGameProfilePacket.class) return "game_profile";
             if (type == ClientboundLoginPacket.class) return "login";
+            //? if configuration {
+            if (type == ClientboundChunkBatchStartPacket.class) return "chunk_batch_start";
+            if (type == ClientboundChunkBatchFinishedPacket.class) return "chunk_batch_finished";
+            //?}
             if (type == ClientboundPlayerPositionPacket.class) return "player_position";
             if (type == ClientboundSetHealthPacket.class) return "set_health";
             //? if >=1.19.4 {
+            if (type == net.minecraft.network.protocol.BundleDelimiterPacket.class) return "bundle_delimiter";
             if (type == ClientboundDamageEventPacket.class) return "damage_event";
             if (type == ClientboundHurtAnimationPacket.class) return "hurt_animation";
             //?}

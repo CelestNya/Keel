@@ -27,7 +27,10 @@ abstract class ConnectionPipelineMixin {
     private void keel$install(ChannelHandlerContext ctx, CallbackInfo ci) {
         if (!isMemoryConnection()) {
             boolean server = getReceiving() == PacketFlow.SERVERBOUND;
-            ConnectionMetrics.install(ctx.channel(), server, KeelMod.config().serverTrafficSupported());
+            ConnectionMetrics metrics = ConnectionMetrics.install(ctx.channel(), server, KeelMod.config().serverTrafficSupported());
+            //? if configuration {
+            metrics.enableVanillaTickBatches();
+            //?}
             //? if <1.18 {
             /*ChunkCache.format(ctx.channel(), ChunkCache.Format.BITSET_SECTIONS);
             *///?}

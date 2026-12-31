@@ -4,7 +4,12 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
 
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.ToIntFunction;
 
@@ -18,6 +23,147 @@ class TrafficTableTest {
         window.sample(1000, start);
         window.sample(2000, end);
         return window;
+    }
+
+    @Test void tcpAccountsForBothDirectionsBatchBoundariesAndDelayedAcks() {
+        NetworkTraffic ip = new NetworkTraffic(new InetSocketAddress("192.0.2.1", 25565));
+        assertEquals("IPv4", ip.family());
+        assertEquals(0, ip.tcpBytes(0, 0));
+        ip.readComplete(10);
+        ip.readComplete(10); // Empty reads must not create packets.
+        ip.readComplete(20);
+        ip.flush(5);
+        assertEquals(25 + 5 * 40, ip.tcpBytes(20, 5));
+        ip.vanillaRx.add(null, 1461, 1);
+        ip.vanillaRx.add(null, 1, 1);
+        ip.vanillaTx.add(null, 5, 1);
+        assertEquals(1467 + 7 * 40, ip.vanillaBytes(1462, 5));
+        assertEquals(1000 + 3 * 28, ip.quicBytes(1000, 3));
+
+        NetworkTraffic v6 = new NetworkTraffic(new InetSocketAddress("2001:db8::1", 25565));
+        assertEquals("IPv6", v6.family());
+        assertEquals(1440 + 2 * 60, v6.tcpBytes(1440, 0));
+        assertEquals(1441 + 3 * 60, v6.tcpBytes(1441, 0));
+        assertEquals(1000 + 3 * 48, v6.quicBytes(1000, 3));
+    }
+
+    @Test void windowsLoopbackUsesLargeSegmentsAndImmediateAcksOnlyForLocalPeers() {
+        NetworkTraffic local = new NetworkTraffic(new InetSocketAddress("::1", 25565), true);
+        assertEquals(65475 + 120, local.tcpBytes(65475, 0));
+        assertEquals(65476 + 240, local.tcpBytes(65476, 0));
+        NetworkTraffic lan = new NetworkTraffic(new InetSocketAddress("192.0.2.5", 25565), true);
+        assertEquals(1461 + 120, lan.tcpBytes(1461, 0));
+        NetworkTraffic other = new NetworkTraffic(new InetSocketAddress("127.0.0.1", 25565), false);
+        assertEquals(1461 + 120, other.tcpBytes(1461, 0));
+    }
+
+    @Test void windowsUsesLocalTcpForAssignedInterfaceAddresses() throws Exception {
+        boolean checked = false;
+        for (NetworkInterface nic : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            for (InetAddress address : Collections.list(nic.getInetAddresses())) {
+                if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isMulticastAddress()) continue;
+                InetSocketAddress peer = new InetSocketAddress(address, 25565);
+                NetworkTraffic local = new NetworkTraffic(peer, true);
+                int header = address instanceof Inet6Address ? 60 : 40;
+                int mss = 65535 - header;
+                local.vanillaRx.add(null, mss, 1);
+                local.vanillaTx.add(null, mss + 1, 1);
+                long payload = 2L * mss + 1;
+                assertEquals(payload + 6L * header, local.vanillaBytes(mss, mss + 1));
+                assertEquals(payload + 6L * header, local.tcpBytes(mss, mss + 1));
+                assertEquals(1500 + 3L * header, new NetworkTraffic(peer, false).tcpBytes(1500, 0));
+                checked = true;
+            }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(checked, "No non-loopback addresses on this host");
+    }
+
+    @Test void windowsFallsBackToRemoteTcpForUnknownPeers() {
+        for (InetSocketAddress peer : new InetSocketAddress[]{
+                InetSocketAddress.createUnresolved("unknown.invalid", 25565),
+                new InetSocketAddress("0.0.0.0", 25565), new InetSocketAddress("224.0.0.1", 25565),
+                new InetSocketAddress("::", 25565), new InetSocketAddress("2001:db8::5", 25565)}) {
+            int header = peer.getAddress() instanceof Inet6Address ? 60 : 40;
+            assertEquals(1500 + 3L * header, new NetworkTraffic(peer, true).tcpBytes(1500, 0));
+        }
+    }
+
+    @Test void vanillaBaselineIsIndependentOfTransportReadAndFlushBoundaries() {
+        for (int batch : new int[]{1, 2, 10}) {
+            EmbeddedChannel ch = new EmbeddedChannel();
+            try {
+                KeelSession.activate(ch, 0);
+                ConnectionMetrics metrics = ConnectionMetrics.install(ch, false);
+                TrafficMonitor monitor = new TrafficMonitor();
+                monitor.sample(metrics, false, 1000);
+                for (int i = 1; i <= 10; i++) {
+                    metrics.packetReceived("block_update", Unpooled.EMPTY_BUFFER, 0, 23);
+                    metrics.packetSent("move_player_pos", Unpooled.EMPTY_BUFFER, 0, 15);
+                    if (i % batch == 0) {
+                        ch.writeInbound(Unpooled.buffer().writeZero(batch));
+                        ch.writeOutbound(Unpooled.buffer().writeZero(batch));
+                    }
+                }
+                monitor.sample(metrics, false, 2000);
+                assertEquals(400 + 30 * 40, metrics.network().vanillaBytes(
+                        metrics.vanillaBytesReceived(), metrics.vanillaBytesSent()));
+                monitor.layout(LABELS, metrics);
+                assertEquals("1.17 KiB/s", monitor.table().row(11).cell(1));
+            } finally {
+                ch.finishAndReleaseAll();
+            }
+        }
+    }
+
+    @Test void overheadAndTotalSavingsUseTheirOwnBaselines() {
+        TrafficTable table = new TrafficTable();
+        table.network(LABELS, "IPv4", "QUIC", true, window(0, 750), window(0, 1000),
+                600, 600, 900, 900);
+        assertEquals("vanilla_tcp", table.row(0).cell(1));
+        assertEquals("100 B/s", table.row(1).cell(1));
+        assertEquals("150 B/s", table.row(1).cell(2));
+        assertEquals("-50.0%", table.row(1).cell(3));
+        assertEquals(0xffffaa00, table.row(1).color(3));
+        assertEquals("0.006 Mbps", table.row(2).cell(2));
+        assertEquals("25.0%", table.row(2).cell(3));
+        assertEquals("150 B", table.row(3).cell(2));
+        assertEquals("25.0%", table.row(4).cell(3));
+        table.clear();
+        table.network(LABELS, "IPv4", "QUIC", true, window(0, 50), window(0, 0),
+                200, 200, 0, 0);
+        assertEquals("-", table.row(1).cell(2));
+        assertEquals("-", table.row(1).cell(3));
+        assertEquals("-", table.row(3).cell(2));
+        assertEquals("50 B", table.row(4).cell(2));
+    }
+
+    @Test void tcpHudShowsMeasuredPayloadAndEstimatedNetworkForBothModes() {
+        for (boolean optimized : new boolean[]{false, true}) {
+            EmbeddedChannel ch = new EmbeddedChannel();
+            try {
+                if (optimized) KeelSession.activate(ch, 0);
+                ConnectionMetrics metrics = ConnectionMetrics.install(ch, false);
+                TrafficMonitor monitor = new TrafficMonitor();
+                monitor.sample(metrics, false, 1000);
+                metrics.packetReceived("test", Unpooled.EMPTY_BUFFER, 0, 99);
+                ch.writeInbound(Unpooled.wrappedBuffer(new byte[50]));
+                monitor.sample(metrics, false, 2000);
+                monitor.layout(LABELS, metrics);
+                TrafficTable table = monitor.table();
+                assertEquals("tcp_payload", table.row(9).cell(0));
+                assertEquals(optimized ? "Keel TCP" : "vanilla_tcp", table.row(10).cell(2));
+                assertEquals("80 B/s", table.row(11).cell(2));
+                assertEquals("130 B", table.row(14).cell(2));
+                assertEquals(optimized ? "180 B" : "", table.row(14).cell(1));
+                assertEquals(optimized ? "27.8%" : "", table.row(14).cell(3));
+                monitor.sample(metrics, false, 9000);
+                monitor.layout(LABELS, metrics);
+                assertEquals("0 B/s", table.row(11).cell(2));
+                assertEquals("130 B", table.row(14).cell(2));
+            } finally {
+                ch.finishAndReleaseAll();
+            }
+        }
     }
 
     @Test void ratesAndTotalsUseTheSameBaselineAndHighlightExtraTraffic() {

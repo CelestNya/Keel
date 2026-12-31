@@ -68,6 +68,7 @@ public final class ConnectionMetrics {
     private volatile long peakEncodeNanos;
     private final VanillaTraffic vanillaRx;
     private final VanillaTraffic vanillaTx;
+    private final NetworkTraffic network;
     private volatile long streamBytesSent;
     private volatile long streamBytesReceived;
     private int originalTileBytes;
@@ -88,8 +89,14 @@ public final class ConnectionMetrics {
         this.channel = channel;
         this.server = server;
         payloads = server ? new ConcurrentHashMap<>() : java.util.Collections.emptyMap();
-        vanillaRx = compare ? new VanillaTraffic() : null;
-        vanillaTx = compare ? new VanillaTraffic() : null;
+        network = server ? null : new NetworkTraffic(channel.remoteAddress());
+        vanillaRx = compare ? new VanillaTraffic(server ? null : network.vanillaRx) : null;
+        vanillaTx = compare ? new VanillaTraffic(server ? null : network.vanillaTx) : null;
+    }
+
+    /** Vanilla servers since 1.20.2 defer world updates until the end of a tick. */
+    public void enableVanillaTickBatches() {
+        if (network != null) network.vanillaRx.enableTickBatches();
     }
 
     /** Where traces are written and how large each file may grow. */
@@ -313,6 +320,8 @@ public final class ConnectionMetrics {
         return server;
     }
 
+    NetworkTraffic network() { return network; }
+
     public boolean optimized() {
         return KeelSession.active(channel);
     }
@@ -484,6 +493,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void channelReadComplete(ChannelHandlerContext ctx) throws Exception {
+            if (network != null && quic() == null) network.readComplete(streamBytesReceived);
             if (trace != null) {
                 try {
                     trace.readComplete();
@@ -504,6 +514,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void flush(ChannelHandlerContext ctx) throws Exception {
+            if (network != null && quic() == null) network.flush(streamBytesSent);
             if (trace != null) {
                 try {
                     trace.flush();

@@ -3,7 +3,7 @@ package dev.keel.core.nativeio;
 /** An immutable snapshot of one QUIC connection's transport statistics. */
 public final class QuicStats {
     /** Number of values written by {@code NativeBridge.quicStats}. */
-    static final int FIELDS = 13;
+    static final int FIELDS = 14;
 
     private final long[] values;
 
@@ -73,6 +73,9 @@ public final class QuicStats {
 
     /** Bytes charged to native writes not yet fully handed to Quinn. */
     public long queuedBytes() { return values[12]; }
+
+    /** UDP datagrams sent and received, including earlier paths after recovery. */
+    public long udpDatagrams() { return values[13]; }
 
     /** Fraction of sent packets that were declared lost, between 0 and 1. */
     public double lossRate() {

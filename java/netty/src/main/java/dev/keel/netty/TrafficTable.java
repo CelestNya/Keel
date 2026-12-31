@@ -45,7 +45,7 @@ public final class TrafficTable {
         }
     }
 
-    private final List<Row> rows = new ArrayList<>(14);
+    private final List<Row> rows = new ArrayList<>(24);
     private final int[] right = new int[4];
     private int width, height;
 
@@ -56,7 +56,7 @@ public final class TrafficTable {
 
     public void layout(Labels labels, ConnectionMetrics metrics, QuicStats path,
                        TrafficWindow rx, TrafficWindow tx, TrafficWindow vanillaRx, TrafficWindow vanillaTx,
-                       double udpRate, long udpBytes) {
+                       double udpRate, long udpBytes, TrafficWindow network, TrafficWindow vanillaNetwork) {
         String duration = TrafficFormat.duration(System.currentTimeMillis() - metrics.openedMillis());
         String transport = metrics.quic() != null ? "Keel (QUIC)" : metrics.transport();
         rows.add(new Row(0xFFFFFFFF, transport + "  " + labels.get("keel.traffic.session", duration)
@@ -67,15 +67,35 @@ public final class TrafficTable {
         }
         boolean compare = metrics.optimized();
         streams(labels, compare, rx, tx, vanillaRx, vanillaTx);
+        boolean quic = metrics.quic() != null;
+        if (metrics.network() != null && (!quic || path != null)) {
+            rows.add(new Row(MUTED, labels.get(quic ? "keel.traffic.udp" : "keel.traffic.tcp_payload",
+                    TrafficFormat.rate(quic ? udpRate : rx.rate() + tx.rate()),
+                    TrafficFormat.bytes(quic ? udpBytes : rx.bytes() + tx.bytes()))));
+            network(labels, metrics.network().family(), metrics.transport(), compare, network, vanillaNetwork,
+                    rx.rate() + tx.rate(), rx.bytes() + tx.bytes(),
+                    vanillaRx.rate() + vanillaTx.rate(), vanillaRx.bytes() + vanillaTx.bytes());
+        }
         if (compare) {
-            if (path != null) {
-                rows.add(new Row(MUTED, labels.get("keel.traffic.udp", TrafficFormat.rate(udpRate), TrafficFormat.bytes(udpBytes))));
-            }
             ChunkStats chunks = metrics.chunkStats();
             if (chunks != null && chunks.blocks() > 0) {
                 rows.add(new Row(MUTED, labels.get("keel.traffic.cache", TrafficFormat.percent(chunks.hits(), chunks.blocks()))));
             }
         }
+    }
+
+    void network(Labels labels, String family, String transport, boolean compare,
+                 TrafficWindow current, TrafficWindow vanilla, double streamRate, long streamBytes,
+                 double baselineRate, long baselineBytes) {
+        String vanillaTcp = labels.get("keel.traffic.vanilla_tcp");
+        rows.add(new Row(MUTED, labels.get("keel.traffic.network", family), compare ? vanillaTcp : "",
+                compare ? transport : vanillaTcp, compare ? labels.get("keel.traffic.saved") : ""));
+        add(labels, "overhead_rate", vanilla.rate() - baselineRate, current.rate() - streamRate,
+                compare, TrafficFormat::rate);
+        add(labels, "network_bandwidth", vanilla.rate(), current.rate(), compare, TrafficTable::mbps);
+        add(labels, "overhead_total", vanilla.bytes() - baselineBytes, current.bytes() - streamBytes,
+                compare, TrafficFormat::bytes);
+        add(labels, "network_total", vanilla.bytes(), current.bytes(), compare, TrafficFormat::bytes);
     }
 
     void streams(Labels labels, boolean compare, TrafficWindow rx, TrafficWindow tx,
@@ -123,10 +143,13 @@ public final class TrafficTable {
 
     private void add(Labels labels, String label, double estimate, double actual, boolean compare,
                      DoubleFunction<String> format) {
-        String saving = !compare ? "" : estimate == 0 ? "-"
+        // Stream writes may still be queued when the QUIC path is sampled.
+        // A negative difference cannot identify the cost of protocol headers.
+        String saving = !compare ? "" : estimate <= 0 || actual < 0 ? "-"
                 : String.format(Locale.ROOT, "%.1f%%", (estimate - actual) * 100 / estimate);
-        rows.add(new Row(actual == estimate || estimate == 0 ? TEXT : actual > estimate ? EXTRA : ACCENT,
-                labels.get("keel.traffic." + label), compare ? format.apply(estimate) : "", format.apply(actual), saving));
+        rows.add(new Row(actual == estimate || estimate <= 0 || actual < 0 ? TEXT : actual > estimate ? EXTRA : ACCENT,
+                labels.get("keel.traffic." + label), !compare ? "" : estimate < 0 ? "-" : format.apply(estimate),
+                actual < 0 ? "-" : format.apply(actual), saving));
     }
 
     /** Measure once per sample. The renderer only needs the cached coordinates and colors. */

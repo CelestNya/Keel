@@ -222,6 +222,7 @@ pub(super) extern "system" fn stats(
             stats.resumptions,
             u64::from(stats.recovering),
             connection.queued_bytes() as u64,
+            stats.udp_datagrams,
         ]
         .map(|value| jlong::try_from(value).unwrap_or(jlong::MAX));
         env.set_long_array_region(&out, 0, &values)?;
