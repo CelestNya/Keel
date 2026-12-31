@@ -14,6 +14,119 @@ import java.util.zip.DeflaterOutputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VanillaTrafficTest {
+    private static int frameSize(byte[] data) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (DeflaterOutputStream zlib = new DeflaterOutputStream(output)) {
+            zlib.write(data);
+        }
+        int body = output.size() + 2; // Test inputs are between 256 and 16383 bytes.
+        return body + (body < 128 ? 1 : 2);
+    }
+
+    @Test void largeFragmentsOnOneChannelUseTheirOwnCompressedSizes() throws IOException {
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add);
+        traffic.enableCompression(false);
+        byte[] random = new byte[8192];
+        new Random(12).nextBytes(random);
+        byte[] zeros = new byte[8192];
+        ByteBuf packet = Unpooled.buffer().writeByte(1);
+        try {
+            for (int i = 0; i < 12; i++) {
+                packet.setIndex(0, 1).writeBytes(i % 2 == 0 ? random : zeros);
+                traffic.record("custom_payload", packet, 1, random.length, "test:split");
+            }
+        } finally {
+            assertTrue(packet.release());
+        }
+        assertEquals(12, tasks.size());
+        while (!tasks.isEmpty()) tasks.removeLast().run();
+        assertEquals(6L * (frameSize(random) + frameSize(zeros)), traffic.bytes());
+        assertFalse(traffic.pending());
+    }
+
+    @Test void smallPayloadsLearnSeparateRatiosForChannelAndSize() throws IOException {
+        VanillaTraffic traffic = new VanillaTraffic(Runnable::run);
+        traffic.enableCompression(false);
+        byte[] random = new byte[1024];
+        new Random(7).nextBytes(random);
+        byte[] zeros = new byte[1024];
+        byte[] larger = new byte[4096];
+        for (int i = 0; i < 32; i++) {
+            for (byte[] data : new byte[][] {random, zeros, larger}) {
+                ByteBuf packet = Unpooled.wrappedBuffer(data);
+                try {
+                    traffic.record("custom_payload", packet, 0, data.length,
+                            data == zeros ? "test:b" : "test:a");
+                } finally {
+                    packet.release();
+                }
+            }
+        }
+        assertEquals(32L * (frameSize(random) + frameSize(zeros) + frameSize(larger)), traffic.bytes());
+    }
+
+    @Test void denserChunkSamplingIsLimitedToEarlyTerrain() {
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add);
+        traffic.enableCompression(false);
+        ByteBuf buf = Unpooled.buffer().writeZero(256);
+        try {
+            for (int i = 0; i < 258 + 256; i++) {
+                traffic.record("level_chunk_with_light", buf, 0, 256);
+            }
+            assertEquals(2 + 128 + 32, tasks.size());
+        } finally {
+            tasks.forEach(Runnable::run);
+            buf.release();
+        }
+    }
+
+    @Test void payloadBurstUsesBoundedCopiesAndLeavesRoomForOrdinarySamples() {
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add);
+        traffic.enableCompression(false);
+        int size = 1 << 20;
+        ByteBuf buf = Unpooled.buffer(size).writeZero(size);
+        try {
+            for (int i = 0; i < 32; i++) {
+                traffic.record("custom_payload", buf, 0, size, "test:burst");
+            }
+            assertEquals(16, tasks.size());
+            assertEquals(0, traffic.bytes());
+            traffic.record("custom_payload", buf, 0, size, "test:new");
+            traffic.record("level_chunk_with_light", buf, 0, 32768);
+            assertEquals(18, tasks.size());
+            tasks.removeFirst().run();
+            // The first result also accounts for the 16 unsampled frames.
+            long first = traffic.bytes();
+            assertTrue(first > 0 && first < size);
+            tasks.removeFirst().run();
+            assertEquals(17 * (traffic.bytes() - first), first);
+        } finally {
+            tasks.forEach(Runnable::run);
+            buf.release();
+        }
+        assertFalse(traffic.pending());
+    }
+
+    @Test void payloadChannelCardinalityIsBoundedAndOverflowIsStillSampled() {
+        ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+        VanillaTraffic traffic = new VanillaTraffic(tasks::add);
+        traffic.enableCompression(false);
+        ByteBuf buf = Unpooled.buffer().writeZero(512);
+        try {
+            for (int i = 0; i < 138; i++) {
+                traffic.record("custom_payload", buf, 0, 512, "test:" + i);
+            }
+            // The last ten anonymous frames share two initial samples and one group of eight.
+            assertEquals(128 + 3, tasks.size());
+        } finally {
+            tasks.forEach(Runnable::run);
+            buf.release();
+        }
+    }
+
     @Test
     void countsLoginAndSmallFramesAcrossVarIntBoundary() {
         VanillaTraffic traffic = new VanillaTraffic(task -> fail("Should not compress"));

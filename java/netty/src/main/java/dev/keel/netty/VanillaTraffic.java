@@ -17,13 +17,22 @@ import java.util.zip.Deflater;
 
 /** Estimates one direction of a vanilla stream with the default 256-byte compression threshold. */
 final class VanillaTraffic {
+    static final int THRESHOLD = 256;
+    private static final int LARGE_PAYLOAD = 8192;
+    private static final int MAX_PAYLOAD_RATIOS = 128;
     private static final Semaphore COPY_BUDGET = new Semaphore(4 << 20);
-    private static final Executor WORKER = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(128), task -> {
-                Thread thread = new Thread(task, "Keel vanilla traffic sampler");
-                thread.setDaemon(true);
-                return thread;
-            });
+    // A login burst must not take all the queue slots or copies needed by ordinary play.
+    private static final Semaphore PAYLOAD_BUDGET = new Semaphore(16 << 20);
+    private static final Executor WORKER = sampler("Keel vanilla traffic sampler");
+    private static final Executor PAYLOAD_WORKER = sampler("Keel vanilla payload sampler");
+
+    private static Executor sampler(String name) {
+        return new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(128), task -> {
+            Thread thread = new Thread(task, name);
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
 
     private final class Ratio {
         private int packets;
@@ -35,11 +44,25 @@ final class VanillaTraffic {
         private Map<AtomicLong, Long> waitingBatches;
 
         // Event loop only. Randomize within each group to avoid following a periodic packet pattern.
-        boolean shouldSample() {
+        boolean shouldSample(boolean chunk) {
             int index = packets++ - 2;
             if (index < 0) return true;
-            if (index % 8 == 0) sampleIndex = ThreadLocalRandom.current().nextInt(8);
-            return index % 8 == sampleIndex;
+            // Weight the first terrain batches more heavily without doubling steady-state work.
+            int stride = chunk && index < 256 ? 2 : 8;
+            if (index % stride == 0) sampleIndex = ThreadLocalRandom.current().nextInt(stride);
+            return index % stride == sampleIndex;
+        }
+
+        Semaphore reserve(String type, int length) {
+            if ("custom_payload".equals(type) && length >= LARGE_PAYLOAD) {
+                // Even equal-sized fragments of the same message can compress very differently.
+                if (PAYLOAD_BUDGET.tryAcquire(length)) return PAYLOAD_BUDGET;
+                // Try the ordinary queue once for a channel/size with no estimate yet.
+                if (submitted) return null;
+            } else if (!shouldSample("level_chunk_with_light".equals(type))) {
+                return null;
+            }
+            return COPY_BUDGET.tryAcquire(length) ? COPY_BUDGET : null;
         }
 
         long estimate(int length, AtomicLong group) {
@@ -87,14 +110,17 @@ final class VanillaTraffic {
     }
 
     private final Map<String, Ratio> ratios = new HashMap<>();
+    private final Map<String, Ratio> payloadRatios = new HashMap<>();
+    private final Ratio[] otherPayloads = new Ratio[Integer.SIZE];
     private final AtomicLong total = new AtomicLong();
     private final AtomicInteger pending = new AtomicInteger();
     private final Executor worker;
+    private final Executor payloadWorker;
     private final VanillaSegments segments;
     private boolean compression;
 
     VanillaTraffic() {
-        this(WORKER);
+        this(WORKER, PAYLOAD_WORKER, null);
     }
 
     VanillaTraffic(Executor worker) {
@@ -102,11 +128,16 @@ final class VanillaTraffic {
     }
 
     VanillaTraffic(VanillaSegments segments) {
-        this(WORKER, segments);
+        this(WORKER, PAYLOAD_WORKER, segments);
     }
 
     VanillaTraffic(Executor worker, VanillaSegments segments) {
+        this(worker, worker, segments);
+    }
+
+    private VanillaTraffic(Executor worker, Executor payloadWorker, VanillaSegments segments) {
         this.worker = worker;
+        this.payloadWorker = payloadWorker;
         this.segments = segments;
     }
 
@@ -132,36 +163,65 @@ final class VanillaTraffic {
     }
 
     void record(String type, ByteBuf buf, int index, int length) {
+        record(type, buf, index, length, null);
+    }
+
+    private Ratio payloadRatio(String channel, int length) {
+        // Split by powers of two even for unrecognized channels. A tiny control message
+        // is a poor predictor of a multi-megabyte registry fragment on the same channel.
+        int bucket = Integer.numberOfLeadingZeros(length);
+        if (channel != null) {
+            String key = bucket + ":" + channel;
+            Ratio ratio = payloadRatios.get(key);
+            if (ratio != null) return ratio;
+            if (payloadRatios.size() < MAX_PAYLOAD_RATIOS) {
+                ratio = new Ratio();
+                payloadRatios.put(key, ratio);
+                return ratio;
+            }
+        }
+        if (otherPayloads[bucket] == null) otherPayloads[bucket] = new Ratio();
+        return otherPayloads[bucket];
+    }
+
+    void record(String type, ByteBuf buf, int index, int length, String channel) {
         AtomicLong group = segments == null ? null : segments.begin(type);
-        if (!compression || length < 256) {
+        if (!compression || length < THRESHOLD) {
             int body = length + (compression ? 1 : 0);
             count(body + varIntSize(body), group);
             return;
         }
 
-        Ratio ratio = ratios.computeIfAbsent(type, key -> new Ratio());
-        if (!ratio.shouldSample() || !COPY_BUDGET.tryAcquire(length)) {
+        Ratio ratio = "custom_payload".equals(type) ? payloadRatio(channel, length)
+                : ratios.computeIfAbsent(type, key -> new Ratio());
+        Semaphore budget = ratio.reserve(type, length);
+        if (budget == null) {
             count(ratio.estimate(length, group), group);
             return;
         }
         // Only samples need a copy and a queue slot. Never retain a Netty buffer.
+        boolean accepted = false;
         pending.incrementAndGet();
         try {
             byte[] copy = new byte[length];
             buf.getBytes(index, copy);
-            worker.execute(() -> {
+            (budget == PAYLOAD_BUDGET ? payloadWorker : worker).execute(() -> {
                 try {
                     total.addAndGet(ratio.observe(length, compressedFrameSize(copy), group));
                 } finally {
                     pending.decrementAndGet();
-                    COPY_BUDGET.release(length);
+                    budget.release(length);
                 }
             });
+            accepted = true;
             ratio.submitted = true;
         } catch (RejectedExecutionException busy) {
-            pending.decrementAndGet();
-            COPY_BUDGET.release(length);
             count(ratio.estimate(length, group), group);
+        } finally {
+            if (!accepted) {
+                pending.decrementAndGet();
+                budget.release(length);
+            }
         }
     }
 

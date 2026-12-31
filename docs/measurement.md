@@ -191,13 +191,25 @@ Minecraft version.
   comparisons. To validate a client trace, compare inflated bytes, masks,
   coordinates and the sky flag.
 - **1.12.2 and later.** The estimate assumes a 256-byte Minecraft compression
-  threshold. The sampler counts smaller packets with their headers. For each
-  packet type and direction, it tries to compress the first two eligible
-  packets, then one random packet per group of eight. A moving compression
-  ratio estimates the rest. Different mods can share the same packet type
-  while sending data that compresses very differently. Large login payloads
-  can therefore skew the session total long after the live rate settles.
-  Custom compression thresholds and framing can also shift the baseline.
+  threshold. Keel counts smaller packets with their headers. For each packet
+  type and direction, it samples the first two eligible packets, then one
+  random packet per group of eight. For chunk packets that include lighting,
+  it samples one per pair for the next 256 packets before switching to one
+  per group of eight.
+
+Keel groups compressed custom payloads by channel and size range. It tracks
+up to 128 combinations per direction and groups the rest by size alone.
+For custom payloads of 8 KiB or more, a separate background worker tries
+to compress each packet. Across all connections, Keel limits outstanding
+packet copies to 16 MiB for the large payload worker and 4 MiB for the
+ordinary worker. A new payload group can use the ordinary worker for its
+first sample.
+
+Unsampled packets use a moving compression ratio. If the sampler cannot
+queue a group's first sample, Keel falls back to the packet length.
+Login bursts, differences in packet contents, custom compression thresholds
+and framing can still affect the estimate. Background results can arrive
+after the HUD refreshes.
 
 Use the following procedure to measure stream savings without recording packet
 contents. For IP traffic, collect independent network counters for both runs.

@@ -262,19 +262,27 @@ public final class ConnectionMetrics {
             originalTileBytes = 0;
         }
         counter.record(sent, measured);
-        if (server && "custom_payload".equals(type)) {
-            String name = legacyPayloads ? PayloadChannel.legacyName(buf, index, length) : PayloadChannel.name(buf, index, length);
-            if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
-            payloads.computeIfAbsent(name, PacketCounter::new).record(sent, length);
+        boolean compare = vanillaRx != null && (!vanillaRx.compressed() || optimized());
+        String channelName = null;
+        if ("custom_payload".equals(type)) {
+            if (server || (compare && length >= VanillaTraffic.THRESHOLD && vanillaRx.compressed())) {
+                channelName = legacyPayloads ? PayloadChannel.legacyName(buf, index, length)
+                        : PayloadChannel.name(buf, index, length);
+            }
+            if (server) {
+                String name = channelName;
+                if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
+                payloads.computeIfAbsent(name, PacketCounter::new).record(sent, length);
+            }
         } else if (firstChunkMillis < 0 && ("level_chunk_with_light".equals(type) || "bulk_chunk".equals(type))) {
             firstChunkMillis = System.currentTimeMillis() - openedMillis;
         }
-        if (vanillaRx != null && (!vanillaRx.compressed() || optimized())) {
+        if (compare) {
             if (sent == server && ("game_profile".equals(type) || "login_finished".equals(type))) {
                 vanillaRx.enableCompression(!server);
                 vanillaTx.enableCompression(server);
             }
-            (sent ? vanillaTx : vanillaRx).record(type, buf, index, measured);
+            (sent ? vanillaTx : vanillaRx).record(type, buf, index, measured, channelName);
         }
         if (trace != null) {
             try {
