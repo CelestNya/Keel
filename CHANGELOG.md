@@ -2,12 +2,20 @@
 
 ## Unreleased
 
+### Performance
+
+- Small, repetitive server updates use less bandwidth over QUIC and Keel TCP.
+
 ### Fixed
 
 - Fixed QUIC disconnects when joining large modpacks such as All the Mods 9.
 - Fixed QUIC login failures with Krypton, Krypton Reno and Krypton FNP.
 - Fixed `VarInt too big` disconnects when loading terrain with Krypton or its ports, including setups with Packet Fixer.
 - Restored Keel TCP compression with Forgified Fabric API on NeoForge 1.21.1. Keel also skips QUIC probes when Sable uses the game's UDP port.
+
+### Developer Tools
+
+- `keel-trace bench` now compares byte counts for compact and standard server updates.
 
 ## 0.1.0 — 2026-12-30
 

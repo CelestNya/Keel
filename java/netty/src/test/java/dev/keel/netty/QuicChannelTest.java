@@ -356,6 +356,8 @@ class QuicChannelTest {
             })).sync().channel();
             try {
                 Channel sender = accepted.get(3, TimeUnit.SECONDS);
+                assertTrue(KeelSession.supports(sender, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
+                assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
                 writeBurst(sender, data, blocks).sync();
                 assertEquals(expected.getValue(), received.get(8, TimeUnit.SECONDS).longValue());
                 assertTrue(sender.isActive());

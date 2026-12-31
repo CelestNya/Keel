@@ -10,7 +10,7 @@ use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ProtocolError, ServerHello}
 pub struct Decoder {
     state: State,
     high: Option<Decompressor>,
-    uplink: Option<Box<super::uplink::History>>,
+    compact: Option<Box<super::compact::History>>,
     max_peer_window_log: u8,
     capabilities: u32,
     pending: Vec<u8>,
@@ -51,12 +51,12 @@ impl Decoder {
         handshake_bytes: usize,
         capabilities: u32,
     ) -> Self {
-        let uplink = (matches!(state, State::Established(_))
+        let compact = (matches!(state, State::Established(_))
             && capabilities & super::CAPABILITY_COMPACT_UPLINK != 0)
             .then(Box::default);
         Self {
             state,
-            uplink,
+            compact,
             high: None,
             max_peer_window_log,
             capabilities,
@@ -130,6 +130,9 @@ impl Decoder {
                     };
                     self.state = State::Established(self.accept_server_hello(&hello)?);
                     self.capabilities &= hello.capabilities;
+                    if self.capabilities & super::CAPABILITY_COMPACT_DOWNLINK != 0 {
+                        self.compact = Some(Box::new(super::compact::History::downlink()));
+                    }
                     if self.capabilities & CAPABILITY_ADAPTIVE_COMPRESSION != 0 {
                         let codec =
                             adaptive::high_codec(hello.codec).ok_or(ProtocolError::Malformed(
@@ -141,7 +144,7 @@ impl Decoder {
                 }
                 State::Established(decompressor) => {
                     let remaining = (16usize << 20).saturating_sub(out.len());
-                    if let Some(history) = &mut self.uplink {
+                    if let Some(history) = &mut self.compact {
                         // Optimistic client writes may precede the switch marker.
                         if !history.started && rest.first() == Some(&0) {
                             history.started = true;
@@ -149,7 +152,13 @@ impl Decoder {
                             continue;
                         }
                         if history.started {
-                            let Some(n) = history.decode(rest, decompressor, out, remaining)?
+                            let Some(n) = history.decode(
+                                rest,
+                                decompressor,
+                                self.high.as_mut(),
+                                out,
+                                remaining,
+                            )?
                             else {
                                 return Ok(consumed);
                             };
@@ -171,20 +180,13 @@ impl Decoder {
                             out.extend_from_slice(&rest[frame.body]);
                         }
                         FrameKind::Data => {
-                            let body = &rest[frame.body];
-                            let limit = MAX_BATCH_LEN.min(remaining);
-                            match (&mut self.high, body) {
-                                (Some(high), [adaptive::HIGH_STREAM, data @ ..]) => {
-                                    if data.is_empty() {
-                                        return Err(ProtocolError::Malformed(
-                                            "empty high stream batch",
-                                        )
-                                        .into());
-                                    }
-                                    high.decompress(data, out, limit.min(adaptive::MAX_HIGH_LEN))?;
-                                }
-                                _ => decompressor.decompress(body, out, limit)?,
-                            }
+                            decode_data(
+                                decompressor,
+                                self.high.as_mut(),
+                                &rest[frame.body],
+                                out,
+                                remaining,
+                            )?;
                         }
                     }
                     consumed += frame.consumed;
@@ -205,4 +207,24 @@ impl Decoder {
         }
         Ok(Decompressor::new(hello.codec, self.max_peer_window_log)?)
     }
+}
+
+pub(super) fn decode_data(
+    codec: &mut Decompressor,
+    high: Option<&mut Decompressor>,
+    body: &[u8],
+    out: &mut Vec<u8>,
+    remaining: usize,
+) -> Result<(), SessionError> {
+    let limit = MAX_BATCH_LEN.min(remaining);
+    match (high, body) {
+        (Some(high), [adaptive::HIGH_STREAM, data @ ..]) => {
+            if data.is_empty() {
+                return Err(ProtocolError::Malformed("empty high stream batch").into());
+            }
+            high.decompress(data, out, limit.min(adaptive::MAX_HIGH_LEN))?;
+        }
+        _ => codec.decompress(body, out, limit)?,
+    }
+    Ok(())
 }

@@ -33,6 +33,8 @@ public final class NativeSession implements AutoCloseable {
     public static final int CAPABILITY_SINGLE_LAYERS = 16384;
     public static final int CAPABILITY_EXTENDED_UPDATES = 32768;
     public static final int CAPABILITY_TILE_GZIP = 65536;
+    /** Compact server-to-client frames, independent of compact uploads. */
+    public static final int CAPABILITY_COMPACT_DOWNLINK = 1 << 17;
 
     private long handle;
 
