@@ -37,8 +37,8 @@
     }
   </style>
   <rect class="paper" width="840" height="430" rx="12"/>
-  <text x="32" y="48" class="h">ATM10 工业基地双向流量</text>
-  <text x="32" y="74" class="m">加载完成后稳定运行 90 秒</text>
+  <text x="32" y="48" class="h">ATM10 工业基地双向数据流速率</text>
+  <text x="32" y="74" class="m">加载完成后稳定运行 90 秒，不含传输协议和 IP 开销</text>
   <text x="810" y="74" class="big" text-anchor="end">−96.45%</text>
   <text x="32" y="116" class="m">原版</text>
   <text x="808" y="116" class="m" text-anchor="end">296.37 KiB/s</text>

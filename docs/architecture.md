@@ -76,23 +76,43 @@ manual reads while auto-read is disabled. Transport statistics can be read
 concurrently with compression. Closing the connection waits for both writers
 and statistics readers before freeing the native handle.
 
-The transport limits queued writes to 16 MiB per peer, charging at least
-256 bytes per write. The Java side also limits
-queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
+The outbound path has two independent limits per connection. Exceeding either
+limit closes the connection.
+
+- **Netty** counts pending writes before Keel compression. On Netty 4.1 and
+  later, the server allows 64 MiB so that a large modpack can queue its
+  initial sync before the first flush. The client allows 16 MiB. Netty 4.0
+  checks a 16 MiB limit on enqueue in both directions.
+- **Native transport** allows 16 MiB of queued encoded data per peer,
+  charging at least 256 bytes per write until Quinn accepts it.
 
 The QUIC send window limits unacknowledged data to 1 MiB. Once the native
 queue reaches 256 KiB of charged writes, the channel marks itself unwritable
 and leaves subsequent buffers in Netty. The write that crosses the threshold
-can be larger. Once quinn accepts that batch, a native callback schedules a
+can be larger. Once Quinn accepts that batch, a native callback schedules a
 retry of already flushed writes on the event loop. No polling is needed.
-A flush with more than 16 MiB pending in Netty closes the channel. The
-packet-based loss threshold is 12 to tolerate reordering under jitter.
+The packet-based loss threshold is 12 to tolerate reordering under jitter.
 
 On QUIC the server skips the login compression packet, so neither side installs
-vanilla zlib. Netty 4.1 consolidates up to 32 flushes, draining at read completion,
+vanilla zlib. Netty 4.1 and later consolidate up to 32 flushes, draining at read completion,
 on the next event-loop task outside reads, on lost writability or on close.
-QuicChannel gathers flushed writes up to 256 KiB,
-passing larger buffers individually. It hands encoded frames to the transport
+
+After the first chunk is encoded, [`quic.batchSmallWrites`](configuration.md#connection-settings)
+can group small server writes across those flushes on Netty 4.1 and later.
+The first flush in a burst goes through immediately. Later flushes share a
+1.45 ms timer. New arrivals cannot extend its deadline, but scheduling can
+delay the callback. After three bursts of the same size, Keel uses the
+observed write and batch counts to send earlier.
+
+Recognized player interactions suppress the extra wait for 250 ms. Position
+corrections, health updates and recognized damage or velocity updates for the
+receiving player also drain earlier flushed writes in order. The timer never
+promotes unflushed data. Keel checks timer precision before enabling the
+delay and pauses batching after a late timer or repeated unsuccessful waits.
+
+`QuicChannel` gathers flushed writes up to 256 KiB on Netty 4.1 and later,
+passing larger buffers individually. Netty 4.0 processes one buffer at a time.
+The channel hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.
 
@@ -514,8 +534,8 @@ Other bindings and integrated servers keep their normal multicast behavior.
 
 **Client.** The client sends its Keel hello immediately. The combined QUIC and
 Keel handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
-On Netty 4.1, after `connect.tcpDelayMillis` (default 250 ms), or immediately on QUIC
-failure, the client starts TCP with a temporary handler. Both candidates use
+On Netty 4.1 and later, the client starts TCP with a temporary handler after
+`connect.tcpDelayMillis` (default 250 ms) or immediately on QUIC failure. Both candidates use
 one event loop. TCP can claim the game initializer at channel activation and
 QUIC can claim it after validating the Keel reply. The winner closes the
 other channel before Minecraft starts. Cancellation closes both candidates.
@@ -523,9 +543,11 @@ A TCP failure leaves a pending QUIC attempt alive until its own deadline.
 
 ## Short outages and route changes
 
-The transport requests a QUIC keepalive after 500 ms of inactivity. This adds
-idle traffic but can elicit an acknowledgement sooner after an outage. It
-does not cap the probe timeout. The transport idle timeout is 8 s.
+The transport requests a QUIC keepalive after 500 ms of inactivity. This can
+elicit an acknowledgement sooner after an outage. Keepalives contribute to
+[UDP payload and IP traffic](measurement.md#personal-network-estimates) even
+when the game stream is idle. The transport idle timeout is 8 s. The keepalive
+interval places no upper bound on the probe timeout.
 
 Once per second an established client asks the OS for the source IP it would
 use to reach the server. The temporary UDP socket sends no packets. A source

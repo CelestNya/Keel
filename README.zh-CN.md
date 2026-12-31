@@ -16,9 +16,9 @@
 
 ### 流量与加载时间
 
-在 [ATM10 中期工业基地](docs/benchmarks/README.md#all-the-mods-10)，机器稳定运转 90 秒，两次实测都收到了 84,604 次方块实体更新。相比原版 TCP，Keel QUIC 的**双向流量合计减少 96.45%**，其中下行减少 96.45%，上行减少 86.14%。
+在 [ATM10 工业基地](docs/benchmarks/README.md#all-the-mods-10)，原版 TCP 和 Keel QUIC 各测一次。机器稳定运转的 90 秒内，两次测试都收到了 84,604 次方块实体更新。使用 Keel QUIC 后，**双向应用层数据流减少 96.45%**，其中下行减少 96.45%，上行减少 86.14%。这些数字包含数据帧头，不含传输协议和 IP 开销。
 
-![ATM10 基地双向流量从 296.37 降至 10.53 KiB/s。2 Mbps 下再次进服，加载 249 个区块从 5.31 秒缩短到 1.82 秒，加载期间 P95 延迟从 1,917 降到 184 毫秒。](docs/benchmarks/highlights.zh-CN.svg)
+![ATM10 基地双向数据流速率从 296.37 降至 10.53 KiB/s。2 Mbps 下再次进服，加载 249 个区块从 5.31 秒缩短到 1.82 秒，加载期间 P95 延迟从 1,917 降到 184 毫秒。](docs/benchmarks/highlights.zh-CN.svg)
 
 图中加载和延迟数据来自[另一组 Fabric 测试](docs/benchmarks/README.md#fabric-1211-simulated-links)。在 2 Mbps、往返延迟 80 毫秒的模拟链路上，Keel QUIC 首次加载 249 个区块用时 **3.00 秒**，再次进服复用缓存后用时 **1.82 秒**。
 
@@ -32,17 +32,17 @@
 
 ### 多人服务器实测
 
-[32 人同时进服](docs/benchmarks/multiplayer.md#transport-comparison)时，Keel QUIC 将双向流量从 47.52 MiB 降至 **26.19 MiB**，进服阶段服务端累计 CPU 时间减少 **55.7%**。全员加载耗时比原版多 17 毫秒，服务器内存占用有所增加。
+[32 人同时进服](docs/benchmarks/multiplayer.md#transport-comparison)时，Keel QUIC 将加载阶段的双向数据流总量从 47.52 MiB 降至 **26.19 MiB**，服务端累计 CPU 时间减少 **55.7%**。全员完成加载比原版晚 17 毫秒，服务器内存占用有所增加。
 
 ## 安装
 
-1. 在[发布页](https://github.com/chaoji233/Keel/releases)按游戏版本和加载器选择 JAR，例如 `+1.21.1-fabric.jar`。**客户端和服务端**的 `mods/` 目录都要装相同版本的 Keel。局域网联机时，房主和想启用优化的访客都要安装。
-2. 保留原有 TCP 端口。要使用 QUIC，还需在防火墙和端口映射中放行同端口的 UDP，通常为 `25565`。
+1. 在[发布页](https://github.com/chaoji233/Keel/releases)选择与游戏版本和加载器匹配的 JAR，例如文件名以 `+1.21.1-fabric.jar` 结尾的版本。要启用优化，请在**客户端和服务端**的 `mods/` 目录安装相同版本的 Keel。局域网联机时，房主和需要优化的访客都要安装。
+2. 保留游戏的 TCP 端口。使用 QUIC 时，默认还需放行同端口的 UDP。独立服务器通常使用 `25565`，局域网联机使用房主开放世界时显示的端口。若使用端口转发，请一并转发 UDP。
 3. 重启两端，照常进服。按 **F3 + K** 查看连接方式。显示 **Keel (QUIC)** 或 **Keel TCP** 就表示优化已生效。
 
 ## 版本与协议支持
 
-长期适配目标为 1.7.10、1.12.2 和 1.16.5 至 26.4.1 之间的正式版。下表列出开发分支目前已支持的版本。
+下表列出当前开发分支支持的游戏版本、加载器和 Java 版本。下载前请核对完整的游戏版本号。
 
 | Minecraft Java 版 | 加载器 | 64 位 Java |
 |---|---|---:|
@@ -60,11 +60,15 @@ Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验�
 
 ## 游戏内查看流量
 
-按 **F3 + K** 开关流量面板。面板显示最近五秒的平均速率和本次连接的累计流量。局域网房主和有权限的服务器管理员还能查看[全服统计](docs/measurement.md#operator-traffic)。
+按 **F3 + K** 开关流量面板。速率按最近五秒取平均值，累计流量从本次连接开始计算。打开 F3 调试页时，面板会暂时隐藏。
+
+- **数据流**显示压缩和封装后的收发量，可与上面的 ATM10 测试按同一口径比较。
+- **含开销流量**估算双向 IP 流量。个人面板的「预计总节省」等于原版 TCP 与当前连接的含开销流量之差。UDP 载荷已包含 QUIC 数据流，不能重复相加。[查看估算方法与误差来源](docs/measurement.md#personal-network-estimates)
+- **全服统计**供局域网房主和有权限的管理员查看，汇总远程玩家的数据流，不含传输协议开销。[查看权限与统计范围](docs/measurement.md#operator-traffic)
 
 <p align="center">
   <img src="docs/benchmarks/atm10-hud.jpg" width="540" alt="ATM10 流量面板，实测下行 8.26 KiB/s，原版预估 298 KiB/s"><br>
-  <sub>截图来自另一次联机。面板中的节省率以原版流量估算值为基准。</sub>
+  <sub>这张早期面板截图来自另一次 ATM10 联机，展示的是数据流对比。当前开发版还会显示含开销流量。</sub>
 </p>
 
 管理员用 `/keel stats` 查看每位玩家的连接和流量。遇到卡顿时，先用 `/keel diagnose` 检查服务器和区块加载情况。
@@ -73,7 +77,7 @@ Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验�
 
 **只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。所有支持版本的 Keel TCP 均可使用 Zstd 流式压缩。[仅用 TCP 的设置](docs/configuration.md#common-setups)
 
-**为什么流量面板显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
+**为什么流量面板显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再请管理员用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
 
 **断线后角色安全吗？** QUIC 检测到超时或连接重置后，默认最多尝试恢复 15 秒。角色仍可能受伤。主动退出、被踢或服务器重启会结束会话。
 

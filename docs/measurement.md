@@ -28,14 +28,59 @@ the active connection. The personal section refreshes once a second and shows
 a rolling five-second rate. Session totals include traffic while hidden. You can
 rebind `K` under Miscellaneous, or under Debug on 1.21.11 through 26.4.1.
 
-The table compares the estimated vanilla stream with the measured stream. Download
-and upload rates use binary byte units per second. Bandwidth combines both directions
-in decimal megabits per second. The last three rows count bytes since connection.
-An orange negative percentage means the measured stream used more bytes. A dash
-means the estimate is zero. Vanilla TCP shows measured values only. The F3 screen
-temporarily hides the table.
+The first table compares the measured stream with an [estimated vanilla
+stream](#checking-the-hud-estimate). Download and upload rates use binary
+units such as KiB/s. Bandwidth combines both directions in decimal Mbps.
+The last three rows of this table show session totals. Vanilla TCP shows
+only the current connection. Opening the F3 debug screen hides the HUD.
 
-Server commands require permission level 2, except for recording, which requires level 4.
+### Personal network estimates
+
+The payload line shows measured bytes in both directions. TCP payload is the
+stream itself. QUIC's UDP payload already includes the stream, QUIC headers,
+ACKs, encryption tags, probes and retransmissions. Do not add these counters.
+
+The IPv4 or IPv6 table estimates traffic at the IP layer. Read the rows
+according to what you want to compare.
+
+| Question | HUD value | Calculation |
+|---|---|---|
+| How much bandwidth is the connection using? | Total Mbps | Both directions, including estimated protocol overhead, averaged over the sample window. |
+| How much traffic is protocol overhead? | Overhead or Overhead total | Estimated IP traffic minus stream traffic for the same interval or session. |
+| How much has Keel saved since login? | Est. total savings | Vanilla TCP network total minus the current network total, including overhead on both sides. |
+
+Each percentage uses the vanilla estimate on its own row. An orange negative
+percentage means the current value was higher. Overhead can rise even when
+total bandwidth falls. A dash marks a zero denominator or an unavailable
+overhead value. For example, queued QUIC writes can temporarily push the
+stream counter ahead of the UDP counter. The HUD hides the personal savings
+summary when it cannot compare cumulative totals.
+
+- For QUIC, Keel adds one UDP header (8 bytes) and one IP header (20 bytes
+  for IPv4 or 40 for IPv6) per datagram counted by Quinn.
+- For the current TCP connection, the HUD estimates segments from bytes per
+  Netty read batch and flush. The vanilla comparison on optimized connections
+  instead uses estimated Minecraft frame sizes and vanilla send behavior.
+  It groups explicit bundles and chunk batches. From 1.20.2 onward it also
+  groups runs of recognized world updates separated by less than 10 ms to
+  approximate server tick flushes. Other frames count as separate writes.
+  The estimate does not use Keel's flush count or UDP datagram count.
+- Both TCP estimates assume a 20-byte TCP header, a 1,500-byte MTU and one
+  standalone ACK per pair of segments, rounding up per direction. For Windows
+  connections to the same PC, including its own IPv4 and IPv6 interface
+  addresses, the model uses a 65,535-byte IP packet limit and one ACK per
+  segment. TCP options, connection setup and retransmissions are excluded.
+
+The client cannot recover the original server's exact flush timing. Packet
+arrival timing, mod-specific writes, the real path MTU and ACK behavior can
+all affect the error. For a direct comparison, measure a separate vanilla run.
+
+Both estimates exclude link-layer headers and tunnel encapsulation.
+
+### Commands
+
+Server commands require permission level 2. All `/keel trace` subcommands,
+including `status`, require level 4.
 
 | Command | Use it to check |
 |---|---|
@@ -65,11 +110,11 @@ It keeps totals after disconnects and resets them on restart. The connection
 count shows current Keel sessions out of all remote sessions. Received and
 sent are from the server's perspective.
 
-The server independently [samples vanilla traffic](#checking-the-hud-estimate)
-for Keel connections. Unmodified TCP contributes its actual bytes to both
-columns. Estimated savings equal total estimated vanilla bytes minus total
-measured stream bytes, divided by the estimate for the percentage. This
-includes the HUD records on the measured side. QUIC overhead is separate.
+The server table counts **stream bytes only**. It includes the HUD records
+and excludes transport overhead. The server independently [estimates vanilla
+traffic](#checking-the-hud-estimate) for Keel connections. Vanilla TCP
+contributes its measured bytes to both columns. The server calculates
+savings from the combined byte totals, so busy connections carry more weight.
 
 The server checks permissions once per second. Only subscribed operators
 receive snapshots, initially on the next check and then about every five
@@ -136,20 +181,26 @@ also check the client for disconnects and rendering errors.
 
 ## Checking the HUD estimate
 
-The Keel stream counters are measured. On 1.7.10 the baseline counts serialized
-bytes and framing, including the sender's original zlib size. For negotiated
-single and bulk layers or tile updates the client trace can contain local
-zlib or gzip streams with stored blocks.
-Use the server trace for bandwidth comparisons. Compare inflated bytes, masks,
-coordinates and the sky flag when validating a client trace. On newer
-versions the vanilla comparison assumes a 256-byte
-Minecraft compression threshold. The sampler counts small packets with their headers
-and tries to compress the first two eligible packets per type and direction, then one
-random packet per group of eight. It estimates the rest using a moving compression ratio.
-Large, dissimilar mod payloads during login can skew the session total long after the
-live rate settles. Negative savings mean the measured stream used more bytes than the estimate.
+Keel measures the current stream. The vanilla estimate depends on the
+Minecraft version.
 
-To measure actual savings without recording packet contents:
+- **1.7.10.** The baseline counts serialized bytes and framing, including
+  the sender's original zlib size. For negotiated single and bulk layers or
+  tile updates, the client trace can contain locally reconstructed zlib or
+  gzip streams with stored blocks. Use the server trace for bandwidth
+  comparisons. To validate a client trace, compare inflated bytes, masks,
+  coordinates and the sky flag.
+- **1.12.2 and later.** The estimate assumes a 256-byte Minecraft compression
+  threshold. The sampler counts smaller packets with their headers. For each
+  packet type and direction, it tries to compress the first two eligible
+  packets, then one random packet per group of eight. A moving compression
+  ratio estimates the rest. Different mods can share the same packet type
+  while sending data that compresses very differently. Large login payloads
+  can therefore skew the session total long after the live rate settles.
+  Custom compression thresholds and framing can also shift the baseline.
+
+Use the following procedure to measure stream savings without recording packet
+contents. For IP traffic, collect independent network counters for both runs.
 
 1. Use copies of the same world and player state. Keep the modpack, compression threshold, view distance, route and player count fixed.
 2. Set both `quic.enabled=false` and `tcp.enabled=false` on both sides. Restart, join and verify **Vanilla TCP** in `/keel stats`.
@@ -160,7 +211,7 @@ To measure actual savings without recording packet contents:
 For bidirectional savings, add the received and sent byte differences for each run
 before dividing by its duration. The [ATM10 industrial base test](benchmarks/README.md#industrial-base-two-live-connections)
 includes both counters. An [earlier test](benchmarks/README.md#checking-the-vanilla-baseline)
-used a separate full Zlib calculation to check the HUD estimate.
+used a separate full zlib calculation to check the HUD estimate.
 
 ## Packet traces
 
@@ -184,17 +235,18 @@ cargo run --release --locked -p keel-tools --bin keel-trace -- summary FILE
 cargo run --release --locked -p keel-tools --bin keel-trace -- bench FILE --threshold 256 --levels 1,3,6 --window-log 22
 ```
 
-`summary` groups packets by type. `bench` compares framed sizes and encoding throughput
-for vanilla Zlib and Zstd variants. It preserves recorded batch boundaries; inbound read
-boundaries only approximate sender flushes. The Rust tool omits Java terrain and play
-transforms, so it cannot reproduce the full mod's creative flight replay by itself.
+`summary` groups packets by type. `bench` compares framed sizes and encoding
+throughput for vanilla zlib and Zstd variants. Prefer the sender's trace for
+batch sizes. Inbound reads only approximate sender flushes. The Rust tool omits
+Java terrain and play transforms, so it cannot reproduce the full mod's
+creative flight replay by itself.
 
-For uploads, compare the ordinary Keel row with `Keel compact uplink` in the
-client's sent section. The latter runs a negotiated session and checks decoded
-bytes after every flush. It excludes the hellos and includes the switch marker.
-The server's received section uses read boundaries instead. For current defaults
-use `--levels 3 --window-log 22`. On 1.7.10 use the raw row as the vanilla
-reference because that protocol has no packet compression threshold.
+Compare the ordinary Keel row with `Keel compact uplink` in the client's sent
+section or `Keel compact downlink` in the server's sent section. The compact
+runs check decoded bytes after every flush and exclude the hellos. Only the
+uplink includes a switch marker. Use `--levels 3 --window-log 22` for the
+current defaults. On 1.7.10, use the raw row as the vanilla reference because
+that protocol has no packet compression threshold.
 See the [uplink replay](benchmarks/uplink.md) for examples.
 
 ## Weak-network simulator

@@ -5,11 +5,14 @@
 [Compact client framing](../protocol.md#compact-uplink) reduces the cost of
 frequent small writes. For example, a three-byte standing update on Forge
 1.7.10 previously cost five bytes per flush. Once cached, a repeat costs
-one byte. Each flush still goes out immediately. Different movements,
-keepalives and control messages can still cost more than vanilla over a
-short interval. The HUD continues to show negative savings in that case.
+one byte. Compact framing adds no timer to uploads. Movement, keepalives
+and control messages can still cost more than vanilla over a short interval.
+The HUD can therefore show negative stream savings for uploads.
 
 ## Same-packet comparison
+
+The table includes historical Forge 1.12.1 results. The current
+[supported build](../support.md#loader-versions) for that series is 1.12.2.
 
 Two isolated graphical QUIC sessions per target used a dedicated loopback
 server, a fresh world with seed 20261227, view distance 5, an OP account and
