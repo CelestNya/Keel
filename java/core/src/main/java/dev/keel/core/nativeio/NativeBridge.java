@@ -33,6 +33,8 @@ final class NativeBridge {
 
     static native int sessionRead(long session, ByteBuffer src, int offset, int length) throws NativeException;
 
+    static native int sessionReadChunk(long session, ByteBuffer src, int offset, int length) throws NativeException;
+
     static native int sessionCapabilities(long session) throws NativeException;
 
     static native boolean sessionPeerAccepted(long session) throws NativeException;

@@ -38,7 +38,7 @@ When [32 players joined together](docs/benchmarks/multiplayer.md#transport-compa
 
 1. [Download the JAR](https://github.com/chaoji233/Keel/releases) for your Minecraft version and loader, for example `+1.21.1-fabric.jar`. Put the same Keel version in `mods/` on **both client and server**. For LAN play, install it on the host and each guest who wants to use Keel.
 2. Keep the Minecraft TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in your firewall and port forwarding rules.
-3. Restart both sides and join as usual. Press **F3** in the world. **QUIC** or **Keel TCP** means Keel is active.
+3. Restart both sides and join as usual. Press **F3 + K** to check the connection. **Keel (QUIC)** or **Keel TCP** means Keel is active.
 
 ## Version and protocol support
 
@@ -73,7 +73,7 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 **Can I use a TCP-only tunnel?** Yes, if it forwards the byte stream unchanged. Keel TCP supports streaming Zstd on all supported versions. [TCP-only settings](docs/configuration.md#common-setups)
 
-**Why does F3 show Vanilla TCP?** The connection is using standard Minecraft networking. Check that both sides have Keel, then run `/keel status` to check the native library and ports. [Troubleshooting](docs/configuration.md#troubleshooting)
+**Why does the traffic HUD show Vanilla TCP?** The connection is using standard Minecraft networking. Check that both sides have Keel, then run `/keel status` to check the native library and ports. [Troubleshooting](docs/configuration.md#troubleshooting)
 
 **Is my player safe during an outage?** You can still take damage. By default, QUIC tries to restore the session for up to 15 seconds after a timeout or reset. Quitting, kicks and server restarts end the session.
 

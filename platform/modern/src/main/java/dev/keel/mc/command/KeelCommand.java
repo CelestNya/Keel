@@ -7,6 +7,7 @@ import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.ServerMetrics;
 import dev.keel.netty.TrafficFormat;
 import dev.keel.netty.chunk.ChunkStats;
 import net.minecraft.commands.CommandSourceStack;
@@ -191,8 +192,12 @@ public final class KeelCommand {
         return totals.size();
     }
 
+    private static ServerMetrics metrics(CommandSourceStack source) {
+        return ((TerrainSource) source.getServer().getConnection()).keel$metrics();
+    }
+
     private static int packets(CommandSourceStack source, boolean sent) {
-        Map<String, long[]> totals = ConnectionMetrics.aggregateWithClosed(connections(source).keySet(), true);
+        Map<String, long[]> totals = metrics(source).packets();
         int countIndex = sent ? 0 : 2;
         int bytesIndex = countIndex + 1;
         long allBytes = 0;
@@ -216,27 +221,24 @@ public final class KeelCommand {
 
     private static int traceStart(CommandSourceStack source) {
         ConnectionMetrics.TraceSettings settings = KeelMod.traceSettings();
-        ConnectionMetrics.setAutoTrace(settings);
-        Map<ConnectionMetrics, String> connections = connections(source);
-        connections.keySet().forEach(metrics -> metrics.startTrace(settings));
-        reply(source, "Keel: recording " + connections.size() + " connection(s) and all new ones to "
+        int count = metrics(source).setTrace(settings);
+        reply(source, "Keel: recording " + count + " connection(s) and all new ones to "
                 + settings.directory().toAbsolutePath());
-        return connections.size();
+        return count;
     }
 
     private static int traceStop(CommandSourceStack source) {
-        ConnectionMetrics.setAutoTrace(null);
-        Map<ConnectionMetrics, String> connections = connections(source);
-        connections.keySet().forEach(ConnectionMetrics::stopTrace);
+        int count = metrics(source).setTrace(null);
         reply(source, "Keel: trace recording stopped");
-        return connections.size();
+        return count;
     }
 
     private static int traceStatus(CommandSourceStack source) {
-        long recording = connections(source).keySet().stream().filter(ConnectionMetrics::tracing).count();
+        ServerMetrics metrics = metrics(source);
+        int recording = metrics.recordingCount();
         reply(source, "Keel: " + recording + " connection(s) recording, new connections "
-                + (ConnectionMetrics.autoTrace() == null ? "not recorded" : "recorded"));
-        return (int) recording;
+                + (metrics.recordingNewConnections() ? "recorded" : "not recorded"));
+        return recording;
     }
 
     /** Measured server-side connections, with the player name when known. */

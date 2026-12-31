@@ -3,8 +3,6 @@ package dev.keel.netty;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
 import dev.keel.core.nativeio.NativeSession;
-import dev.keel.netty.chunk.ChunkCache;
-import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -37,9 +35,7 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
 
     private void activate(Channel channel, boolean server) throws NativeException {
         KeelSession.activate(channel, session.capabilities());
-        ChunkCache.install(channel, server, "splitter");
-        PlayCompression.install(channel, server, "splitter");
-        TrafficFeed.install(channel, server);
+        KeelSession.installPacketHandlers(channel, server, "splitter");
         ready = true;
         KeelLog.info("Keel TCP " + (server ? "accepted from " : "connected to ") + channel.remoteAddress());
     }
@@ -59,24 +55,30 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
+        ByteBuf direct = contiguous(data);
         try {
-            long started = System.nanoTime();
-            int size = read(session, data);
-            ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
-            if (metrics != null) metrics.decoded(System.nanoTime() - started);
-            if (!ready && session.peerAccepted()) activate(ctx.channel(), false);
-            if (size == 0) return;
-            ByteBuf plain = ctx.alloc().directBuffer(size);
-            try {
-                plain.writerIndex(session.drainApp(plain.nioBuffer(0, size), 0, size));
-            } catch (Exception error) {
-                plain.release();
-                throw error;
-            }
-            ctx.fireChannelRead(plain);
+            ByteBuffer input = direct.nioBuffer();
+            do {
+                long started = System.nanoTime();
+                int size = session.readChunk(input);
+                ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
+                if (metrics != null) metrics.decoded(System.nanoTime() - started);
+                if (!ready && session.peerAccepted()) activate(ctx.channel(), false);
+                if (size == 0) return;
+                ByteBuf plain = ctx.alloc().directBuffer(size);
+                try {
+                    plain.writerIndex(session.drainApp(plain.nioBuffer(0, size), 0, size));
+                } catch (Exception error) {
+                    plain.release();
+                    throw error;
+                }
+                ctx.fireChannelRead(plain);
+            } while (input.hasRemaining() && ctx.channel().isOpen());
         } catch (Exception error) {
             ctx.close();
             throw error;
+        } finally {
+            direct.release();
         }
     }
 

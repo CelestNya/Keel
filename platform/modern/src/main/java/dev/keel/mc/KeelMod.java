@@ -39,9 +39,7 @@ public final class KeelMod {
         NativeLibrary.load(gameDir.resolve(".keel").resolve("natives"));
         chunkDirectory = gameDir.resolve(".keel").resolve("terrain");
         traceDirectory = gameDir.resolve("keel").resolve("traces");
-        if (config.traceEnabled()) {
-            ConnectionMetrics.setAutoTrace(traceSettings());
-        }
+        ConnectionMetrics.setAutoTrace(config.traceEnabled() ? traceSettings() : null);
     }
 
     public static Path chunkDirectory() {

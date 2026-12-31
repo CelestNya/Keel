@@ -8,9 +8,7 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -331,7 +329,7 @@ class TrafficTableTest {
         }
     }
 
-    @Test void debugAndTableShareHiddenSamplesAndResetWhenReconnecting() {
+    @Test void tableIncludesHiddenSamplesAndResetsWhenReconnecting() {
         EmbeddedChannel first = new EmbeddedChannel(), second = new EmbeddedChannel();
         try {
             TrafficMonitor monitor = new TrafficMonitor();
@@ -342,19 +340,13 @@ class TrafficTableTest {
             monitor.sample(a, false, 2000);
             monitor.layout(LABELS, a);
             assertEquals("500 B/s", monitor.table().row(2).cell(2));
-            List<String> debug = new ArrayList<>();
             monitor.sample(a, false, 2001);
-            monitor.debug(debug, (key, args) -> args[1].toString(), a);
-            assertEquals("500 B/s", debug.get(1));
             assertTrue(monitor.table().size() > 0);
             monitor.sample(b, false, 2002);
             assertEquals(0, monitor.table().size());
             monitor.layout(LABELS, b);
             assertEquals("0 B/s", monitor.table().row(2).cell(2));
             assertEquals("0 B", monitor.table().row(7).cell(2));
-            debug.clear();
-            monitor.debug(debug, LABELS, a);
-            assertTrue(debug.isEmpty());
         } finally {
             first.finishAndReleaseAll();
             second.finishAndReleaseAll();

@@ -3,8 +3,6 @@ package dev.keel.netty;
 import dev.keel.core.nativeio.QuicStats;
 
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
-import java.util.List;
 
 /** One client-side set of rolling samples. Never retain a disconnected channel. */
 public final class TrafficMonitor {
@@ -13,7 +11,6 @@ public final class TrafficMonitor {
     private TrafficWindow rx, tx, vanillaRx, vanillaTx, udpRx, udpTx;
     private TrafficWindow network, vanillaNetwork;
     private QuicStats path;
-    private final List<String> details = new ArrayList<>(7);
     private long nextSample, nextPath, resumptions, restoredUntil;
     private boolean local, recovering;
 
@@ -22,7 +19,7 @@ public final class TrafficMonitor {
     public boolean recovering() { return recovering; }
     public boolean notice(long now) { return recovering || now < restoredUntil; }
 
-    /** The table, recovery banner and F3 can all request the same sample in one frame. */
+    /** Keep traffic samples and recovery notices current even while the table is hidden. */
     public void sample(ConnectionMetrics metrics, boolean isLocal, long now) {
         if (session.get() != metrics || local != isLocal || (metrics == null && rx != null)) {
             session = new WeakReference<>(metrics);
@@ -45,7 +42,6 @@ public final class TrafficMonitor {
         if (now < nextSample) return;
         nextSample = now + 1000;
         table.clear();
-        details.clear();
         if (metrics == null) return;
         if (rx == null) {
             rx = new TrafficWindow(); tx = new TrafficWindow();
@@ -86,11 +82,5 @@ public final class TrafficMonitor {
             return;
         }
         if (server != null) table.server(labels, server);
-    }
-
-    public void debug(List<String> lines, TrafficTable.Labels labels, ConnectionMetrics metrics) {
-        if (metrics == null || metrics != session.get() || rx == null) return;
-        if (details.isEmpty()) TrafficFormat.debug(details, labels, metrics, path, rx.bytes(), rx.rate(), tx.rate(), udpRx.rate(), udpTx.rate());
-        for (int i = 0; i < details.size(); i++) lines.add(details.get(i));
     }
 }

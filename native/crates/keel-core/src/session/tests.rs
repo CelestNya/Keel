@@ -650,3 +650,65 @@ fn high_stream_rejects_empty_and_oversized_batches() {
         Err(SessionError::Codec(CodecError::OutputLimit { .. }))
     ));
 }
+
+#[test]
+fn streaming_reads_still_bound_undrained_output() {
+    let (mut client, mut server) = connected(ZSTD, 0, 0);
+    client.write(&vec![1; MAX_BATCH_LEN]).unwrap();
+    server.read_chunk(&client.wire().take()).unwrap();
+    client.write(&vec![2; 4 * MAX_BATCH_LEN]).unwrap();
+    assert!(matches!(
+        server.read_chunk(&client.wire().take()),
+        Err(SessionError::Codec(CodecError::OutputLimit { .. }))
+    ));
+}
+
+#[test]
+fn streaming_reads_yield_between_frames_without_losing_history_or_counting_twice() {
+    for capabilities in [0, CAPABILITY_COMPACT_DOWNLINK | CAPABILITY_COMPACT_UPLINK] {
+        let settings = SessionConfig {
+            capabilities,
+            ..config(ZSTD)
+        };
+        let mut client = Session::new(Role::Client, settings).unwrap();
+        let mut server = Session::new(Role::Server, settings).unwrap();
+        // Include the hello, then split a compressed body across the yield path.
+        stream_burst(&mut client, &mut server, 0);
+        stream_burst(&mut server, &mut client, 18);
+        stream_burst(&mut client, &mut server, 5);
+    }
+}
+
+fn stream_burst(sender: &mut Session, receiver: &mut Session, split: usize) {
+    for tag in 0..6 {
+        sender.write(&vec![tag; MAX_BATCH_LEN]).unwrap();
+    }
+    sender.write(b"tail").unwrap();
+    let wire = sender.wire().take();
+    assert_eq!(receiver.read_chunk(&wire[..split]).unwrap(), split);
+    let mut rest = &wire[split..];
+    let mut blocks = 0;
+    while !rest.is_empty() {
+        let n = receiver.read_chunk(rest).unwrap();
+        assert!(n > 0);
+        rest = &rest[n..];
+        let out = receiver.app().take();
+        assert!(out.len() <= 16 << 20);
+        let mut chunks = out.chunks_exact(MAX_BATCH_LEN);
+        for chunk in &mut chunks {
+            assert!(chunk.iter().all(|&b| b == blocks));
+            blocks += 1;
+        }
+        if rest.is_empty() {
+            assert_eq!(chunks.remainder(), b"tail");
+        } else {
+            assert!(chunks.remainder().is_empty());
+        }
+    }
+    assert_eq!(blocks, 6);
+    assert_eq!(
+        receiver.stats().wire_bytes_in,
+        sender.stats().wire_bytes_out
+    );
+    assert_eq!(receiver.stats().app_bytes_in, sender.stats().app_bytes_out);
+}

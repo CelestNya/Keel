@@ -1,14 +1,15 @@
-package dev.keel.netty.play;
+package dev.keel.netty;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.handler.codec.CorruptedFrameException;
 
-/** Reject non-canonical values whenever re-encoding would change the byte stream. */
-final class VarInts {
+/** Minecraft VarInts shared by packet codecs and length framing. */
+public final class VarInts {
     private VarInts() {
     }
 
-    static int read(ByteBuf in) {
+    /** Use for transforms that must reproduce the original bytes when re-encoding. */
+    public static int readCanonical(ByteBuf in) {
         int value = 0;
         for (int shift = 0; shift <= 28; shift += 7) {
             int next = in.readUnsignedByte();
@@ -23,7 +24,7 @@ final class VarInts {
         throw new CorruptedFrameException("Unterminated play VarInt");
     }
 
-    static void write(ByteBuf out, int value) {
+    public static void write(ByteBuf out, int value) {
         while ((value & ~127) != 0) {
             out.writeByte(value | 128);
             value >>>= 7;

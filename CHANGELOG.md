@@ -7,6 +7,10 @@
 - The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. Personal savings include protocol overhead. The HUD recognizes same-PC connections on Windows, including those using a LAN address.
 - The traffic HUD uses shadowed text without background panels and separates current rates from session totals.
 
+### Changed
+
+- Keel no longer adds network statistics to the F3 debug screen. Press F3 + K to check your connection in the traffic HUD.
+
 ### Performance
 
 - Small, repetitive server updates use less bandwidth over QUIC and Keel TCP.
@@ -14,6 +18,8 @@
 
 ### Fixed
 
+- Boolean settings and `quic.congestion` now ignore surrounding whitespace. Invalid boolean values log a warning and remain disabled.
+- Fixed a misleading chunk tracking warning when older versions could not adjust the keepalive timeout.
 - Fixed QUIC disconnects when joining large modpacks such as All the Mods 9.
 - Fixed QUIC login failures with Krypton, Krypton Reno and Krypton FNP.
 - Fixed `VarInt too big` disconnects when loading terrain with Krypton or its ports, including setups with Packet Fixer.

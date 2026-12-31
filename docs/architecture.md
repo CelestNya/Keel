@@ -72,8 +72,12 @@ Minecraft packet handlers ↔ chunk cache ↔ play compression ↔ vanilla frami
 
 The channel copies borrowed JNI buffers before returning from native callbacks.
 Its Netty event loop serializes session operations and pipeline events, including
-manual reads while auto-read is disabled. The transport limits queued writes to
-16 MiB per peer, charging at least 256 bytes per write. The Java side also limits
+manual reads while auto-read is disabled. Transport statistics can be read
+concurrently with compression. Closing the connection waits for both writers
+and statistics readers before freeing the native handle.
+
+The transport limits queued writes to 16 MiB per peer, charging at least
+256 bytes per write. The Java side also limits
 queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
 
 The QUIC send window limits unacknowledged data to 1 MiB. Once the native

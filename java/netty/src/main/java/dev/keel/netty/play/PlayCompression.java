@@ -12,7 +12,8 @@ import io.netty.util.AttributeKey;
 public final class PlayCompression {
     static final int ENTITY = 0x80;
     static final int LIGHT = 0xe0;
-    static final int ESCAPE = 0xe1;
+    /** Extra byte before a multi-byte packet ID that overlaps a play tag. */
+    public static final int ESCAPE = 0xe1;
     static final int DEFINE = 0xe2;
     static final int PAYLOAD = 0xe3;
     static final int SEED = 0xe4;

@@ -2,11 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.keel.mc.mixin",
-  "compatibilityLevel": "JAVA_${mixinJava}",
-  ${mixinPlugin}
   "mixins": [
-    ${chunkMixins},
-    ${fabricLoginMixin}
     "CommandsMixin",
     "ConnectionAccessor",
     "ConnectionEncryptionMixin",
@@ -19,7 +15,7 @@
     "ServerLoginMixin",
     "ServerConnectionListenerMixin"
   ],
-  "client": ["ConnectionMixin", "DebugScreenOverlayMixin", "GuiMixin", "KeyboardHandlerMixin", "KryptonFrameMixin", "OptionsMixin", "VoiceChatLanMixin"],
+  "client": ["ConnectionMixin", "GuiMixin", "KeyboardHandlerMixin", "KryptonFrameMixin", "OptionsMixin", "VoiceChatLanMixin"],
   "server": [],
   "injectors": {
     "defaultRequire": 1

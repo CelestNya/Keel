@@ -3,6 +3,9 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.jsvg)
+    implementation(libs.nightconfig.toml)
+
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)

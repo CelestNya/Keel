@@ -4,9 +4,7 @@ import dev.keel.core.config.KeelConfig;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
 import dev.keel.core.nativeio.NativeSession;
-import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.TerrainHistory;
-import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -102,9 +100,7 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 if (ctx.pipeline().get("decompress") != null) ctx.pipeline().remove("decompress");
                 ctx.pipeline().addAfter(ctx.name(), "keel_inner", new Packets());
                 KeelSession.activate(ctx.channel(), session.capabilities());
-                ChunkCache.install(ctx.channel(), server, "keel_inner");
-                PlayCompression.install(ctx.channel(), server, "keel_inner");
-                TrafficFeed.install(ctx.channel(), server, "keel_inner");
+                KeelSession.installPacketHandlers(ctx.channel(), server, "keel_inner");
                 ready = true;
                 KeelLog.info("Keel TCP Zstd " + (server ? "accepted from " : "connected to ") + ctx.channel().remoteAddress());
                 return;
@@ -215,12 +211,7 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 long started = System.nanoTime();
                 int n = session.write(input.nioBuffer(), 0, input.readableBytes());
                 wire = ctx.alloc().directBuffer(n + 3);
-                int v = n;
-                while (v >= 128) {
-                    wire.writeByte(v | 128);
-                    v >>>= 7;
-                }
-                wire.writeByte(v);
+                VarInts.write(wire, n);
                 int prefix = wire.writerIndex();
                 session.drainWire(wire.nioBuffer(prefix, n).slice(), 0, n);
                 ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());

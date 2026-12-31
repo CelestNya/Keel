@@ -38,7 +38,7 @@
 
 1. 在[发布页](https://github.com/chaoji233/Keel/releases)按游戏版本和加载器选择 JAR，例如 `+1.21.1-fabric.jar`。**客户端和服务端**的 `mods/` 目录都要装相同版本的 Keel。局域网联机时，房主和想启用优化的访客都要安装。
 2. 保留原有 TCP 端口。要使用 QUIC，还需在防火墙和端口映射中放行同端口的 UDP，通常为 `25565`。
-3. 重启两端，照常进服。按 **F3** 查看连接方式。显示 **QUIC** 或 **Keel TCP** 就表示优化已生效。
+3. 重启两端，照常进服。按 **F3 + K** 查看连接方式。显示 **Keel (QUIC)** 或 **Keel TCP** 就表示优化已生效。
 
 ## 版本与协议支持
 
@@ -73,7 +73,7 @@ Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验�
 
 **只映射 TCP 端口能用 Keel 吗？** 可以，映射服务需要原样转发数据。所有支持版本的 Keel TCP 均可使用 Zstd 流式压缩。[仅用 TCP 的设置](docs/configuration.md#common-setups)
 
-**为什么 F3 显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
+**为什么流量面板显示 Vanilla TCP？** 当前连接使用原版网络。确认两端都装了 Keel，再用 `/keel status` 检查原生库和端口。[排查连接问题](docs/configuration.md#troubleshooting)
 
 **断线后角色安全吗？** QUIC 检测到超时或连接重置后，默认最多尝试恢复 15 秒。角色仍可能受伤。主动退出、被踢或服务器重启会结束会话。
 

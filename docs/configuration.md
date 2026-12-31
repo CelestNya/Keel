@@ -43,7 +43,12 @@ needed. On modern servers, `/keel status` reports when the server used the
 Krypton or Pluto encryption hook. It also reports skipped TCP upgrades when
 compression was already active or the expected framing handlers were missing.
 
-On Minecraft 1.16.5 and later, Keel clients handle four-byte packet lengths with
+When both peers negotiate [packet fragments](protocol.md#clientbound-packet-fragments),
+Keel sends large clientbound sync packets (2–8 MiB) as smaller frames on QUIC
+and Keel TCP. This works with the vanilla length encoder.
+
+For compatibility with older peers on Minecraft 1.16.5 and later,
+Keel clients also handle four-byte packet lengths with
 Krypton, Krypton Reno, Krypton FNP or Pluto when Packet Fixer is installed or
 Krypton's variable-length encoder is active. This covers sync packets from 2 MiB
 through 8 MiB on QUIC and Keel TCP. Vanilla connections and packets sent to the
@@ -139,12 +144,12 @@ To remove both kinds of snapshot, close the game and delete `.keel/terrain/`.
 
 | Symptom | What to check |
 |---|---|
-| F3 shows Keel TCP when UDP is open | Run `/keel status` and confirm the bound UDP port. Check host firewall, router and provider rules. TCP may win the connection race even on a working UDP path. |
-| F3 shows Vanilla TCP | Verify both JARs and settings. Check `latest.log` on both sides and `native: loaded` in `/keel status`. Confirm [JVM architecture and library requirements](native-bundles.md#runtime-requirements). |
+| The traffic HUD shows Keel TCP when UDP is open | Run `/keel status` and confirm the bound UDP port. Check host firewall, router and provider rules. TCP may win the connection race even on a working UDP path. |
+| The traffic HUD shows Vanilla TCP | Verify both JARs and settings. Check `latest.log` on both sides and `native: loaded` in `/keel status`. Confirm [JVM architecture and library requirements](native-bundles.md#runtime-requirements). |
 | QUIC appears in logs but gameplay uses TCP | Server-list pings also open connections. Check the logged-in player with `/keel stats`. |
 | A NeoForge LAN entry is only visible on the host | With `advertiseDedicatedServerToLan=true`, a server bound to `127.0.0.1` advertises locally. Other bindings use NeoForge's LAN multicast. |
-| The HUD is hidden | Close menus, restore the GUI with `F1` if hidden, then press `F3` + `K`. Rebind under Controls → Key Binds. Local single-player worlds have no remote traffic. |
-| Terrain arrives late | Check `/keel diagnose` for server tick time, tracking to readiness, queue time and batch acknowledgements. Compare with the client's F3 timings. |
+| The HUD is hidden | Close menus and the F3 debug screen, restore the GUI with `F1` if hidden, then press `F3` + `K`. Rebind under Controls → Key Binds. Local single-player worlds have no remote traffic. |
+| Terrain arrives late | Check `/keel diagnose` for server tick time, tracking to readiness, queue time and batch acknowledgements. |
 
 For a bug report, include both loader versions, operating systems, JVMs, active transport
 and the relevant log lines. Remove private addresses, names and tokens before sharing.

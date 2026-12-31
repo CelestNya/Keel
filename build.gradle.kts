@@ -1,6 +1,7 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import keel.gameFor
+import keel.renderIcon
 
 plugins { base }
 
@@ -20,7 +21,7 @@ tasks.register("generateHudLabels") {
             val values = (JsonSlurper().parse(file, "UTF-8") as Map<*, *>).filterKeys {
                 val key = it.toString()
                 key.startsWith("key.keel.") || key.startsWith("keel.traffic.") ||
-                    key.startsWith("keel.debug.") || key.startsWith("keel.recovery.")
+                    key.startsWith("keel.recovery.")
             }
             val lines = values.entries.joinToString("\n") { "${it.key}=${it.value}" }
             dir.resolve("${file.nameWithoutExtension}.lang").writeText("keel.name=Keel\n$lines\n")
@@ -29,16 +30,12 @@ tasks.register("generateHudLabels") {
 }
 
 // The same PNG is packaged by every loader and Minecraft version.
-tasks.register<Exec>("generateModIcon") {
-    val renderer = layout.projectDirectory.file("build-logic/tools/RenderIcon.java")
+tasks.register("generateModIcon") {
     val svg = layout.projectDirectory.file("docs/keel.svg")
     val icon = layout.buildDirectory.file("generated/keel/icon.png")
-    inputs.files(renderer, svg).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(svg).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(icon)
-    commandLine(
-        File(System.getProperty("java.home"), "bin/java"), "-Djava.awt.headless=true",
-        renderer.asFile, svg.asFile, icon.get().asFile,
-    )
+    doLast { renderIcon(svg.asFile, icon.get().asFile) }
 }
 
 val modProjects = project(":platform:modern").subprojects + project(":platform:legacy").subprojects

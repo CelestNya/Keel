@@ -336,9 +336,13 @@ class QuicChannelTest {
 
     @Test
     void serverDrainsModpackLoginBurstButRejectsOversizedBacklogs() throws Exception {
+        ServerMetrics owner = new ServerMetrics();
         CompletableFuture<Channel> accepted = new CompletableFuture<>();
         ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
-            @Override protected void initChannel(Channel ch) { accepted.complete(ch); }
+            @Override protected void initChannel(Channel ch) {
+                ConnectionMetrics.install(ch, true);
+                accepted.complete(ch);
+            }
         };
         // ATM9 queued about 57 MiB before compression. Keep enough unique data per
         // block to exercise native backpressure without sending 57 MiB on the wire.
@@ -354,7 +358,7 @@ class QuicChannelTest {
         for (int i = 0; i < blocks; i++) expected.update(data[i % data.length]);
         CompletableFuture<Long> received = new CompletableFuture<>();
         try (QuicServer server = QuicServer.bind(host, 0, "cubic",
-                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS, owner))) {
             Channel client = connect(server.port(), ch -> ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
                 final CRC32 crc = new CRC32();
                 int remaining = blocks << 20;
@@ -367,6 +371,7 @@ class QuicChannelTest {
             })).sync().channel();
             try {
                 Channel sender = accepted.get(3, TimeUnit.SECONDS);
+                assertTrue(ConnectionMetrics.of(sender).belongsTo(owner));
                 assertTrue(KeelSession.supports(sender, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
                 assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
                 writeBurst(sender, data, blocks).sync();
