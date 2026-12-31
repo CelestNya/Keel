@@ -32,6 +32,18 @@ public final class ChunkCache {
     static final int LAYERS = 0x1000;
     private static final AttributeKey<ChunkCache> KEY = NettyTransport.key("keel:chunk_cache");
     private static final AttributeKey<Format> FORMAT = NettyTransport.key("keel:chunk_layout");
+    private static final AttributeKey<Boolean> LAYERS_DISABLED = NettyTransport.key("keel:layers_disabled");
+
+    /** Per-connection lossless circuit breaker: disable AnvilLayers packing and fall back to ChunkLayout. */
+    public static void setLayersDisabled(Channel channel, boolean disabled) {
+        channel.attr(LAYERS_DISABLED).set(disabled);
+    }
+
+    public static boolean isLayersDisabled(Channel channel) {
+        return Boolean.TRUE.equals(channel.attr(LAYERS_DISABLED).get());
+    }
+
+    public static volatile long layersPackingFallbacks;
 
     /** Set before login, so a later TCP upgrade uses the same game layout as QUIC. */
     public static void format(Channel channel, Format format) { channel.attr(FORMAT).set(format); }
@@ -153,10 +165,18 @@ public final class ChunkCache {
         if (cache != null && cache.manifest != null && eligible(packet.readableBytes())) {
             long started = System.nanoTime();
             ChunkLayout layout = null;
-            if ((format == Format.BULK || (format == Format.ANVIL
+            if (!isLayersDisabled(channel)
+                    && (format == Format.BULK || (format == Format.ANVIL
                     && KeelSession.supports(channel, NativeSession.CAPABILITY_SINGLE_LAYERS))) && supportsLayers(channel)) {
-                if (cache.layers == null) cache.layers = new AnvilLayers();
-                layout = format == Format.BULK ? cache.layers.pack(packet) : cache.layers.packSingle(packet);
+                try {
+                    if (cache.layers == null) cache.layers = new AnvilLayers();
+                    layout = format == Format.BULK ? cache.layers.pack(packet) : cache.layers.packSingle(packet);
+                } catch (RuntimeException packingFailure) {
+                    // Layers packing runs before dictionary mutation; disable it for this channel and use normal layout.
+                    setLayersDisabled(channel, true);
+                    layersPackingFallbacks++;
+                    layout = null;
+                }
             }
             if (layout == null) layout = ChunkLayout.parse(packet, skyLayers, blockLayers, format);
             if (layout == null) return;

@@ -41,15 +41,15 @@ public final class TrackingOrder {
 
     private TrackingOrder(Object player) throws ReflectiveOperationException {
         //? if launchwrapper {
-        /*double px = (double) LegacyNetwork.field(player, "field_70165_t");
+        double px = (double) LegacyNetwork.field(player, "field_70165_t");
         double pz = (double) LegacyNetwork.field(player, "field_70161_v");
-        *///?} else if fabric {
+        //?} else if fabric {
         /*double px = (double) player.getClass().getMethod("method_23317").invoke(player);
         double pz = (double) player.getClass().getMethod("method_23321").invoke(player);
         *///?} else {
-        double px = (double) player.getClass().getMethod("func_226277_ct_").invoke(player);
+        /*double px = (double) player.getClass().getMethod("func_226277_ct_").invoke(player);
         double pz = (double) player.getClass().getMethod("func_226281_cx_").invoke(player);
-        //?}
+        *///?}
         double yaw = Math.toRadians((float) LegacyNetwork.field(player, YAW));
         priority = new ChunkPriority((int) Math.floor(px) >> 4, (int) Math.floor(pz) >> 4, -Math.sin(yaw), Math.cos(yaw));
     }

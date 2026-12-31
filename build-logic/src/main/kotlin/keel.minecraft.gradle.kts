@@ -141,7 +141,7 @@ val verifyArchive = tasks.register("verifyModJar") {
     group = "verification"
     description = "Checks the Minecraft requirement and mixins in the production mod JAR."
     dependsOn(tasks.assemble)
-    val archive = layout.buildDirectory.file("libs/$modId-${project.version}.jar")
+    val archive = layout.buildDirectory.file(providers.provider { "libs/${base.archivesName.get()}-${project.version}.jar" })
     inputs.file(archive)
     doLast { verifyModJar(archive.get().asFile, game, loader) }
 }

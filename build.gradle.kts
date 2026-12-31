@@ -41,7 +41,7 @@ tasks.register<Exec>("generateModIcon") {
     )
 }
 
-val modProjects = project(":platform:modern").subprojects + project(":platform:legacy").subprojects
+val modProjects = (findProject(":platform:modern")?.subprojects ?: emptySet()) + project(":platform:legacy").subprojects
 val modNodes = modProjects.associateBy { it.name }.toSortedMap()
 check(modNodes.isNotEmpty() && modNodes.size == modProjects.size) { "Empty or duplicate Minecraft targets" }
 
@@ -69,7 +69,7 @@ tasks.register<Sync>("collectModJars") {
         val node = modNodes.getValue(target)
         dependsOn("${node.path}:build")
         from(provider { node.layout.buildDirectory.dir("libs").get() }) {
-            include("keel-${project.property("mod.version")}+${node.name}.jar")
+            include("ascherslink-${project.property("mod.version")}+${node.name}.jar")
         }
     }
     into(layout.buildDirectory.dir("bundles"))

@@ -62,7 +62,7 @@ public final class LegacyNetwork {
     public static KeelConfig settings() { return config; }
 
     //? if launchwrapper {
-    /*public static io.netty.channel.ChannelPipeline installCipher(io.netty.channel.ChannelPipeline pipeline,
+    public static io.netty.channel.ChannelPipeline installCipher(io.netty.channel.ChannelPipeline pipeline,
             String before, String name, ChannelHandler handler, javax.crypto.Cipher cipher) {
         if (!(pipeline.channel() instanceof QuicChannel)) return pipeline.addBefore(before, name, handler);
         QuicChannel quic = (QuicChannel) pipeline.channel();
@@ -71,7 +71,7 @@ public final class LegacyNetwork {
         else throw new IllegalStateException("Unexpected Minecraft cipher handler: " + name);
         return pipeline;
     }
-    *///?}
+    //?}
 
     //? if fabric {
     /*private static final String MANAGER = "field_14158";
@@ -121,13 +121,13 @@ public final class LegacyNetwork {
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
         int udpPort = settings.quicPort() == 0 ? local.getPort() : settings.quicPort();
         //? if netty40 {
-        /*EventLoopGroup loops = tcp.childGroup();
+        EventLoopGroup loops = tcp.childGroup();
         ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
         if (handler == null) return bound;
-        *///?} else {
-        EventLoopGroup loops = tcp.config().childGroup();
+        //?} else {
+        /*EventLoopGroup loops = tcp.config().childGroup();
         ChannelHandler handler = tcp.config().childHandler();
-        //?}
+        *///?}
         QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
                 new InetSocketAddress(local.getAddress(), udpPort), handler, settings);
         // ModLauncher 8 loads event classes through the context loader. Netty may lazily
@@ -158,16 +158,42 @@ public final class LegacyNetwork {
         KeelConfig settings = config;
         if (settings == null) return tcp.connect(host, port);
         //? if netty40 {
-        /*ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");
+        dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
+                dev.ascherslink.legacy.link.ConnectRegistry.decide(host, port);
+        if (route.preferTcp) {
+            ChannelFuture directTcp = tcp.connect(host, port);
+            directTcp.addListener(done -> recordTransport(host, port, route, done));
+            return directTcp;
+        }
+        ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");
         if (handler == null) return tcp.connect(host, port);
-        return FallbackConnector.connect(tcp, host, port, settings, handler);
-        *///?} else {
-        return FallbackConnector.connect(tcp, host, port, settings);
-        //?}
+        ChannelFuture result = FallbackConnector.connect(tcp, host, port, settings, handler, route.udpAddress);
+        result.addListener(done -> recordTransport(host, port, route, done));
+        return result;
+        //?} else {
+        /*return FallbackConnector.connect(tcp, host, port, settings);
+        *///?}
+    }
+
+    private static void recordTransport(InetAddress host, int port,
+                                        dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route,
+                                        io.netty.util.concurrent.Future<?> done) {
+        try {
+            // Already preferring TCP by cached decision: do not extend or refresh the negative memory.
+            if (route.preferTcp) return;
+            if (!(done instanceof ChannelFuture)) return;
+            ChannelFuture future = (ChannelFuture) done;
+            Channel ch = future.channel();
+            boolean quic = future.isSuccess() && (ch instanceof QuicChannel || ch.getClass().getName().contains("Quic"));
+            dev.ascherslink.legacy.link.ConnectRegistry.recordOutcome(
+                    route.mainKey, route.udpText, quic);
+        } catch (RuntimeException ignored) {
+            // Link memory is advisory only.
+        }
     }
 
     //? if netty40 {
-    /*private static final io.netty.util.AttributeKey<Runnable> REGISTRATION =
+    private static final io.netty.util.AttributeKey<Runnable> REGISTRATION =
             dev.keel.netty.NettyTransport.key("keel:pending_registration");
 
     // NetworkSystem treats an unbound NetworkManager as disconnected. Its tick can run
@@ -196,5 +222,5 @@ public final class LegacyNetwork {
             return null;
         }
     }
-    *///?}
+    //?}
 }

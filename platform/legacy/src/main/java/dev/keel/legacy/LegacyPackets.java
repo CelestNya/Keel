@@ -17,12 +17,12 @@ import java.util.List;
 /** Event-loop packet hooks. Identify packets by the loader's class name, independent of FML ID changes. */
 public final class LegacyPackets {
     //? if terrain_anvil {
-    /*static final ChunkCache.Format TERRAIN = ChunkCache.Format.ANVIL;
-    *///?} else if terrain_paletted {
+    static final ChunkCache.Format TERRAIN = ChunkCache.Format.ANVIL;
+    //?} else if terrain_paletted {
     /*static final ChunkCache.Format TERRAIN = ChunkCache.Format.PALETTED;
     *///?} else {
-    static final ChunkCache.Format TERRAIN = ChunkCache.Format.HEIGHTMAPS;
-    //?}
+    /*static final ChunkCache.Format TERRAIN = ChunkCache.Format.HEIGHTMAPS;
+    *///?}
 
     private static final ClassValue<String> TYPES = new ClassValue<String>() {
         @Override protected String computeValue(Class<?> type) {
@@ -65,14 +65,14 @@ public final class LegacyPackets {
     volatile String player = "login";
     private String scope;
     //? if launchwrapper {
-    /*dev.keel.netty.ForgeUpgrade negotiation;
+    dev.keel.netty.ForgeUpgrade negotiation;
 
     private void negotiate(Channel channel, String type, ByteBuf data, boolean outbound) {
         if (negotiation == null) return;
         if ("custom_payload".equals(type)) negotiation.payload(channel, data, outbound);
         if ("login".equals(type) || metrics.optimized()) negotiation = null;
     }
-    *///?}
+    //?}
     private int start;
     private int outputSize;
 
@@ -96,8 +96,8 @@ public final class LegacyPackets {
         int length = in.readerIndex() - index;
         state.metrics.packetReceived(type, in, index, length);
         //? if launchwrapper {
-        /*if (state.negotiation != null) state.negotiate(channel, type, in.slice(index, length), false);
-        *///?}
+        if (state.negotiation != null) state.negotiate(channel, type, in.slice(index, length), false);
+        //?}
         if (state.metrics.server()) {
             if ("hello".equals(type)) state.identity(channel, type, in.slice(index, length));
         } else if ("login".equals(type) || "respawn".equals(type)) {
@@ -116,8 +116,8 @@ public final class LegacyPackets {
         String type = TYPES.get(packet.getClass());
         state.metrics.packetSent(type, out, out.readerIndex(), out.readableBytes());
         //? if launchwrapper {
-        /*state.negotiate(channel, type, out, true);
-        *///?}
+        state.negotiate(channel, type, out, true);
+        //?}
         if (!state.metrics.server()) {
             if ("intention".equals(type) || "hello".equals(type)) state.identity(channel, type, out.slice());
             return;
@@ -184,17 +184,17 @@ public final class LegacyPackets {
         }
         if (chunks == null || !config.persistentChunks()) return;
         //? if launchwrapper {
-        /*readInt(data);
+        readInt(data);
         if (login) data.skipBytes(5);
         int dimension = login && "S01PacketJoinGame".equals(packet.getClass().getSimpleName())
                 ? data.readByte() : data.readInt();
         ChunkCache.dimension(channel, dimension == 0 ? "minecraft:overworld" : "legacy:" + dimension);
-        *///?} else {
-        try {
+        //?} else {
+        /*try {
             //? if fabric {
-            /*String method = login ? "method_29176" : "method_11779";
+            /^String method = login ? "method_29176" : "method_11779";
             String location = "method_29177";
-            *///?} else {
+            ^///?} else {
             String method = login ? "func_240819_i_" : "func_240827_c_";
             String location = "func_240901_a_";
             //?}
@@ -203,6 +203,6 @@ public final class LegacyPackets {
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Could not identify the legacy dimension", error);
         }
-        //?}
+        *///?}
     }
 }

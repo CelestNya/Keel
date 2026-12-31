@@ -27,7 +27,7 @@ stonecutter {
                 val node = version("${game.minecraft}-$loader", game.minecraft)
                 if (controller == "modern") node.buildscript = game.buildScript(loader)
             }
-            vcsVersion = if (controller == "legacy") "1.16.5-forge" else "1.21.1-fabric"
+            vcsVersion = if (controller == "legacy") "1.7.10-forge" else "1.21.1-fabric"
         }
     }
 }

@@ -2,6 +2,12 @@ import keel.gameFor
 
 plugins { id("keel.minecraft") }
 
+base.archivesName = "ascherslink"
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+}
+
 val minecraft = sc.current.version
 val fabric = name.endsWith("-fabric")
 val game = gameFor(name)
@@ -25,6 +31,12 @@ dependencies {
     if (!launchWrapper) compileOnly("com.mojang:brigadier:1.0.17@jar")
     if (!fabric) compileOnly("net.minecraftforge:forge:${property("deps.forge")}:universal@jar")
     if (launchWrapper) {
+        // Optional local 1.7.10 SRG-declaration jars for type-safe GUI subclasses (compileOnly, never bundled).
+        // Only added when sibling ../mc-libs jars exist, so standalone checkouts without them still configure.
+        for (jarName in listOf("mc-1.7.10-srg.jar", "lwjgl-2.9.1.jar", "guava-17.0.jar", "authlib-1.5.21.jar")) {
+            val localJar = rootDir.parentFile.resolve("mc-libs/$jarName")
+            if (localJar.isFile) compileOnly(files(localJar))
+        }
         compileOnly("net.minecraft:launchwrapper:1.12@jar")
         compileOnly("org.ow2.asm:asm-all:5.0.3@jar")
         testImplementation(platform(libs.junit.bom))
@@ -33,6 +45,8 @@ dependencies {
         testImplementation("net.minecraft:launchwrapper:1.12@jar")
         testImplementation("org.ow2.asm:asm-all:5.0.3@jar")
         testImplementation("io.netty:netty-all:$netty.Final@jar")
+        val localSrgForTest = rootDir.parentFile.resolve("mc-libs/mc-1.7.10-srg.jar")
+        if (localSrgForTest.isFile) testImplementation(files(localSrgForTest))
         testRuntimeOnly("org.apache.logging.log4j:log4j-api:2.19.0@jar")
     } else if (fabric) {
         compileOnly("net.fabricmc:fabric-loader:${property("deps.fabric_loader")}@jar")

@@ -32,10 +32,20 @@ public final class FallbackConnector extends DefaultChannelPromise {
 
     public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
                                         ChannelHandler handler) {
+        return connect(tcp, host, port, settings, handler, null);
+    }
+
+    /**
+     * Connects with an optional independent UDP target address (for separate UDP tunnels).
+     * TCP fallback always connects to the original host and port.
+     */
+    public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
+                                        ChannelHandler handler, InetSocketAddress udpAddress) {
         if (!settings.quicEnabled() || !NativeLibrary.isAvailable()) return tcp.connect(host, port);
         EventLoop loop = tcp.group().next();
         int udpPort = settings.quicPort() == 0 ? port : settings.quicPort();
-        QuicChannel quic = QuicChannel.client(loop, new InetSocketAddress(host, udpPort), handler);
+        InetSocketAddress quicRemote = udpAddress != null ? udpAddress : new InetSocketAddress(host, udpPort);
+        QuicChannel quic = QuicChannel.client(loop, quicRemote, handler);
         FallbackConnector result = new FallbackConnector(quic, loop);
         loop.execute(() -> {
             ChannelFuture attempt = quic.start(settings, result::claim);

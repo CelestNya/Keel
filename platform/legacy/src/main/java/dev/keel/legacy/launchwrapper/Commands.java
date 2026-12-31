@@ -22,12 +22,12 @@ public final class Commands implements InvocationHandler {
         Class<?> sender = Class.forName("net.minecraft.command.ICommandSender");
         allowed = sender.getMethod("func_70003_b", int.class, String.class);
         //? if cpwfml {
-        /*text = Class.forName("net.minecraft.util.ChatComponentText");
+        text = Class.forName("net.minecraft.util.ChatComponentText");
         message = sender.getMethod("func_145747_a", Class.forName("net.minecraft.util.IChatComponent"));
-        *///?} else {
-        text = Class.forName("net.minecraft.util.text.TextComponentString");
+        //?} else {
+        /*text = Class.forName("net.minecraft.util.text.TextComponentString");
         message = sender.getMethod("func_145747_a", Class.forName("net.minecraft.util.text.ITextComponent"));
-        //?}
+        *///?}
     }
 
     public static void register(Object manager, Object server) throws ReflectiveOperationException {

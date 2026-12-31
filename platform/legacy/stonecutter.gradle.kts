@@ -5,7 +5,7 @@ plugins {
     id("keel.minecraft") apply false
 }
 
-stonecutter active "1.16.5-forge"
+stonecutter active "1.7.10-forge"
 stonecutter parameters {
     val loader = current.project.substringAfterLast('-')
     constants.putAll(gameFor(current.project).constants(loader))

@@ -38,10 +38,10 @@ public final class LegacyHud {
                 integrated = game.getClass().getMethod("func_71401_C");
                 published = integrated.getReturnType().getMethod("func_71344_c");
                 //? if cpwfml {
-                /*playerList = integrated.getReturnType().getMethod("func_71203_ab");
-                *///?} else {
-                playerList = integrated.getReturnType().getMethod("func_184103_al");
-                //?}
+                playerList = integrated.getReturnType().getMethod("func_71203_ab");
+                //?} else {
+                /*playerList = integrated.getReturnType().getMethod("func_184103_al");
+                *///?}
                 //?}
             }
             Object host = integrated.invoke(game);
@@ -55,9 +55,9 @@ public final class LegacyHud {
         }
     }
     //? if cpwfml {
-    /*private final Method f3Down, pressed, click;
+    private final Method f3Down, pressed, click;
     private boolean comboHeld;
-    *///?}
+    //?}
 
     public static void register(Object options) {
         if (failed || instance != null) return;
@@ -91,7 +91,7 @@ public final class LegacyHud {
         Class<?> binding = Class.forName("net.minecraft.client.settings.KeyBinding");
         //?}
         //? if cpwfml {
-        /*pressed = binding.getMethod("func_151470_d");
+        pressed = binding.getMethod("func_151470_d");
         click = binding.getMethod("func_151468_f");
         // LWJGL3ify rewrites game bytecode, but not reflective names. Its system-loader
         // compatibility shim has a different Display with no GLFW window.
@@ -109,17 +109,17 @@ public final class LegacyHud {
             KeelLog.error("Keel F3 shortcut unavailable", error);
         }
         f3Down = keyboard;
-        *///?}
+        //?}
         //? if launchwrapper {
-        /*boolean old = true;
+        boolean old = true;
         key = binding.getMethod("func_151463_i");
-        *///?} else if fabric {
+        //?} else if fabric {
         /*boolean old = false;
         key = binding.getMethod("method_1417", int.class, int.class);
         *///?} else {
-        boolean old = false;
+        /*boolean old = false;
         key = binding.getMethod("func_197976_a", int.class, int.class);
-        //?}
+        *///?}
         Object[] keys = (Object[]) bindings.get(settings);
         Object[] extended = (Object[]) Array.newInstance(binding, keys.length + 1);
         System.arraycopy(keys, 0, extended, 0, keys.length);
@@ -136,10 +136,10 @@ public final class LegacyHud {
         try {
             if (hud.screen.get(hud.game) != null || hud.hidden.getBoolean(hud.options)) return false;
             //? if launchwrapper {
-            /*if (code == 0 || code != (int) hud.key.invoke(hud.combo)) return false;
-            *///?} else {
-            if (!(boolean) hud.key.invoke(hud.combo, code, scan)) return false;
-            //?}
+            if (code == 0 || code != (int) hud.key.invoke(hud.combo)) return false;
+            //?} else {
+            /*if (!(boolean) hud.key.invoke(hud.combo, code, scan)) return false;
+            *///?}
             if (!repeat) hud.visible = !hud.visible;
             return true;
         } catch (ReflectiveOperationException error) {
@@ -149,10 +149,10 @@ public final class LegacyHud {
     }
 
     //? if cpwfml {
-    /*public static void appendIfDebug(List<String> left) throws IllegalAccessException {
+    public static void appendIfDebug(List<String> left) throws IllegalAccessException {
         if (instance != null && instance.debug.getBoolean(instance.options)) appendDebug(left);
     }
-    *///?}
+    //?}
 
     public static void appendDebug(List<String> left) {
         LegacyHud hud = instance;
@@ -176,7 +176,7 @@ public final class LegacyHud {
             return;
         }
         //? if cpwfml {
-        /*// 1.7 toggles F3 on press and has no debug-key dispatcher.
+        // 1.7 toggles F3 on press and has no debug-key dispatcher.
         boolean comboClick = false;
         while ((boolean) click.invoke(combo)) comboClick = true;
         if (comboClick && !comboHeld && f3Down != null) {
@@ -189,7 +189,7 @@ public final class LegacyHud {
             }
         }
         comboHeld = (boolean) pressed.invoke(combo);
-        *///?}
+        //?}
         boolean debugOn = debug.getBoolean(options);
         long now = System.nanoTime() / 1000000;
         boolean local = m == null && (boolean) singleplayer.invoke(game);

@@ -31,9 +31,9 @@ public final class StreamTotals {
         ConnectionMetrics metrics = ConnectionMetrics.install(channel, server, true);
         LegacyPackets packets = new LegacyPackets(metrics);
         //? if launchwrapper {
-        /*metrics.legacyPayloads();
+        metrics.legacyPayloads();
         packets.negotiation = dev.keel.netty.ForgeUpgrade.start(channel, server, LegacyNetwork.settings());
-        *///?}
+        //?}
         channel.attr(KEY).set(packets);
         if (server) servers.add(packets);
         ChunkCache.format(channel, LegacyPackets.TERRAIN);

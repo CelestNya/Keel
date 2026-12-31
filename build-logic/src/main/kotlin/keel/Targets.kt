@@ -75,7 +75,7 @@ private val fabricForge = listOf("fabric", "forge")
 private val fabricAndNeo = listOf("fabric", "neoforge")
 private val allLoaders = listOf("fabric", "forge", "neoforge")
 
-val games = listOf(
+private val allGames = listOf(
     Game("1.7.10", forge, 8, Terrain.ANVIL, netty = "4.0.10", launchWrapper = true, cpwFml = true),
     Game("1.12.2", forge, 8, Terrain.PALETTED, netty = "4.1.9", launchWrapper = true),
     Game("1.16.5", listOf("forge", "fabric"), 8, Terrain.HEIGHTMAPS, netty = "4.1.25"),
@@ -123,5 +123,9 @@ val games = listOf(
     Game("26.4.1", allLoaders, 25, Terrain.BLOCK_BIOMES, fml = 68, packFormat = 104, unobfuscated = true,
         extractHud = true, recordPos = true, recordLight = true, loginOptions = true, binaryPatches = true),
 )
+
+// AschersLink private fork: build only the 1.7.10 Forge target so Stonecutter never
+// instantiates modern Fabric/NeoForge Loom projects or downloads unrelated toolchains.
+val games = allGames.filter { it.minecraft == "1.7.10" && it.loaders == forge }
 
 fun gameFor(target: String) = games.single { it.minecraft == target.substringBeforeLast('-') }
