@@ -19,7 +19,8 @@ public final class QuicConnection implements AutoCloseable {
     public static QuicConnection connect(InetSocketAddress remote, String congestion, int timeoutMillis,
                                          int graceSeconds, QuicConnectionListener listener) throws NativeException {
         int code = CongestionControl.fromName(congestion).nativeCode();
-        return new QuicConnection(NativeBridge.quicConnect(remote.getAddress().getHostAddress(), remote.getPort(),
+        String host = NativeBridge.hostLiteral(remote.getAddress());
+        return new QuicConnection(NativeBridge.quicConnect(host, remote.getPort(),
                 "keel.invalid", code, timeoutMillis, graceSeconds, listener));
     }
 
