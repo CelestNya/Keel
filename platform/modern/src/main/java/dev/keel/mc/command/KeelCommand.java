@@ -1,6 +1,7 @@
 package dev.keel.mc.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.mc.KeelMod;
@@ -39,26 +40,34 @@ public final class KeelCommand {
     private KeelCommand() {
     }
 
+    private static LiteralArgumentBuilder<CommandSourceStack> diagnostic(String name) {
+        var command = Commands.literal(name);
+        //? if =1.21.1 {
+        // Only this version exposes a public sibling of the operator commands.
+        command.requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS));
+        //?}
+        return command;
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("keel")
-                //? if >=26.4 {
+                //? if =1.21.1 {
+                .then(Commands.literal("gui").requires(source -> source.getPlayer() != null)
+                        .executes(ctx -> dev.keel.mc.config.ConfigService.open(ctx.getSource())))
+                //?} else if >=26.4 {
                 /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
                 *///?} else if >=1.21.11 {
                 /*.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 *///?} else {
-                .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                //?}
-                //? if =1.21.1 {
-                .then(Commands.literal("config").executes(ctx -> dev.keel.mc.config.ConfigService.open(ctx.getSource())))
-                .then(Commands.literal("gui").executes(ctx -> dev.keel.mc.config.ConfigService.open(ctx.getSource())))
-                //?}
-                .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
-                .then(Commands.literal("stats").executes(ctx -> stats(ctx.getSource())))
-                .then(Commands.literal("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))
-                .then(Commands.literal("chunks").executes(ctx -> report(ctx.getSource(), true, false)))
-                .then(Commands.literal("performance").executes(ctx -> report(ctx.getSource(), false, true)))
-                .then(Commands.literal("payloads").executes(ctx -> payloads(ctx.getSource())))
-                .then(Commands.literal("packets")
+                /*.requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                *///?}
+                .then(diagnostic("status").executes(ctx -> status(ctx.getSource())))
+                .then(diagnostic("stats").executes(ctx -> stats(ctx.getSource())))
+                .then(diagnostic("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))
+                .then(diagnostic("chunks").executes(ctx -> report(ctx.getSource(), true, false)))
+                .then(diagnostic("performance").executes(ctx -> report(ctx.getSource(), false, true)))
+                .then(diagnostic("payloads").executes(ctx -> payloads(ctx.getSource())))
+                .then(diagnostic("packets")
                         .executes(ctx -> packets(ctx.getSource(), true))
                         .then(Commands.literal("sent").executes(ctx -> packets(ctx.getSource(), true)))
                         .then(Commands.literal("received").executes(ctx -> packets(ctx.getSource(), false))))

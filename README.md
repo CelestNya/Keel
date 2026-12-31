@@ -81,7 +81,7 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 **Is my player safe during an outage?** You can still take damage. By default, QUIC tries to restore the session for up to 15 seconds after a timeout or reset. Quitting, kicks and server restarts end the session.
 
-**Can I configure Keel in game?** On Minecraft 1.21.1, press **F3 + J** for local settings. Operators can use `/keel config` or `/keel gui` for server settings. [Permissions and when changes take effect](docs/configuration.md#in-game-settings-on-minecraft-1211)
+**Can I configure Keel in game?** On Minecraft 1.21.1, run `/keel gui` to edit client settings. Server operators also get a server tab. [Permissions and when changes take effect](docs/configuration.md#in-game-settings-on-minecraft-1211)
 
 **Where are the settings?** After the first launch, edit `config/keel.properties` and restart that client or server. Keep [`online-mode=true`](docs/protocol.md#security) on public servers. Terrain caching is on by default and clients can send cache identifiers to the server. [Storage and privacy](docs/configuration.md#storage-and-privacy)
 

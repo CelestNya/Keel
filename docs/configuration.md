@@ -22,20 +22,21 @@ See [Java 8 diagnostics](measurement.md#java-8-builds).
 
 ## In-game settings on Minecraft 1.21.1
 
-Press **F3 + J** to edit local settings. Rebind J in Controls → Key Binds.
-In a local world this opens the shared client and LAN host file. Only the
-host can edit that file, even when guests have permission to use commands.
+Run `/keel gui` to edit your client settings. No operator permission is needed.
+If the server does not advertise this command, the client opens its own editor.
+In a local world the host edits the shared client and LAN file. Guests can only
+edit their own file, even when the host enables commands.
 
-On a dedicated server, operators with permission level 2 or higher can use
-`/keel config` or `/keel gui` to open the server tab and switch to their
-client settings. Server packet recording controls require level 4. Install
-a build with the editor on both ends. Other Minecraft versions and the
-server console still use the properties file.
+On a dedicated server with the editor installed on both ends, operators with
+permission level 2 or higher also get a server tab. Server packet recording
+controls require level 4. Other Minecraft versions and the server console
+still use the properties file.
 
-Hover over a setting for its description, key and default. Scroll or use the
-arrows to page through a long group. **Reset group** changes the draft for
-the entire group. **Apply** validates and saves all edited groups on the
-selected side. Cancel or press Esc to discard changes.
+Filter by category or search by name or property key. Hover over a setting
+for its description and default. Reset a single row or all matching settings.
+Resets only change the draft. **Apply** validates and saves all edits on the
+current tab, including settings hidden by a filter. Cancel or press Esc to
+discard changes.
 
 | Timing | Effect |
 |---|---|

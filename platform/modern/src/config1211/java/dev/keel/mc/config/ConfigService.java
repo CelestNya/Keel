@@ -9,7 +9,6 @@ import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.mc.config.ConfigMessage.Action;
 import dev.keel.netty.ConnectionMetrics;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,18 +25,17 @@ public final class ConfigService {
     private ConfigService() {}
 
     private static boolean authorized(ServerPlayer player) {
-        MinecraftServer server = player.server;
-        if (!server.isDedicatedServer()) return server.isSingleplayerOwner(player.getGameProfile());
-        return player.hasPermissions(2) && server.getPlayerList().getOps().get(player.getGameProfile()) != null;
+        return player.server.isDedicatedServer() && player.hasPermissions(2)
+                && player.server.getPlayerList().getOps().get(player.getGameProfile()) != null;
     }
 
     public static int open(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        if (!authorized(player)) {
-            source.sendFailure(Component.literal("Keel: only server operators or the LAN host can edit settings."));
-            return 0;
-        }
-        player.connection.send(new ClientboundCustomPayloadPacket(snapshot(Action.OPEN, Side.SERVER, player.hasPermissions(4))));
+        // Never send server settings to guests. The LAN host reads its own shared file locally.
+        ConfigMessage open = authorized(player)
+                ? snapshot(Action.OPEN, Side.SERVER, player.hasPermissions(4))
+                : new ConfigMessage(Action.OPEN, 0, Map.of(), Map.of());
+        player.connection.send(new ClientboundCustomPayloadPacket(open));
         return 1;
     }
 
@@ -47,7 +45,7 @@ public final class ConfigService {
         server.execute(() -> {
             ServerPlayer player = listener.player;
             if (server.getPlayerList().getPlayer(player.getUUID()) != player || player.connection != listener) return;
-            ConfigMessage response = authorized(player) && server.isDedicatedServer()
+            ConfigMessage response = authorized(player)
                     ? save(message, Side.SERVER, player.hasPermissions(4), server) : error(Action.DENIED);
             listener.send(new ClientboundCustomPayloadPacket(response));
         });

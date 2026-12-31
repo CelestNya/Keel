@@ -1,25 +1,32 @@
 package dev.keel.mc.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.keel.core.config.ConfigOption;
 import dev.keel.core.config.ConfigOption.Apply;
-import dev.keel.core.config.ConfigOption.Group;
 import dev.keel.core.config.ConfigOption.Kind;
 import dev.keel.core.config.ConfigOption.Side;
 import dev.keel.mc.config.ConfigMessage;
 import dev.keel.mc.config.ConfigMessage.Action;
 import dev.keel.mc.config.ConfigService;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.tabs.GridLayoutTab;
+import net.minecraft.client.gui.components.tabs.Tab;
+import net.minecraft.client.gui.components.tabs.TabManager;
+import net.minecraft.client.gui.components.tabs.TabNavigationBar;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 
@@ -32,18 +39,18 @@ import java.util.Map;
 
 /** A screen owns a draft for exactly one destination. Server replies never edit local preferences. */
 public final class ConfigScreen extends Screen {
-    public static final KeyMapping OPEN = new KeyMapping("key.keel.config", InputConstants.KEY_J, KeyMapping.CATEGORY_MISC);
-    private static final int INK = 0xff101921, PANEL = 0xff17242e, LINE = 0xff31424e;
-    private static final int WHITE = 0xfff1f7f8, MUTED = 0xffa7bbc6, AQUA = 0xff6ae4d6;
-    private static final int AMBER = 0xffffcc78, RED = 0xffff9185;
+    private static final int HEADER = 58;
+    private static final int FOOTER = 48;
     private ConfigMessage remote;
     private ConfigMessage original;
     private Side scope;
-    private Group group = Group.NETWORK;
-    private final Map<ConfigOption, String> draft = new EnumMap<>(ConfigOption.class);
-    private final List<ConfigOption> visible = new ArrayList<>();
-    private Button save;
-    private int left, top, right, bottom, split, fieldWidth, rowHeight, page, pages;
+    private final Map<ConfigOption, String> edits = new EnumMap<>(ConfigOption.class);
+    private ConfigOption invalid;
+    private String group = "all";
+    private String query = "";
+    private SettingsList rows;
+    private TabNavigationBar tabs;
+    private Button reset, close, save;
     private int waiting;
     private String notice = "";
     private boolean error;
@@ -67,7 +74,8 @@ public final class ConfigScreen extends Screen {
         game.execute(() -> {
             if (game.getConnection() != listener) return;
             if (message.action() == Action.OPEN && (game.screen == null || game.screen instanceof ChatScreen)) {
-                game.setScreen(new ConfigScreen(game.hasSingleplayerServer() ? null : message));
+                if (game.hasSingleplayerServer() || message.values().isEmpty()) local();
+                else game.setScreen(new ConfigScreen(message));
             } else if (game.screen instanceof ConfigScreen screen && screen.scope == Side.SERVER && screen.waiting > 0) {
                 screen.result(message);
             } else if (message.action() == Action.FAILED && game.player != null) {
@@ -84,48 +92,45 @@ public final class ConfigScreen extends Screen {
 
     private void select(Side target) {
         scope = target;
-        group = Group.NETWORK;
-        page = 0;
+        group = "all";
+        query = "";
         original = scope == Side.SERVER ? remote : ConfigService.snapshot(Action.OPEN, scope, true);
-        draft.clear();
-        draft.putAll(original.values());
         error = original.action() == Action.FAILED;
         notice = error ? text("failed") : "";
     }
 
-    private Map<ConfigOption, String> changes() {
-        var edits = new EnumMap<ConfigOption, String>(ConfigOption.class);
-        draft.forEach((option, value) -> {
-            if (!value.equals(original.values().get(option))) edits.put(option, value);
-        });
-        return edits;
-    }
-
-    private ConfigOption invalid() {
-        for (var entry : changes().entrySet()) {
-            try {
-                entry.getKey().validate(entry.getValue());
-            } catch (IllegalArgumentException e) {
-                return entry.getKey();
-            }
-        }
-        return null;
+    private String value(ConfigOption option) {
+        return edits.getOrDefault(option, original.values().get(option));
     }
 
     private void edit(ConfigOption option, String value) {
-        draft.put(option, value);
+        if (value.equals(original.values().get(option))) edits.remove(option);
+        else edits.put(option, value);
         notice = "";
         error = false;
-        updateSave();
+        updateButtons();
     }
 
-    private void updateSave() {
-        save.active = waiting == 0 && !changes().isEmpty() && invalid() == null;
+    private void updateButtons() {
+        invalid = null;
+        for (var entry : edits.entrySet()) {
+            try {
+                entry.getKey().validate(entry.getValue());
+            } catch (IllegalArgumentException e) {
+                invalid = entry.getKey();
+                break;
+            }
+        }
+        reset.active = waiting == 0 && rows.options.stream().anyMatch(o -> !o.fallback.equals(value(o)));
+        reset.setMessage(Component.literal(text(!query.isBlank() ? "reset_matches" : group.equals("all") ? "reset_all" : "reset")));
+        close.setMessage(edits.isEmpty() ? CommonComponents.GUI_DONE : CommonComponents.GUI_CANCEL);
+        close.active = waiting == 0;
+        save.active = waiting == 0 && !edits.isEmpty() && invalid == null;
     }
 
     private void submit() {
         if (!save.active) return;
-        var request = new ConfigMessage(Action.EDIT, original.revision(), changes(), Map.of());
+        var request = new ConfigMessage(Action.EDIT, original.revision(), edits, Map.of());
         if (scope == Side.SERVER) {
             if (minecraft.getConnection() == null) return;
             waiting = 120;
@@ -142,11 +147,10 @@ public final class ConfigScreen extends Screen {
         waiting = 0;
         error = response.action() != Action.SAVED;
         if (!error) {
-            boolean reconnect = changes().keySet().stream().anyMatch(o -> apply(o) == Apply.CONNECT);
+            boolean reconnect = edits.keySet().stream().anyMatch(o -> apply(o) == Apply.CONNECT);
             original = response;
             if (scope == Side.SERVER) remote = response;
-            draft.clear();
-            draft.putAll(response.values());
+            edits.clear();
             notice = text(!response.running().isEmpty() ? "pending" : reconnect ? "reconnect" : "saved");
         } else {
             notice = text(id(response.action()));
@@ -164,124 +168,108 @@ public final class ConfigScreen extends Screen {
 
     @Override public void onClose() {
         if (waiting > 0) return;
-        if (changes().isEmpty()) super.onClose();
+        if (edits.isEmpty()) super.onClose();
         else minecraft.setScreen(new ConfirmScreen(discard -> minecraft.setScreen(discard ? null : this),
-                Component.literal(text("discard")), Component.literal(text("unsaved", changes().size()))));
+                Component.literal(text("discard")), Component.literal(text("unsaved", edits.size()))));
     }
 
     @Override public boolean isPauseScreen() { return false; }
 
-    private void switchTo(Side target) {
-        if (scope == target || waiting > 0) return;
-        if (!changes().isEmpty()) {
-            notice = text("save_first");
-            error = true;
-            return;
-        }
-        select(target);
-        rebuildWidgets();
+    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+        return (tabs != null && tabs.keyPressed(key)) || super.keyPressed(key, scan, modifiers);
+    }
+
+    private void addScopeTabs() {
+        Tab server = new GridLayoutTab(Component.literal(text("server")));
+        Tab client = new GridLayoutTab(Component.literal(text("client")));
+        TabManager manager = new TabManager(this::addRenderableWidget, this::removeWidget) {
+            @Override public void setCurrentTab(Tab tab, boolean sound) {
+                Side target = tab == server ? Side.SERVER : Side.CLIENT;
+                if (scope != target) {
+                    if (waiting > 0) return;
+                    if (!edits.isEmpty()) {
+                        notice = text("save_first");
+                        error = true;
+                        return;
+                    }
+                    select(target);
+                    rows = null;
+                    rebuildWidgets();
+                } else super.setCurrentTab(tab, sound);
+            }
+        };
+        tabs = addRenderableWidget(TabNavigationBar.builder(manager, width).addTabs(server, client).build());
+        tabs.arrangeElements();
+        tabs.selectTab(scope == Side.SERVER ? 0 : 1, false);
     }
 
     @Override protected void init() {
-        int w = Math.min(548, width - 12), h = Math.min(336, height - 12);
-        left = (width - w) / 2;
-        top = (height - h) / 2;
-        right = left + w;
-        bottom = top + h;
-        split = left + Math.min(116, Math.max(82, w / 4));
-        fieldWidth = Math.min(104, (right - split) / 3);
-        int nav = top + 42;
-        int step = Math.min(28, (h - 80) / 6);
-        if (remote != null) {
-            button(right - 146, top + 7, 68, 19, text("server"), scope == Side.SERVER, () -> switchTo(Side.SERVER));
-            button(right - 76, top + 7, 68, 19, text("client"), scope == Side.CLIENT, () -> switchTo(Side.CLIENT));
-        }
-        for (Group category : Group.values()) {
-            if (draft.keySet().stream().noneMatch(option -> option.group == category)) continue;
-            button(left + 6, nav, split - left - 12, step - 2, text(id(category)), group == category, () -> {
-                group = category;
-                page = 0;
-                rebuildWidgets();
-            });
-            nav += step;
-        }
-        var options = draft.keySet().stream().filter(o -> o.group == group).toList();
-        int area = h - 102;
-        int count = Math.max(1, area / 31);
-        pages = Math.max(1, (options.size() + count - 1) / count);
-        page = Math.min(page, pages - 1);
-        rowHeight = Math.min(39, area / Math.max(1, Math.min(options.size(), count)));
-        if (pages > 1) {
-            button(right - 68, top + 37, 17, 16, "<", false, () -> turn(-1)).active = page > 0;
-            button(right - 25, top + 37, 17, 16, ">", false, () -> turn(1)).active = page + 1 < pages;
-        }
-        visible.clear();
-        visible.addAll(options.subList(page * count, Math.min(options.size(), (page + 1) * count)));
-        for (int i = 0; i < visible.size(); i++) control(visible.get(i), top + 57 + i * rowHeight);
+        double scroll = rows == null ? 0 : rows.getScrollAmount();
+        if (remote != null) addScopeTabs();
+        else addRenderableWidget(new StringWidget(0, 7, width, 12, Component.literal(text(id(scope))), font));
 
-        button(left + 8, bottom - 27, 80, 20, text("reset"), false, () -> {
-            for (ConfigOption option : options) edit(option, option.fallback);
-            rebuildWidgets();
+        int w = Math.min(372, width - 36);
+        int x = (width - w) / 2;
+        var groups = new ArrayList<String>();
+        groups.add("all");
+        for (ConfigOption option : ConfigOption.values()) {
+            String name = id(option.group);
+            if (original.values().containsKey(option) && !groups.contains(name)) groups.add(name);
+        }
+        if (!groups.contains(group)) group = "all";
+        int filterWidth = Math.min(148, w / 2);
+        var filter = CycleButton.<String>builder(key -> Component.literal(text(key)))
+                .withValues(groups).withInitialValue(group)
+                .create(x, 29, filterWidth, 20, Component.literal(text("filter")), (button, next) -> {
+                    group = next;
+                    rows.refresh(0);
+                });
+        addRenderableWidget(filter);
+        var search = new EditBox(font, x + filterWidth + 6, 29, w - filterWidth - 6, 20, Component.literal(text("search")));
+        search.setMaxLength(100);
+        search.setHint(Component.literal(text("search")).withStyle(ChatFormatting.GRAY));
+        search.setValue(query);
+        search.setResponder(raw -> {
+            query = raw;
+            rows.refresh(0);
         });
-        button(right - 150, bottom - 27, 58, 20, text("cancel"), false, this::onClose);
-        save = button(right - 87, bottom - 27, 79, 20, text("save"), true, this::submit);
-        updateSave();
-    }
+        addRenderableWidget(search);
+        rows = addRenderableWidget(new SettingsList(minecraft, width, height - HEADER - FOOTER, w));
 
-    private void turn(int amount) {
-        int next = Math.clamp(page + amount, 0, pages - 1);
-        if (page != next) {
-            page = next;
-            rebuildWidgets();
-        }
-    }
-
-    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (vertical != 0 && x >= split && x <= right && y > top + 34 && y < bottom - 35) {
-            turn(vertical < 0 ? 1 : -1);
-            return true;
-        }
-        return super.mouseScrolled(x, y, horizontal, vertical);
-    }
-
-    private Button button(int x, int y, int w, int h, String label, boolean accent, Runnable click) {
-        Button button = new Button(x, y, w, h, Component.literal(label), b -> click.run(), defaultText -> defaultText.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                boolean hover = active && isHoveredOrFocused();
-                int fill = !active ? 0xff202d37 : accent ? (hover ? 0xff26756e : 0xff15534f)
-                        : (hover ? 0xff354b5b : 0xff243440);
-                g.fill(getX(), getY(), getRight(), getBottom(), fill);
-                if (accent && active) g.fill(getX(), getY(), getX() + 2, getBottom(), AQUA);
-                if (hover) g.renderOutline(getX(), getY(), getWidth(), getHeight(), AQUA);
-                g.drawCenteredString(font, getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2,
-                        !active ? 0xff778c99 : accent ? AQUA : WHITE);
-            }
-        };
-        button.active = waiting == 0;
-        return addRenderableWidget(button);
-    }
-
-    private String show(ConfigOption option, String value) {
-        return switch (option.kind) {
-            case FLAG -> text(Boolean.parseBoolean(value) ? "on" : "off");
-            case CONTROLLER -> value.toUpperCase(Locale.ROOT);
-            case LIST -> value.isEmpty() ? text("empty") : value;
-            case INTEGER -> value;
-        };
+        int size = (w - 8) / 3;
+        int y = height - 27;
+        reset = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            for (var option : rows.options) edit(option, option.fallback);
+            rows.refresh(rows.getScrollAmount());
+        }).bounds(x, y, size, 20).build());
+        close = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
+                .bounds(x + size + 4, y, w - size * 2 - 8, 20).build());
+        save = addRenderableWidget(Button.builder(Component.literal(text("save")), b -> submit())
+                .bounds(x + w - size, y, size, 20).build());
+        rows.refresh(scroll);
     }
 
     private Apply apply(ConfigOption option) {
         return scope == Side.CLIENT || option.side == Side.CLIENT ? Apply.CONNECT : option.serverApply;
     }
 
-    private String bounds(ConfigOption option) {
-        return option.kind == Kind.INTEGER ? "  ·  " + option.min + "–" + option.max : "";
+    private static String show(ConfigOption option, String value) {
+        return switch (option.kind) {
+            case FLAG -> text(Boolean.parseBoolean(value) ? "on" : "off");
+            case CONTROLLER -> value.equals("newreno") ? "NewReno" : value.toUpperCase(Locale.ROOT);
+            case LIST -> value.isEmpty() ? text("empty") : value.length() > 80 ? value.substring(0, 77) + "..." : value;
+            case INTEGER -> value;
+        };
+    }
+
+    private String timing(ConfigOption option) {
+        return text(original.running().containsKey(option) ? "pending" : id(apply(option)));
     }
 
     private Component help(ConfigOption option) {
-        var tip = Component.literal(text(option.key)).withStyle(ChatFormatting.AQUA)
+        var tip = Component.literal(text(option.key)).withStyle(ChatFormatting.YELLOW)
                 .append(Component.literal("\n" + text(option.key + ".help")).withStyle(ChatFormatting.WHITE))
-                .append(Component.literal("\n" + text("default", show(option, option.fallback)) + bounds(option))
+                .append(Component.literal("\n" + timing(option) + " · " + text("default", show(option, option.fallback)))
                         .withStyle(ChatFormatting.GRAY));
         if (original.running().containsKey(option)) {
             tip.append(Component.literal("\n" + text("current", show(option, original.running().get(option))))
@@ -290,86 +278,144 @@ public final class ConfigScreen extends Screen {
         return tip.append(Component.literal("\n" + option.key).withStyle(ChatFormatting.DARK_GRAY));
     }
 
-    private void control(ConfigOption option, int y) {
-        int w = option.kind == Kind.LIST ? right - split - 24 : fieldWidth;
-        int x = right - 12 - w;
-        int cy = y + (rowHeight - 20) / 2;
-        String value = draft.get(option);
-        if (option.kind == Kind.FLAG || option.kind == Kind.CONTROLLER) {
-            Button toggle = button(x, cy, w, 20, show(option, value), "true".equals(value), () -> {
-                String next = switch (value) {
-                    case "true" -> "false";
-                    case "false" -> "true";
-                    case "bbr" -> "cubic";
-                    case "cubic" -> "newreno";
-                    default -> "bbr";
-                };
-                edit(option, next);
-                rebuildWidgets();
-            });
-            toggle.setTooltip(Tooltip.create(help(option)));
-            toggle.setTooltipDelay(Duration.ofMillis(400));
-        } else {
-            EditBox field = new EditBox(font, x, option.kind == Kind.LIST ? y + 34 : cy, w, 20,
-                    Component.literal(text(option.key)));
-            field.setMaxLength(option.kind == Kind.LIST ? option.max : 11);
-            field.setValue(value);
-            field.setEditable(waiting == 0);
-            field.setResponder(raw -> edit(option, raw));
-            field.setTooltip(Tooltip.create(help(option)));
-            field.setTooltipDelay(Duration.ofMillis(600));
-            addRenderableWidget(field);
-        }
-    }
-
-    private void label(GuiGraphics g, String value, int x, int y, int space, int color) {
-        String line = font.width(value) <= space ? value : font.plainSubstrByWidth(value, Math.max(0, space - 9)) + "...";
-        g.drawString(font, line, x, y, color, false);
-    }
-
-    @Override public void renderBackground(GuiGraphics g, int mx, int my, float delta) {
-        g.fill(0, 0, width, height, 0x99050b11);
-        g.fill(left - 2, top - 2, right + 2, bottom + 2, 0x99060b0f);
-        g.fill(left, top, right, bottom, INK);
-        g.fill(split, top + 33, right, bottom - 34, PANEL);
-        g.fill(left, top + 32, right, top + 33, LINE);
-        g.fill(left, bottom - 35, right, bottom - 34, LINE);
-        g.fill(left + 10, top + 10, left + 13, top + 23, AQUA);
-        g.fill(left + 15, top + 13, left + 18, top + 23, AQUA);
-        g.fill(left + 20, top + 8, left + 23, top + 23, AQUA);
-        g.drawString(font, Component.literal("Keel").withStyle(ChatFormatting.BOLD), left + 30, top + 13, WHITE, false);
-        label(g, text("title"), left + 62, top + 13, right - left - 214, MUTED);
-        if (remote == null) g.drawString(font, text(id(scope)), right - 12 - font.width(text(id(scope))), top + 13, AQUA, false);
-        g.drawString(font, text(id(group)), split + 12, top + 42, WHITE, false);
-        if (pages > 1) g.drawCenteredString(font, (page + 1) + "/" + pages, right - 38, top + 41, MUTED);
-        var edits = changes();
-        var bad = invalid();
-        for (int i = 0; i < visible.size(); i++) {
-            ConfigOption option = visible.get(i);
-            int y = top + 57 + i * rowHeight, x = split + 12;
-            int space = right - x - 18 - (option.kind == Kind.LIST ? 0 : fieldWidth);
-            boolean hover = mx >= split + 5 && mx < right - 5 && my >= y && my < y + rowHeight - 1;
-            if (hover) g.fill(split + 5, y, right - 5, y + rowHeight - 1, 0xff1e303c);
-            if (edits.containsKey(option)) g.fill(split + 5, y + 4, split + 7, y + rowHeight - 5, bad == option ? RED : AMBER);
-            int base = y + (rowHeight - 21) / 2;
-            label(g, text(option.key), x, base, space, bad == option ? RED : WHITE);
-            Apply when = apply(option);
-            String timing = text(original.running().containsKey(option) ? "pending" : id(when));
-            int color = when == Apply.LIVE ? AQUA : when == Apply.RESTART ? AMBER : MUTED;
-            label(g, timing + bounds(option), x, base + 12, space, color);
-            if (hover && mx < x + space) setTooltipForNextRenderPass(help(option));
-            if (option.kind == Kind.LIST) {
-                g.drawWordWrap(font, Component.literal(text(option.key + ".help")), x, y + 62, space, MUTED);
-            } else g.fill(x, y + rowHeight - 1, right - 12, y + rowHeight, LINE);
-        }
-        String status = bad != null ? text("bad", text(bad.key)) : !notice.isEmpty() ? notice :
+    @Override public void render(GuiGraphics g, int mx, int my, float delta) {
+        super.render(g, mx, my, delta);
+        if (rows.options.isEmpty()) g.drawCenteredString(font, text("no_results"), width / 2, HEADER + 16, 0xaaaaaa);
+        String status = invalid != null ? text("bad", text(invalid.key)) : !notice.isEmpty() ? notice :
                 !edits.isEmpty() ? text("unsaved", edits.size()) :
                 !original.running().isEmpty() ? text("pending") : text("hint");
-        int available = right - left - 256;
-        if (available < font.width(status)) {
-            int start = split + 12 + font.width(text(id(group))) + 8;
-            int space = right - start - (pages > 1 ? 74 : 10);
-            if (!status.equals(text("hint"))) label(g, status, start, top + 42, space, bad != null || error ? RED : AMBER);
-        } else label(g, status, left + 96, bottom - 21, available, bad != null || error ? RED : edits.isEmpty() ? MUTED : AMBER);
+        int color = invalid != null || error ? 0xff5555 : !edits.isEmpty() || !original.running().isEmpty() ? 0xffcc55 : 0xcccccc;
+        g.drawCenteredString(font, status, width / 2, height - 41, color);
+    }
+
+    private final class SettingsList extends ContainerObjectSelectionList<SettingRow> {
+        private final int rowWidth;
+        private final List<ConfigOption> options = new ArrayList<>();
+
+        SettingsList(Minecraft game, int width, int height, int rowWidth) {
+            super(game, width, height, HEADER, 28);
+            this.rowWidth = rowWidth;
+        }
+
+        @Override public int getRowWidth() { return rowWidth; }
+
+        void refresh(double scroll) {
+            setFocused(null);
+            clearEntries();
+            options.clear();
+            String needle = query.strip().toLowerCase(Locale.ROOT);
+            ConfigOption.Group previous = null;
+            for (ConfigOption option : ConfigOption.values()) {
+                if (!original.values().containsKey(option)) continue;
+                String category = id(option.group);
+                if (!group.equals("all") && !group.equals(category)) continue;
+                if (!needle.isEmpty() && !(text(option.key) + " " + option.key + " " + text(category))
+                        .toLowerCase(Locale.ROOT).contains(needle)) continue;
+                if (previous != option.group && group.equals("all")) addEntry(new Heading(text(category)));
+                previous = option.group;
+                options.add(option);
+                addEntry(new OptionRow(option));
+            }
+            setClampedScrollAmount(scroll);
+            updateButtons();
+        }
+    }
+
+    private abstract static class SettingRow extends ContainerObjectSelectionList.Entry<SettingRow> {
+        @Override public abstract List<? extends AbstractWidget> children();
+        @Override public List<? extends AbstractWidget> narratables() { return children(); }
+    }
+
+    private final class Heading extends SettingRow {
+        private final String label;
+
+        Heading(String label) { this.label = label; }
+
+        @Override public List<AbstractWidget> children() { return List.of(); }
+
+        @Override public void render(GuiGraphics g, int index, int y, int x, int w, int h, int mx, int my,
+                                     boolean hovered, float delta) {
+            int mid = width / 2;
+            int gap = font.width(label) / 2 + 9;
+            g.fill(x, y + 13, mid - gap, y + 14, 0x55ffffff);
+            g.fill(mid + gap, y + 13, x + w, y + 14, 0x55ffffff);
+            g.drawCenteredString(font, label, mid, y + 9, 0xffff55);
+        }
+    }
+
+    private final class OptionRow extends SettingRow {
+        private final ConfigOption option;
+        private final AbstractWidget field;
+        private final Button restore;
+        private final Component tooltip;
+        private final List<AbstractWidget> controls;
+
+        OptionRow(ConfigOption option) {
+            this.option = option;
+            tooltip = help(option);
+            int space = rows.getRowWidth();
+            int fieldWidth = option.kind == Kind.LIST ? space - 161 : Math.min(115, space / 3);
+            field = control(option, fieldWidth);
+            field.active = waiting == 0;
+            field.setTooltip(Tooltip.create(tooltip));
+            field.setTooltipDelay(Duration.ofMillis(450));
+            restore = Button.builder(Component.translatable("controls.reset"), b -> {
+                edit(option, option.fallback);
+                rows.refresh(rows.getScrollAmount());
+            }).size(48, 20).tooltip(Tooltip.create(Component.literal(text("default", show(option, option.fallback))))).build();
+            controls = List.of(field, restore);
+        }
+
+        @Override public List<AbstractWidget> children() { return controls; }
+
+        @Override public void render(GuiGraphics g, int index, int y, int x, int w, int h, int mx, int my,
+                                     boolean hovered, float delta) {
+            restore.setPosition(x + w - restore.getWidth(), y + 2);
+            restore.active = waiting == 0 && !option.fallback.equals(value(option));
+            field.setPosition(restore.getX() - 4 - field.getWidth(), y + 2);
+            if (hovered && mx < field.getX()) setTooltipForNextRenderPass(tooltip);
+            boolean bad = invalid == option;
+            int labelColor = bad ? 0xff5555 : edits.containsKey(option) ? 0xffff55 : 0xffffff;
+            int available = field.getX() - x - 5;
+            String label = text(option.key);
+            if (font.width(label) > available) label = font.plainSubstrByWidth(label, available - 8) + "...";
+            g.drawString(font, label, x, y + 2, labelColor);
+            String detail = timing(option);
+            if (option.kind == Kind.INTEGER) detail += "  ·  " + option.min + "–" + option.max;
+            int detailColor = original.running().containsKey(option) ? 0xffaa00 : 0xaaaaaa;
+            g.drawString(font, font.width(detail) <= available ? detail : timing(option), x, y + 14, detailColor);
+            if (field instanceof EditBox box) box.setTextColor(bad ? 0xff5555 : 0xe0e0e0);
+            field.render(g, mx, my, delta);
+            restore.render(g, mx, my, delta);
+        }
+    }
+
+    private AbstractWidget control(ConfigOption option, int w) {
+        String initial = value(option);
+        Component label = Component.literal(text(option.key));
+        if (option.kind == Kind.FLAG || option.kind == Kind.CONTROLLER) {
+            var values = option.kind == Kind.FLAG ? List.of("true", "false") : List.of("bbr", "cubic", "newreno");
+            return CycleButton.<String>builder(v -> Component.literal(show(option, v)).withStyle(
+                            option.kind != Kind.FLAG ? ChatFormatting.WHITE : Boolean.parseBoolean(v)
+                                    ? ChatFormatting.GREEN : ChatFormatting.RED))
+                    .withValues(values).withInitialValue(initial).displayOnlyValue()
+                    .withTooltip(v -> Tooltip.create(help(option)))
+                    .create(0, 0, w, 20, label, (button, value) -> edit(option, value));
+        }
+        if (option.kind == Kind.INTEGER && option.max - option.min <= 32) {
+            return new AbstractSliderButton(0, 0, w, 20, Component.literal(initial),
+                    (Integer.parseInt(initial) - option.min) / (double) (option.max - option.min)) {
+                private String number() { return Long.toString(option.min + Math.round(value * (option.max - option.min))); }
+                @Override protected void updateMessage() { setMessage(Component.literal(number())); }
+                @Override protected void applyValue() { edit(option, number()); }
+            };
+        }
+        EditBox box = new EditBox(font, 0, 0, w, 20, label);
+        box.setMaxLength(option.kind == Kind.LIST ? option.max : 11);
+        box.setValue(initial);
+        box.setEditable(waiting == 0);
+        if (option.kind == Kind.LIST) box.setHint(Component.literal("example:tags").withStyle(ChatFormatting.GRAY));
+        box.setResponder(raw -> edit(option, raw));
+        return box;
     }
 }
