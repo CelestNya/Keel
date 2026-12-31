@@ -11,7 +11,7 @@ public final class QuicStats {
         this.values = values;
     }
 
-    /** The caller holds the connection monitor. Only this snapshot owns the filled array. */
+    /** The caller holds the statistics lock against connection close. Only this snapshot owns the filled array. */
     static QuicStats read(long handle) throws NativeException {
         long[] values = new long[FIELDS];
         return NativeBridge.quicStats(handle, values) ? new QuicStats(values) : null;

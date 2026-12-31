@@ -168,9 +168,13 @@ used a separate full Zlib calculation to check the HUD estimate.
 > A trace contains uncompressed game packets, including names, chat and private mod data.
 > Record only with participant consent. Keep `.nttrace` files out of public issues and repositories.
 
-`/keel trace start` records current and future server connections. Check `/keel trace status`
-and use `/keel trace stop` when finished. To capture from startup on a test client or
-server, set `trace.enabled=true` and restart. Restore `false` afterwards. Files go to
+`/keel trace start` records current and future connections to this server only.
+Opening another world or connecting to a remote server uses the startup setting.
+Packet totals for closed connections also stay with their original server.
+Check `/keel trace status` and use `/keel trace stop` when finished.
+
+To capture from startup on a test client or server, set `trace.enabled=true` and
+restart. Restore `false` afterwards. Files go to
 `keel/traces/` in the game directory. Recording stops at `trace.maxMegabytes` per file.
 
 From `native/`, replace `FILE` with a trace path:

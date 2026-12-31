@@ -5,6 +5,13 @@ use crate::codec::Decompressor;
 use crate::protocol::frame::{self, DEFAULT_MAX_FRAME_LEN, FrameKind};
 use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ProtocolError, ServerHello};
 
+const MAX_OUTPUT: usize = 16 << 20;
+
+enum Progress {
+    NeedInput(usize),
+    Drain(usize),
+}
+
 /// Decodes Keel frames back into Minecraft bytes.
 #[derive(Debug)]
 pub struct Decoder {
@@ -75,26 +82,47 @@ impl Decoder {
     /// Fails on protocol violations, corrupt compressed data or a rejected handshake.
     /// The decoder is unusable afterwards.
     pub fn decode(&mut self, input: &[u8], out: &mut Vec<u8>) -> Result<(), SessionError> {
-        self.wire_bytes += input.len() as u64;
+        self.feed(input, out, false).map(|_| ())
+    }
+
+    /// In streaming mode leave complete, unprocessed input with the caller. Only
+    /// a split header or body needs to survive the lifetime of the input slice.
+    pub(super) fn feed(
+        &mut self,
+        input: &[u8],
+        out: &mut Vec<u8>,
+        streaming: bool,
+    ) -> Result<usize, SessionError> {
         let start = out.len();
-        let result = if self.pending.is_empty() {
-            // Fast path: parse straight from the caller's buffer, keep only the tail.
-            self.process(input, out)
-                .map(|consumed| self.pending.extend_from_slice(&input[consumed..]))
+        let mut pending = std::mem::take(&mut self.pending);
+        let previous = pending.len();
+        let src = if previous == 0 {
+            input
         } else {
-            self.pending.extend_from_slice(input);
-            let pending = std::mem::take(&mut self.pending);
-            self.process(&pending, out).map(|consumed| {
-                self.pending = pending;
-                self.pending.drain(..consumed);
-            })
+            pending.extend_from_slice(input);
+            &pending[..]
         };
+        let result = self.process(src, out, streaming);
         self.app_bytes += (out.len() - start) as u64;
-        if result.is_err() {
-            self.state = State::Failed;
-            self.pending = Vec::new();
-        }
-        result
+        let consumed = match result {
+            Ok(Progress::NeedInput(n)) => {
+                if previous == 0 {
+                    pending.extend_from_slice(&input[n..]);
+                } else {
+                    pending.drain(..n);
+                }
+                self.pending = pending;
+                input.len()
+            }
+            Ok(Progress::Drain(n)) => n - previous,
+            Err(error) => {
+                self.wire_bytes += input.len() as u64;
+                self.state = State::Failed;
+                return Err(error);
+            }
+        };
+        self.wire_bytes += consumed as u64;
+        Ok(consumed)
     }
 
     pub(super) fn ready(&self) -> bool {
@@ -118,7 +146,12 @@ impl Decoder {
     }
 
     /// Processes as much of `src` as possible and returns the number of bytes consumed.
-    fn process(&mut self, src: &[u8], out: &mut Vec<u8>) -> Result<usize, SessionError> {
+    fn process(
+        &mut self,
+        src: &[u8],
+        out: &mut Vec<u8>,
+        streaming: bool,
+    ) -> Result<Progress, SessionError> {
         let mut consumed = 0;
         loop {
             let rest = &src[consumed..];
@@ -126,7 +159,7 @@ impl Decoder {
                 State::Failed => return Err(SessionError::Failed),
                 State::AwaitingServerHello => {
                     let Some((hello, len)) = ServerHello::decode(rest)? else {
-                        return Ok(consumed);
+                        return Ok(Progress::NeedInput(consumed));
                     };
                     self.state = State::Established(self.accept_server_hello(&hello)?);
                     self.capabilities &= hello.capabilities;
@@ -143,7 +176,12 @@ impl Decoder {
                     consumed += len;
                 }
                 State::Established(decompressor) => {
-                    let remaining = (16usize << 20).saturating_sub(out.len());
+                    let remaining = MAX_OUTPUT.saturating_sub(out.len());
+                    // A decoder cannot rewind zstd or compact history. Reserve room
+                    // for a worst-case batch before touching the next record.
+                    if streaming && remaining < MAX_BATCH_LEN && !rest.is_empty() {
+                        return Ok(Progress::Drain(consumed));
+                    }
                     if let Some(history) = &mut self.compact {
                         // Optimistic client writes may precede the switch marker.
                         if !history.started && rest.first() == Some(&0) {
@@ -160,14 +198,14 @@ impl Decoder {
                                 remaining,
                             )?
                             else {
-                                return Ok(consumed);
+                                return Ok(Progress::NeedInput(consumed));
                             };
                             consumed += n;
                             continue;
                         }
                     }
                     let Some(frame) = frame::decode(rest, DEFAULT_MAX_FRAME_LEN)? else {
-                        return Ok(consumed);
+                        return Ok(Progress::NeedInput(consumed));
                     };
                     match frame.kind {
                         FrameKind::Raw => {

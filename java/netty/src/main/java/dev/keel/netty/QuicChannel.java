@@ -81,6 +81,11 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     /** Register accepted streams on the same child event loops as TCP clients. */
     public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
                                                ChannelHandler initializer, KeelConfig settings) {
+        return acceptor(group, local, initializer, settings, null);
+    }
+
+    public static QuicServer.Acceptor acceptor(EventLoopGroup group, InetSocketAddress local,
+                                               ChannelHandler initializer, KeelConfig settings, ServerMetrics metrics) {
         TerrainHistory history = settings.chunkDeltas() ? new TerrainHistory() : null;
         ClassLoader current = Thread.currentThread().getContextClassLoader();
         ClassLoader loader = current != null ? current : initializer.getClass().getClassLoader();
@@ -90,6 +95,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 return null;
             }
             QuicChannel channel = new QuicChannel(loop, new InetSocketAddress(host, port), local, initializer);
+            if (metrics != null) metrics.attach(channel);
             if (history != null) {
                 history.attach(channel);
             }
@@ -246,19 +252,22 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private void receive(ByteBuf bytes) throws IOException {
         long started = System.nanoTime();
         wireBytesReceived += bytes.readableBytes();
+        ByteBuf plain = decrypt == null ? null : alloc().directBuffer(bytes.readableBytes());
+        try {
+            ByteBuffer input = plain == null ? bytes.nioBuffer() : transform(decrypt, bytes.nioBuffer(), plain);
+            receiveChunk(input, started);
+            while (open && input.hasRemaining()) {
+                receiveChunk(input, System.nanoTime());
+            }
+        } finally {
+            if (plain != null) plain.release();
+        }
+    }
+
+    private void receiveChunk(ByteBuffer input, long started) throws IOException {
         int count;
         try {
-            int length = bytes.readableBytes();
-            if (decrypt == null) {
-                count = session.read(bytes.nioBuffer(), 0, length);
-            } else {
-                ByteBuf plain = alloc().directBuffer(length);
-                try {
-                    count = session.read(transform(decrypt, bytes.nioBuffer(), plain), 0, length);
-                } finally {
-                    plain.release();
-                }
-            }
+            count = session.readChunk(input);
         } finally {
             if (!active) {
                 sendWire(session.pendingWire());

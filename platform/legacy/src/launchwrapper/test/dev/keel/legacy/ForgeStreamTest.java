@@ -272,6 +272,23 @@ class ForgeStreamTest {
         }
     }
 
+    @Test void largePacketCrossesInnerAndOuterForgeFrames() {
+        EmbeddedChannel server = side(), client = side();
+        try {
+            register(server, client);
+            transfer(client, server);
+            byte[] packet = new byte[(2 << 20) + 19];
+            packet[0] = 1;
+            packet[packet.length - 1] = 42;
+            server.writeOutbound(Unpooled.wrappedBuffer(packet));
+            transfer(server, client);
+            receive(client, packet);
+        } finally {
+            client.finish();
+            server.finish();
+        }
+    }
+
     @Test void compareAgainstVanillaTcp() {
         EmbeddedChannel server = side(), client = side();
         Deflater zip = new Deflater();
@@ -437,7 +454,7 @@ class ForgeStreamTest {
             ServerBootstrap tcp = new ServerBootstrap().group(loops).channel(NioServerSocketChannel.class)
                     .localAddress(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
                     .childHandler(new ChannelInboundHandlerAdapter());
-            Channel bound = LegacyNetwork.bind(tcp).sync().channel();
+            Channel bound = LegacyNetwork.bind(tcp, new Object()).sync().channel();
             try {
                 assertNotNull(TerrainHistory.of(bound),
                         "the launchwrapper listener must expose a terrain history for Forge TCP");

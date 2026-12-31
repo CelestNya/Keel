@@ -173,7 +173,8 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   Bit 13 (`0x2000`) permits [sparse updates](#sparse-updates) with bits 1 and 6.
   Bit 14 permits single Anvil columns with bits 0 and 11. Bit 15 extends
   bit 13 with large and variable-size updates. Bit 16 adds protocol 5
-  tile gzip records with bit 15.
+  tile gzip records with bit 15. Bit 17 enables compact downlink batches.
+  Bit 18 (`0x40000`) enables [clientbound packet fragments](#clientbound-packet-fragments).
   Ignore unknown bits and `ext`.
 
 ## Frames
@@ -203,8 +204,31 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
   Every batch ends with
   a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
   batches can still reference earlier data. Frames therefore have to be decoded
-  strictly in order. The decoder rejects more than 16 MiB of buffered output
-  across batches, including multiple frames delivered by one transport read.
+  strictly in order. The decoder buffers at most 16 MiB of output across batches.
+  Streaming readers drain output at frame boundaries before attempting a batch
+  that may exceed the remaining space. They then resume with the unread input
+  from the same transport read. Paused readers still enforce the buffer limit.
+
+### Clientbound packet fragments
+
+With bit 18 agreed, a server splits a serialized packet of 2 MiB through
+8 MiB inclusive into consecutive records before the vanilla length prepender.
+An escaped multi-byte play ID may add one byte beyond 8 MiB. The total then
+includes the leading escape byte, which the play decoder validates and removes.
+Each record fits a three-byte length. On Forge TCP these are inner packets.
+The client reassembles them immediately after splitting lengths and before
+interpreting any play, terrain or traffic record.
+
+```
+Fragment := id:VarInt(-5) | total:u32 | offset:u32 | bytes
+```
+
+The ID is `fb ff ff ff 0f`. The two integers are big-endian. Offsets start at
+zero and increase by 1 MiB. Each fragment carries exactly the smaller of
+1 MiB and the remaining length. Reject any change in total size, missing or
+repeated offset, interleaved packet or invalid length. Discard incomplete
+data on disconnect. Other sizes, serverbound packets and connections without
+bit 18 retain their existing framing.
 
 ### Compact uplink
 

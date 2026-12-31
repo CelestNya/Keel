@@ -11,6 +11,7 @@ import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.chunk.TerrainHistory;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.QuicChannel;
+import dev.keel.netty.ServerMetrics;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
@@ -108,7 +109,21 @@ public final class LegacyNetwork {
         return KeelSession.active(loginChannel(login)) ? -1 : vanilla;
     }
 
-    public static ChannelFuture bind(ServerBootstrap tcp) {
+    // The command receives MinecraftServer while bind receives NetworkSystem.
+    // Weak keys let a closed integrated server and its listener disappear together.
+    private static final java.util.Map<Object, ServerMetrics> METRICS = new java.util.WeakHashMap<>();
+
+    static synchronized ServerMetrics metrics(Object owner) {
+        return METRICS.computeIfAbsent(owner, ignored -> new ServerMetrics());
+    }
+
+    public static synchronized void linkListener(Object listener, Object server) {
+        METRICS.put(listener, metrics(server));
+    }
+
+    public static ChannelFuture bind(ServerBootstrap tcp, Object listener) {
+        ServerMetrics metrics = metrics(listener);
+        metrics.attach(tcp);
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
         KeelConfig settings = config;
         // Forge TCP and Keel TCP accept on the same listener. Share one history so
@@ -129,7 +144,7 @@ public final class LegacyNetwork {
         ChannelHandler handler = tcp.config().childHandler();
         //?}
         QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
-                new InetSocketAddress(local.getAddress(), udpPort), handler, settings);
+                new InetSocketAddress(local.getAddress(), udpPort), handler, settings, metrics);
         // ModLauncher 8 loads event classes through the context loader. Netty may lazily
         // start its first worker from a JNI callback with a null context loader.
         ClassLoader loader = Thread.currentThread().getContextClassLoader();

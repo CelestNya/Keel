@@ -205,6 +205,19 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                         }
                     };
                 }
+                if (server && method.equals("<init>") && desc.startsWith("(L")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitInsn(int op) {
+                            if (op == RETURN) {
+                                super.visitVarInsn(ALOAD, 0);
+                                super.visitVarInsn(ALOAD, 1);
+                                super.visitMethodInsn(INVOKESTATIC, HOOKS, "linkListener",
+                                        "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
                 boolean bind = server && desc.equals("(Ljava/net/InetAddress;I)V");
                 boolean connect = client && desc.startsWith("(Ljava/net/InetAddress;I");
                 boolean accept = login && (method.equals("func_147326_c") || method.equals("tryAcceptPlayer"));
@@ -215,7 +228,9 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                                 && call.equals("bind") && type.equals("()" + FUTURE))
                                 || (connect && owner.equals(NETTY + "Bootstrap") && call.equals("connect")
                                 && type.equals("(Ljava/net/InetAddress;I)" + FUTURE)))) {
-                            super.visitMethodInsn(INVOKESTATIC, HOOKS, call, "(L" + owner + ";" + type.substring(1), false);
+                            if (bind) super.visitVarInsn(ALOAD, 0);
+                            String args = bind ? "Ljava/lang/Object;)" + FUTURE : type.substring(1);
+                            super.visitMethodInsn(INVOKESTATIC, HOOKS, call, "(L" + owner + ";" + args, false);
                             return;
                         }
                         super.visitMethodInsn(op, owner, call, type, itf);

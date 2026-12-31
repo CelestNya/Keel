@@ -6,12 +6,14 @@ import org.junit.jupiter.api.Test;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,9 +79,20 @@ class NativeSmokeTest {
             assertTrue(connection.stats().udpBytesReceived() > received);
             assertEquals(received, stats.udpBytesReceived(), "A second sample must not change the first");
 
-            NativeBridge.quicClose(client, 0, "done");
+            // Hold the same monitor as writeSession without depending on codec speed.
+            FutureTask<QuicStats> sample = new FutureTask<>(connection::stats);
+            try {
+                synchronized (connection) {
+                    new Thread(sample, "concurrent QUIC stats").start();
+                    assertNotNull(sample.get(5, TimeUnit.SECONDS));
+                }
+            } finally {
+                connection.close();
+            }
             assertEquals("closed: closed locally", events.poll(10, TimeUnit.SECONDS));
-            NativeBridge.quicFree(client);
+            connection.close();
+            assertNull(connection.stats());
+            assertThrows(IllegalStateException.class, () -> connection.send(direct(payload)));
         } finally {
             NativeBridge.quicServerClose(server);
         }

@@ -56,6 +56,7 @@ public final class ConnectionMetrics {
 
     private final Channel channel;
     private final boolean server;
+    private final ServerMetrics owner;
     private final long openedMillis = System.currentTimeMillis();
     private final Map<String, PacketCounter> packets = new ConcurrentHashMap<>();
     private final Map<String, PacketCounter> payloads;
@@ -88,6 +89,7 @@ public final class ConnectionMetrics {
     private ConnectionMetrics(Channel channel, boolean server, boolean compare) {
         this.channel = channel;
         this.server = server;
+        owner = server ? ServerMetrics.of(channel) : null;
         payloads = server ? new ConcurrentHashMap<>() : java.util.Collections.emptyMap();
         network = server ? null : new NetworkTraffic(channel.remoteAddress());
         vanillaRx = compare ? new VanillaTraffic(server ? null : network.vanillaRx) : null;
@@ -131,7 +133,7 @@ public final class ConnectionMetrics {
         ConnectionMetrics metrics = new ConnectionMetrics(channel, server, !server || serverTraffic);
         channel.attr(KEY).set(metrics);
         channel.pipeline().addFirst(HANDLER_NAME, metrics.new Handler());
-        TraceSettings auto = autoTrace;
+        TraceSettings auto = metrics.owner == null ? autoTrace : metrics.owner.opened(metrics);
         if (auto != null) {
             metrics.startTrace(auto);
         }
@@ -143,7 +145,7 @@ public final class ConnectionMetrics {
         return channel == null ? null : channel.attr(KEY).get();
     }
 
-    /** Records every connection measured from now on, or stops doing so for {@code null}. */
+    /** Startup default for clients and newly created servers. Commands use ServerMetrics. */
     public static void setAutoTrace(TraceSettings settings) {
         autoTrace = settings;
     }
@@ -291,6 +293,7 @@ public final class ConnectionMetrics {
     public void startTrace(TraceSettings settings) {
         onEventLoop(() -> {
             closeTrace();
+            if (!channel.isActive()) return;
             try {
                 Files.createDirectories(settings.directory());
                 Path file = settings.directory().resolve(traceFileName());
@@ -314,6 +317,9 @@ public final class ConnectionMetrics {
     public boolean tracing() {
         return tracing;
     }
+
+    /** True for connections accepted by the specified server instance. */
+    public boolean belongsTo(ServerMetrics scope) { return owner != null && owner == scope; }
 
     /** Whether this side accepted the connection. */
     public boolean server() {
@@ -410,7 +416,7 @@ public final class ConnectionMetrics {
         return totals;
     }
 
-    /** Like {@link #aggregate}, plus every connection of that side closed since startup. */
+    /** Like {@link #aggregate}, plus closed standalone connections without a server owner. */
     public static Map<String, long[]> aggregateWithClosed(Collection<ConnectionMetrics> connections, boolean server) {
         Map<String, long[]> totals = aggregate(connections);
         Map<String, long[]> closed = server ? CLOSED_SERVER : CLOSED_CLIENT;
@@ -425,7 +431,7 @@ public final class ConnectionMetrics {
         return totals;
     }
 
-    private void addTo(Map<String, long[]> totals) {
+    void addTo(Map<String, long[]> totals) {
         for (PacketCounter counter : packets.values()) {
             long[] sum = totals.computeIfAbsent(counter.type(), k -> new long[4]);
             sum[0] += counter.sentPackets();
@@ -528,9 +534,13 @@ public final class ConnectionMetrics {
         @Override
         public void channelInactive(ChannelHandlerContext ctx) throws Exception {
             closeTrace();
-            Map<String, long[]> closed = server ? CLOSED_SERVER : CLOSED_CLIENT;
-            synchronized (closed) {
-                addTo(closed);
+            if (owner != null) {
+                owner.closed(ConnectionMetrics.this);
+            } else {
+                Map<String, long[]> closed = server ? CLOSED_SERVER : CLOSED_CLIENT;
+                synchronized (closed) {
+                    addTo(closed);
+                }
             }
             super.channelInactive(ctx);
         }

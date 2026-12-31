@@ -36,6 +36,9 @@ public final class NativeSession implements AutoCloseable {
     /** Compact server-to-client frames, independent of compact uploads. */
     public static final int CAPABILITY_COMPACT_DOWNLINK = 1 << 17;
 
+    /** Split large clientbound packets before Minecraft's 21-bit length prefix. */
+    public static final int CAPABILITY_PACKET_FRAGMENTS = 1 << 18;
+
     private long handle;
 
     private NativeSession(long handle) {
@@ -84,6 +87,17 @@ public final class NativeSession implements AutoCloseable {
      */
     public int read(ByteBuffer src, int offset, int length) throws NativeException {
         return NativeBridge.sessionRead(handle(), src, offset, length);
+    }
+
+    /**
+     * Advances the input position and returns pending output. Drain that output
+     * before continuing with any remaining input. A paused reader that leaves
+     * output pending still gets the strict buffer limit of {@link #read}.
+     */
+    public int readChunk(ByteBuffer input) throws NativeException {
+        int result = NativeBridge.sessionReadChunk(handle(), input, input.position(), input.remaining());
+        input.position(input.limit() + Math.min(result, 0));
+        return result < 0 ? pendingApp() : result;
     }
 
     /** True once the peer hello has been received and validated. */
