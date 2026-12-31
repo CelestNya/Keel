@@ -148,6 +148,9 @@ public final class ConnectionMetrics {
 
     /** Called by the packet encoder hook after a packet was serialized. Event loop only. */
     public void packetSent(String type, ByteBuf buf, int index, int length) {
+        if (server && channel instanceof QuicChannel) {
+            ((QuicChannel) channel).outboundPacket(type, buf, index, length);
+        }
         packet(true, type, buf, index, length);
     }
 

@@ -27,6 +27,7 @@ public final class KeelConfig {
     private final int quicPort;
     private final String congestion;
     private final int resumeGraceSeconds;
+    private final boolean batchSmallWrites;
     private final int quicTimeoutMillis;
     private final int tcpDelayMillis;
     private final boolean chunkCacheEnabled;
@@ -56,6 +57,7 @@ public final class KeelConfig {
         this.congestion = properties.getProperty("quic.congestion",
                 CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT));
         this.resumeGraceSeconds = intValue(properties, "quic.resumeGraceSeconds", 15, 0, 15);
+        batchSmallWrites = Boolean.parseBoolean(properties.getProperty("quic.batchSmallWrites", "true"));
         this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
         this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
         this.chunkCacheEnabled = Boolean.parseBoolean(properties.getProperty("chunkCache.enabled", "true"));
@@ -150,6 +152,8 @@ public final class KeelConfig {
         return resumeGraceSeconds;
     }
 
+    public boolean batchSmallWrites() { return batchSmallWrites; }
+
     /** QUIC head start before racing TCP. An earlier QUIC failure starts TCP immediately. */
     public int tcpDelayMillis() {
         return tcpDelayMillis;
@@ -227,6 +231,7 @@ public final class KeelConfig {
         properties.setProperty("quic.port", Integer.toString(quicPort));
         properties.setProperty("quic.congestion", congestion);
         properties.setProperty("quic.resumeGraceSeconds", Integer.toString(resumeGraceSeconds));
+        properties.setProperty("quic.batchSmallWrites", Boolean.toString(batchSmallWrites));
         properties.setProperty("connect.quicTimeoutMillis", Integer.toString(quicTimeoutMillis));
         properties.setProperty("connect.tcpDelayMillis", Integer.toString(tcpDelayMillis));
         properties.setProperty("chunkCache.enabled", Boolean.toString(chunkCacheEnabled));

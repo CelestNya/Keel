@@ -34,6 +34,8 @@ public final class LegacyPackets {
                 case "S02PacketLoginSuccess": return "login_success_1_7";
                 case "SPacketLoginSuccess": case "SLoginSuccessPacket": case "class_2901": return "game_profile";
                 case "S01PacketJoinGame": case "SPacketJoinGame": case "SJoinGamePacket": case "class_2678": return "login";
+                case "SPacketPlayerPosLook": case "SPlayerPositionLookPacket": case "class_2708": return "player_position";
+                case "SPacketUpdateHealth": case "SUpdateHealthPacket": case "class_2749": return "set_health";
                 case "S07PacketRespawn": case "SPacketRespawn": case "SRespawnPacket": case "class_2724": return "respawn";
                 case "S21PacketChunkData": case "SPacketChunkData": case "SChunkDataPacket": case "class_2672": return "level_chunk_with_light";
                 case "S26PacketMapChunkBulk": return "bulk_chunk";

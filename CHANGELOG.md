@@ -5,6 +5,7 @@
 ### Performance
 
 - Small, repetitive server updates use less bandwidth over QUIC and Keel TCP.
+- On Netty 4.1 and later, QUIC servers group small updates to reduce overhead. Player interactions and knockback take priority. Hosts can disable batching with `quic.batchSmallWrites=false`.
 
 ### Fixed
 

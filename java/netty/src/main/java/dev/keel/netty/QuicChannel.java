@@ -13,8 +13,10 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.AbstractChannel;
 import io.netty.channel.ChannelConfig;
 import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelMetadata;
 import io.netty.channel.ChannelOutboundBuffer;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.DefaultChannelConfig;
 import io.netty.channel.DefaultChannelPromise;
@@ -61,6 +63,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private Cipher decrypt;
     private Cipher encrypt;
     private ScheduledFuture<?> timeout;
+    private Burst burst;
     private boolean writePaused;
     private boolean manualRead;
     private BooleanSupplier claim;
@@ -115,6 +118,10 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         boolean server = local != null;
         try {
             loop.register(this).syncUninterruptibly();
+            if (server && NettyTransport.CAN_GATHER && settings.batchSmallWrites()) {
+                burst = new Burst();
+                pipeline().addFirst("keel_burst", burst);
+            }
             int deadline = server ? 10000 : settings.quicTimeoutMillis();
             timeout = loop.schedule(() -> fail(new IOException("Keel handshake timeout")), deadline,
                     TimeUnit.MILLISECONDS);
@@ -325,6 +332,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             KeelLog.warn(reason + " for " + remote);
             throw new IOException(reason);
         }
+        if (!writePaused && burst != null && out.current() != null && burst.defer(out)) return;
         while (!writePaused && out.current() != null) {
             ByteBuf first = (ByteBuf) out.current();
             if (!first.isReadable()) {
@@ -333,8 +341,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             }
             boolean classify = local != null && bandwidthLimited && supports(NativeSession.CAPABILITY_ADAPTIVE_COMPRESSION);
             boolean terrain = classify && isTerrainRecord(first);
-            // Gather only already flushed writes. Never delay a login write promise
-            // or wait for another tick. A single larger packet can pass through.
+            // Gather only already flushed writes. A single larger packet can pass through.
             int length = first.readableBytes();
             if (first.isDirect() && first.nioBufferCount() == 1 && (out.size() == 1 || length >= GATHER_LIMIT)) {
                 encode(first.nioBuffer(), length, terrain);
@@ -353,6 +360,88 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
                 NettyTransport.writable(out, false);
             }
             NettyTransport.remove(out, length);
+        }
+    }
+
+    // Packet identity is still available here, before compression and framing.
+    void outboundPacket(String type, ByteBuf buf, int index, int length) {
+        if (burst != null) burst.priority.observe(type, buf, index, length);
+    }
+
+    /** A single deadline per burst. The outbound buffer owns all messages and promises. */
+    private final class Burst extends ChannelOutboundHandlerAdapter implements Runnable {
+        private final BurstWindow window = new BurstWindow();
+        private final BurstPriority priority = new BurstPriority();
+        private ScheduledFuture<?> wakeup;
+        private boolean closing, draining, probing;
+        private long probeStart;
+
+        boolean defer(ChannelOutboundBuffer out) {
+            if (closing || draining) return false;
+            boolean immediate = priority.take();
+            if (probing) return false;
+            ConnectionMetrics metrics = ConnectionMetrics.of(QuicChannel.this);
+            boolean eligible = metrics != null && metrics.firstChunkMillis() >= 0
+                    && !metrics.interacting(250) && isWritable()
+                    && ((ByteBuf) out.current()).readableBytes() <= 512
+                    && !NettyTransport.overLimit(out, 4096);
+            long now = System.nanoTime();
+            if (!window.calibrated()) {
+                if (eligible && window.mayProbe(now)) {
+                    probing = true;
+                    probeStart = now;
+                    wakeup = loop.schedule(this, BurstWindow.WAIT_NANOS, TimeUnit.NANOSECONDS);
+                }
+                return false;
+            }
+            if (window.defer(now, out.size(), eligible, immediate)) {
+                if (wakeup == null) {
+                    wakeup = loop.schedule(this, BurstWindow.WAIT_NANOS, TimeUnit.NANOSECONDS);
+                }
+                return true;
+            }
+            cancel();
+            return false;
+        }
+
+        private void cancel() {
+            if (wakeup != null) {
+                wakeup.cancel(false);
+                wakeup = null;
+            }
+        }
+
+        @Override public void run() {
+            wakeup = null;
+            if (probing) {
+                long now = System.nanoTime();
+                window.probeFinished(probeStart, now);
+                probing = open && !closing && !window.calibrated() && window.mayProbe(now);
+                if (probing) {
+                    probeStart = now;
+                    wakeup = loop.schedule(this, BurstWindow.WAIT_NANOS, TimeUnit.NANOSECONDS);
+                }
+                return;
+            }
+            window.expire(System.nanoTime());
+            if (!open || writePaused) return;
+            // flush0 never promotes later, unflushed writes. A timer is not
+            // another arrival and must not start a second wait.
+            draining = true;
+            try {
+                ((QuicUnsafe) unsafe()).flushPending();
+            } finally {
+                draining = false;
+            }
+        }
+
+        @Override public void close(ChannelHandlerContext ctx, ChannelPromise promise) throws Exception {
+            closing = true;
+            if (wakeup != null) {
+                cancel();
+                if (!probing && open && !writePaused) ((QuicUnsafe) unsafe()).flushPending();
+            }
+            ctx.close(promise);
         }
     }
 
@@ -453,6 +542,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     protected void doClose() throws NativeException {
         open = false;
         active = false;
+        if (burst != null) burst.cancel();
         if (!ready.isDone()) {
             ready.tryFailure(new ClosedChannelException());
         }
@@ -472,6 +562,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     private final class QuicUnsafe extends AbstractUnsafe {
+        void flushPending() { flush0(); }
+
         void resumeWrites() {
             // flush() would also promote writes for which the application never flushed.
             flush0();

@@ -108,6 +108,15 @@ class KeelConfigTest {
     }
 
     @Test
+    void serverSmallWriteBatchingCanBeDisabled(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        assertTrue(KeelConfig.load(file).batchSmallWrites());
+        assertTrue(Files.readAllLines(file).contains("quic.batchSmallWrites=true"));
+        Files.write(file, java.util.Collections.singletonList("quic.batchSmallWrites=false"));
+        assertFalse(KeelConfig.load(file).batchSmallWrites());
+    }
+
+    @Test
     void schedulerAndNativeEndpointsUseTheSameControllerCodes() {
         assertEquals(0, CongestionControl.fromName("Cubic").nativeCode());
         assertEquals(1, CongestionControl.fromName("bbr").nativeCode());

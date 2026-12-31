@@ -448,6 +448,52 @@ class QuicChannelTest {
     }
 
     @Test
+    void serverBurstDrainsFlushedBytesOnlyAndPreservesOrder() throws Exception {
+        CompletableFuture<Channel> accepted = new CompletableFuture<>();
+        CompletableFuture<Integer> received = new CompletableFuture<>();
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                ConnectionMetrics.install(channel, true);
+                accepted.complete(channel);
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                int count, value;
+                @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) {
+                    while (data.isReadable()) {
+                        value = value << 8 | data.readUnsignedByte();
+                        if (++count == 4) received.complete(value);
+                    }
+                }
+            })).sync().channel();
+            try {
+                Channel sender = accepted.get(3, TimeUnit.SECONDS);
+                assertNull(client.pipeline().get("keel_burst"));
+                assertNotNull(sender.pipeline().get("keel_burst"));
+                ChannelFuture[] writes = sender.eventLoop().submit(() -> {
+                    ConnectionMetrics.of(sender).packetSent("level_chunk_with_light", Unpooled.EMPTY_BUFFER, 0, 0);
+                    // Bypass the ordinary same-turn consolidator for separate flushes.
+                    ChannelHandlerContext head = sender.pipeline().context("keel_flush");
+                    head.writeAndFlush(Unpooled.buffer().writeByte(1));
+                    head.writeAndFlush(Unpooled.buffer().writeByte(2));
+                    ChannelFuture third = head.writeAndFlush(Unpooled.buffer().writeByte(3));
+                    ChannelFuture fourth = head.write(Unpooled.buffer().writeByte(4));
+                    return new ChannelFuture[]{third, fourth};
+                }).get(3, TimeUnit.SECONDS);
+                assertTrue(writes[0].await(3, TimeUnit.SECONDS));
+                assertTrue(writes[0].isSuccess());
+                assertFalse(writes[1].isDone());
+                sender.flush();
+                assertEquals(0x01020304, received.get(3, TimeUnit.SECONDS).intValue());
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
     void mergesAdjacentFlushesAndDrainsTheLastWriteWithoutAnotherTick() throws Exception {
         CompletableFuture<Long> sent = new CompletableFuture<>();
         CompletableFuture<Integer> received = new CompletableFuture<>();
