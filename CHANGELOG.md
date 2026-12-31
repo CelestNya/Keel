@@ -21,6 +21,7 @@
 - Boolean settings and `quic.congestion` now ignore surrounding whitespace. Invalid boolean values log a warning and remain disabled.
 - Fixed a misleading chunk tracking warning when older versions could not adjust the keepalive timeout.
 - Fixed QUIC disconnects when joining large modpacks such as All the Mods 9.
+- Fixed QUIC binding and connection failures when Java includes a scope ID in an IPv6 address, such as `::%0` on Linux.
 - Fixed QUIC login failures with Krypton, Krypton Reno and Krypton FNP.
 - Fixed `VarInt too big` disconnects when loading terrain with Krypton or its ports, including setups with Packet Fixer.
 - Restored Keel TCP compression with Forgified Fabric API on NeoForge 1.21.1. Keel also skips QUIC probes when Sable uses the game's UDP port.

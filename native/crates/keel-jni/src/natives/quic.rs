@@ -56,25 +56,16 @@ fn parse_socket_addr(host: &str, port: jint) -> Result<SocketAddr> {
     };
 
     if let Some((ip_part, scope)) = literal.split_once('%') {
-        if scope.is_empty()
-            || scope != scope.trim()
-            || scope.contains(['%', '[', ']'])
-            || scope.bytes().any(|b| b.is_ascii_control())
-        {
-            return Err(Error::invalid(format!("not an IP literal: {host}")));
+        // Java resolves named interfaces to indices. Never silently drop an unknown zone.
+        if scope.is_empty() || !scope.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(Error::invalid(format!("invalid IPv6 scope id: {host}")));
         }
         let ip: Ipv6Addr = ip_part
             .parse()
             .map_err(|_| Error::invalid(format!("not an IP literal: {host}")))?;
-        let scope_id = if scope.bytes().all(|b| b.is_ascii_digit()) {
-            scope
-                .parse::<u32>()
-                .map_err(|_| Error::invalid(format!("invalid IPv6 scope id: {host}")))?
-        } else {
-            // Non-numeric zone IDs (such as interface names) cannot be mapped without OS lookups;
-            // Java normalizes scoped Inet6Address instances to their numeric scope ID before JNI.
-            0
-        };
+        let scope_id = scope
+            .parse::<u32>()
+            .map_err(|_| Error::invalid(format!("invalid IPv6 scope id: {host}")))?;
         let scope_id = if ip.is_unspecified() { 0 } else { scope_id };
         return Ok(SocketAddr::V6(SocketAddrV6::new(ip, port, 0, scope_id)));
     }
@@ -332,12 +323,8 @@ mod tests {
             SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 2))
         );
         assert_eq!(
-            parse_socket_addr("fe80::1%eth0", 25565).unwrap(),
-            SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 0))
-        );
-        assert_eq!(
-            parse_socket_addr("[fe80::1%eth0]", 25565).unwrap(),
-            SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 0))
+            parse_socket_addr("[fe80::1%2]", 25565).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(link_local, 25565, 0, 2))
         );
     }
 
@@ -348,6 +335,11 @@ mod tests {
             "127.0.0.1%0",
             "fe80::1%",
             "fe80::1% ",
+            "fe80::1%eth0",
+            "[fe80::1%eth0]",
+            "::1%-1",
+            "::1%+2",
+            "::1%a b",
             "fe80::1%eth0%0",
             "fe80::1%eth0]",
             "fe80::1%4294967296",
