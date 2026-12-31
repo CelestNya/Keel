@@ -23,12 +23,16 @@ Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 
 ## Live statistics
 
-Press **F3 + K** after joining to toggle the traffic HUD. The first row shows
-the active connection. The personal section refreshes once a second and shows
+Press **F3 + K** once for a compact summary, again for the detailed comparison
+and a third time to hide the HUD. The summary shows the connection, session
+duration and total bandwidth. When a vanilla estimate is available, the
+percentage beside Mbps compares recent rates and the percentage beside
+saved or extra bytes compares session totals. QUIC also
+shows latency and packet loss. The personal section refreshes once a second and shows
 a rolling five-second rate. Session totals include traffic while hidden. You can
 rebind `K` under Miscellaneous, or under Debug on 1.21.11 through 26.4.1.
 
-The first table compares the measured stream with an [estimated vanilla
+In detailed mode, the first table compares the measured stream with an [estimated vanilla
 stream](#checking-the-hud-estimate). Download and upload rates use binary
 units such as KiB/s. Bandwidth combines both directions in decimal Mbps.
 The last three rows of this table show session totals. Vanilla TCP shows
@@ -97,10 +101,10 @@ including `status`, require level 4.
 
 On [all supported builds](support.md), a LAN host reads the integrated server's
 immutable snapshot after opening the world to LAN. The server samples once per second. The host sees
-only the server table because the local connection has no network traffic.
+the server summary or the full server table because the local connection has no network traffic.
 This requires no subscription or extra packets. Remote permissions still apply.
 
-Remote operators see a second section on any Keel TCP or QUIC connection that
+In detailed mode, remote operators see a second section on any Keel TCP or QUIC connection that
 negotiated the feed. They need an entry in the server's OP list. Enabling commands
 for all LAN guests does not grant access. If the section is missing, check the
 transport in the first row, confirm both peers have the feature and check the OP list.
@@ -118,7 +122,7 @@ savings from the combined byte totals, so busy connections carry more weight.
 
 The server checks permissions once per second. Only subscribed operators
 receive snapshots, initially on the next check and then about every five
-seconds. Closing the HUD stops updates. Revoking OP clears the section on
+seconds. Leaving detailed mode stops updates. Revoking OP clears the section on
 the next check when the channel is writable. Including the packet ID, a toggle
 uses 6 bytes, a snapshot 61 and a revocation 5. With the one-byte length these
 become 7, 62 and 6 bytes before stream encoding, independent of player count.

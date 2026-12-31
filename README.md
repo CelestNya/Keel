@@ -60,7 +60,7 @@ Keel does not translate between Minecraft versions. Check the release notes for 
 
 ## In-game traffic
 
-Press **F3 + K** to toggle the traffic HUD. Rates are five-second averages. Totals start when you connect. Opening the F3 debug screen temporarily hides the HUD.
+Press **F3 + K** once for a compact summary, again for the detailed comparison and a third time to hide the HUD. Rates are five-second averages. Session totals carry across modes. Opening the F3 debug screen temporarily hides the HUD.
 
 - **Stream** shows bytes after compression and framing. This is the measure used in the ATM10 comparison above.
 - **Network total** estimates IP traffic in both directions. Personal savings equal the estimated vanilla TCP total minus the current network total. UDP payload already includes the QUIC stream, so adding the two would count it twice. [How the estimates work](docs/measurement.md#personal-network-estimates)

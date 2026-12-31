@@ -14,7 +14,11 @@ import java.util.function.ToIntFunction;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TrafficTableTest {
-    private static final TrafficTable.Labels LABELS = (key, args) -> key.substring(key.lastIndexOf('.') + 1);
+    private static final TrafficTable.Labels LABELS = (key, args) -> {
+        if ("keel.traffic.compact_saved".equals(key)) return "Saved " + args[0];
+        if ("keel.traffic.compact_extra".equals(key)) return "Extra " + args[0];
+        return key.substring(key.lastIndexOf('.') + 1);
+    };
 
     private static TrafficWindow window(long start, long end) {
         TrafficWindow window = new TrafficWindow();
@@ -92,7 +96,7 @@ class TrafficTableTest {
             try {
                 KeelSession.activate(ch, 0);
                 ConnectionMetrics metrics = ConnectionMetrics.install(ch, false);
-                TrafficMonitor monitor = new TrafficMonitor();
+                TrafficMonitor monitor = new TrafficMonitor(TrafficMonitor.Mode.DETAILED);
                 monitor.sample(metrics, false, 1000);
                 for (int i = 1; i <= 10; i++) {
                     metrics.packetReceived("block_update", Unpooled.EMPTY_BUFFER, 0, 23);
@@ -159,7 +163,7 @@ class TrafficTableTest {
         assertEquals(5, table.size());
     }
 
-    @Test void tcpHudShowsMeasuredPayloadAndEstimatedNetworkForBothModes() {
+    @Test void tcpHudCyclesImmediatelyWithoutResettingSamples() {
         for (boolean optimized : new boolean[]{false, true}) {
             EmbeddedChannel ch = new EmbeddedChannel();
             try {
@@ -170,9 +174,31 @@ class TrafficTableTest {
                 metrics.packetReceived("test", Unpooled.EMPTY_BUFFER, 0, 99);
                 ch.writeInbound(Unpooled.wrappedBuffer(new byte[50]));
                 monitor.sample(metrics, false, 2000);
-                monitor.layout(LABELS, metrics);
                 TrafficTable table = monitor.table();
+                assertEquals(TrafficMonitor.Mode.OFF, monitor.mode());
+                monitor.layout(LABELS, metrics);
+                assertEquals(0, table.size());
+
+                monitor.cycleMode();
+                assertEquals(TrafficMonitor.Mode.COMPACT, monitor.mode());
+                monitor.layout(LABELS, metrics, new ServerTraffic.Snapshot(2, 1, 80, 120, 100, 300, 500, 1000));
+                assertEquals(optimized ? 3 : 2, table.size());
+                assertEquals(optimized ? "Keel TCP" : "Vanilla TCP", table.row(0).cell(0));
+                assertEquals("network_bandwidth", table.row(1).cell(0));
+                assertEquals(optimized ? "0.001 Mbps (Saved 27.8%)" : "0.001 Mbps", table.row(1).cell(1));
+                if (optimized) {
+                    assertEquals("total_saved", table.row(2).cell(0));
+                    assertEquals("50 B (Saved 27.8%)", table.row(2).cell(1));
+                }
+                table.measure(String::length);
+                assertTrue(table.row(1).x(1) > table.row(1).x(0) + table.row(1).cell(0).length());
+
+                monitor.cycleMode();
+                assertEquals(TrafficMonitor.Mode.DETAILED, monitor.mode());
+                assertEquals(0, table.size());
+                monitor.layout(LABELS, metrics);
                 int header = optimized ? 9 : 10;
+                assertEquals("0.001 Mbps", table.row(header + 2).cell(2));
                 assertEquals("tcp_payload", table.row(header - 1).cell(0));
                 assertEquals(optimized ? "Keel TCP" : "vanilla_tcp", table.row(header).cell(2));
                 assertEquals("80 B/s", table.row(header + 1).cell(2));
@@ -185,6 +211,14 @@ class TrafficTableTest {
                 monitor.layout(LABELS, metrics);
                 assertEquals("0 B/s", table.row(header + 1).cell(2));
                 assertEquals("130 B", table.row(header + 4).cell(2));
+                monitor.cycleMode();
+                assertEquals(TrafficMonitor.Mode.OFF, monitor.mode());
+                assertEquals(0, table.size());
+                monitor.cycleMode();
+                assertEquals(TrafficMonitor.Mode.COMPACT, monitor.mode());
+                monitor.layout(LABELS, metrics);
+                assertEquals("0.000 Mbps", table.row(1).cell(1));
+                if (optimized) assertEquals("50 B (Saved 27.8%)", table.row(2).cell(1));
             } finally {
                 ch.finishAndReleaseAll();
             }
@@ -209,10 +243,17 @@ class TrafficTableTest {
         TrafficMonitor monitor = new TrafficMonitor();
         TrafficTable table = monitor.table();
         monitor.sample(null, true, 0);
+        monitor.cycleMode();
         monitor.layout(LABELS, null);
         assertEquals("Keel: local", table.row(0).cell(0));
 
         ServerTraffic.Snapshot snapshot = new ServerTraffic.Snapshot(2, 1, 80, 120, 100, 300, 500, 1000);
+        monitor.layout(LABELS, null, snapshot);
+        assertEquals(3, table.size());
+        assertEquals("server", table.row(0).cell(0));
+        assertEquals("0.004 Mbps (Saved 50.0%)", table.row(1).cell(1));
+        assertEquals("200 B (Saved 50.0%)", table.row(2).cell(1));
+        monitor.cycleMode();
         monitor.layout(LABELS, null, snapshot);
         assertEquals(7, table.size());
         assertEquals("server", table.row(0).cell(0));
@@ -227,6 +268,25 @@ class TrafficTableTest {
         monitor.sample(null, false, 1000);
         monitor.layout(LABELS, null, snapshot);
         assertEquals("Keel: waiting", table.row(0).cell(0));
+    }
+
+    @Test void compactSavingsCompareRateAndTotalIndependentlyAndSkipUndefinedPercentages() {
+        TrafficTable table = new TrafficTable();
+        table.server(LABELS, new ServerTraffic.Snapshot(1, 1, 50, 75, 80, 20, 750, 1000), true);
+        assertEquals("0.006 Mbps (Saved 25.0%)", table.row(1).cell(1));
+        assertEquals(0xff55ff55, table.row(1).color(1));
+        assertEquals("extra", table.row(2).cell(0));
+        assertEquals("25 B (Extra 25.0%)", table.row(2).cell(1));
+        assertEquals(0xffffaa00, table.row(2).color(1));
+        table.clear();
+        table.server(LABELS, new ServerTraffic.Snapshot(1, 1, 50, 25, 80, 20, 1500, 1000), true);
+        assertEquals("0.012 Mbps (Extra 50.0%)", table.row(1).cell(1));
+        assertEquals(0xffffaa00, table.row(1).color(1));
+        assertEquals("25 B (Saved 25.0%)", table.row(2).cell(1));
+        table.clear();
+        table.server(LABELS, new ServerTraffic.Snapshot(0, 0, 0, 0, 0, 0, 0, 0), true);
+        assertEquals("0.000 Mbps", table.row(1).cell(1));
+        assertEquals("0 B", table.row(2).cell(1));
     }
 
     @Test void serverSectionAppendsWeightedSavingsToThePersonalTable() {
@@ -312,7 +372,7 @@ class TrafficTableTest {
     }
 
     @Test void fallbackAndLocalSessionsDoNotClaimSavings() {
-        TrafficMonitor monitor = new TrafficMonitor();
+        TrafficMonitor monitor = new TrafficMonitor(TrafficMonitor.Mode.DETAILED);
         monitor.sample(null, true, 1000);
         monitor.layout(LABELS, null);
         TrafficTable table = monitor.table();
@@ -338,6 +398,8 @@ class TrafficTableTest {
             monitor.sample(a, false, 1000);
             first.writeInbound(Unpooled.wrappedBuffer(new byte[500]));
             monitor.sample(a, false, 2000);
+            monitor.cycleMode();
+            monitor.cycleMode();
             monitor.layout(LABELS, a);
             assertEquals("500 B/s", monitor.table().row(2).cell(2));
             monitor.sample(a, false, 2001);

@@ -10,7 +10,7 @@
 
 ### Changed
 
-- Keel no longer adds network statistics to the F3 debug screen. Press F3 + K to check your connection in the traffic HUD.
+- Keel no longer adds network statistics to the F3 debug screen. Press F3 + K once for a compact traffic summary, twice for the detailed HUD and a third time to hide it.
 
 ### Performance
 

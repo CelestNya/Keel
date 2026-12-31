@@ -17,9 +17,9 @@ public final class LegacyHud {
     private final Field font;
     private final Method key, singleplayer;
     private final Field debug, hidden, screen;
-    private final TrafficMonitor monitor = new TrafficMonitor();
+    private final TrafficMonitor monitor = new TrafficMonitor(Boolean.getBoolean("keel.hud")
+            ? TrafficMonitor.Mode.DETAILED : TrafficMonitor.Mode.OFF);
     private LegacyPanel panel;
-    private boolean visible = Boolean.getBoolean("keel.hud");
     private boolean shown;
     private ServerTraffic.Snapshot server;
     private Method integrated, published, playerList;
@@ -139,7 +139,7 @@ public final class LegacyHud {
             *///?} else {
             if (!(boolean) hud.key.invoke(hud.combo, code, scan)) return false;
             //?}
-            if (!repeat) hud.visible = !hud.visible;
+            if (!repeat) hud.monitor.cycleMode();
             return true;
         } catch (ReflectiveOperationException error) {
             KeelLog.error("Could not read Keel debug binding", error);
@@ -181,8 +181,8 @@ public final class LegacyHud {
         long now = System.nanoTime() / 1000000;
         boolean local = m == null && (boolean) singleplayer.invoke(game);
         monitor.sample(m, local, now);
-        boolean display = visible && !debugOn && screen.get(game) == null;
-        ServerTraffic.Snapshot next = m != null ? m.serverTraffic(display)
+        boolean display = monitor.mode() != TrafficMonitor.Mode.OFF && !debugOn && screen.get(game) == null;
+        ServerTraffic.Snapshot next = m != null ? m.serverTraffic(display && monitor.mode() == TrafficMonitor.Mode.DETAILED)
                 : local && display ? hostTraffic() : null;
         if (server != next) {
             server = next;

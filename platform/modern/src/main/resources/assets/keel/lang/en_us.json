@@ -16,6 +16,8 @@
   "keel.traffic.estimate": "Vanilla est.",
   "keel.traffic.actual": "Measured",
   "keel.traffic.saved": "Saved",
+  "keel.traffic.compact_saved": "Saved %s",
+  "keel.traffic.compact_extra": "Extra %s",
   "keel.traffic.download": "Download",
   "keel.traffic.upload": "Upload",
   "keel.traffic.bandwidth": "Stream Mbps",

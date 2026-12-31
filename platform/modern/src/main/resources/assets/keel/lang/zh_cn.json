@@ -16,6 +16,8 @@
   "keel.traffic.estimate": "原版预估",
   "keel.traffic.actual": "当前实测",
   "keel.traffic.saved": "节省率",
+  "keel.traffic.compact_saved": "省 %s",
+  "keel.traffic.compact_extra": "增 %s",
   "keel.traffic.download": "下载速率",
   "keel.traffic.upload": "上传速率",
   "keel.traffic.bandwidth": "数据流带宽",

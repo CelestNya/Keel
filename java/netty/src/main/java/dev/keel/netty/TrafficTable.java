@@ -58,7 +58,8 @@ public final class TrafficTable {
 
     public void layout(Labels labels, ConnectionMetrics metrics, QuicStats path,
                        TrafficWindow rx, TrafficWindow tx, TrafficWindow vanillaRx, TrafficWindow vanillaTx,
-                       double udpRate, long udpBytes, TrafficWindow network, TrafficWindow vanillaNetwork) {
+                       double udpRate, long udpBytes, TrafficWindow network, TrafficWindow vanillaNetwork,
+                       boolean compact) {
         String duration = TrafficFormat.duration(System.currentTimeMillis() - metrics.openedMillis());
         String transport = metrics.quic() != null ? "Keel (QUIC)" : metrics.transport();
         rows.add(new Row(0xFFFFFFFF, transport, labels.get("keel.traffic.session", duration)
@@ -68,9 +69,21 @@ public final class TrafficTable {
                     labels.get("keel.traffic.loss", TrafficFormat.percent(path.lostPackets(), path.sentPackets()))));
         }
         boolean compare = metrics.optimized();
-        streams(labels, compare, rx, tx, vanillaRx, vanillaTx);
         boolean quic = metrics.quic() != null;
-        if (metrics.network() != null && (!quic || path != null)) {
+        boolean hasNetwork = metrics.network() != null && (!quic || path != null);
+        if (compact) {
+            if (hasNetwork) {
+                compactBandwidth(labels, "network_bandwidth", compare ? vanillaNetwork.rate() : 0, network.rate());
+                networkSavings(labels, compare, network, vanillaNetwork, rx.bytes() + tx.bytes(),
+                        vanillaRx.bytes() + vanillaTx.bytes(), true);
+            } else {
+                compactBandwidth(labels, "bandwidth", compare ? vanillaRx.rate() + vanillaTx.rate() : 0,
+                        rx.rate() + tx.rate());
+            }
+            return;
+        }
+        streams(labels, compare, rx, tx, vanillaRx, vanillaTx);
+        if (hasNetwork) {
             rows.add(new Row(MUTED, labels.get(quic ? "keel.traffic.udp" : "keel.traffic.tcp_payload",
                     TrafficFormat.rate(quic ? udpRate : rx.rate() + tx.rate())),
                     labels.get("keel.traffic.payload_total", TrafficFormat.bytes(quic ? udpBytes : rx.bytes() + tx.bytes()))));
@@ -98,8 +111,13 @@ public final class TrafficTable {
         add(labels, "overhead_total", vanilla.bytes() - baselineBytes, current.bytes() - streamBytes,
                 compare, TrafficFormat::bytes).gap = TOTALS_GAP;
         add(labels, "network_total", vanilla.bytes(), current.bytes(), compare, TrafficFormat::bytes);
+        networkSavings(labels, compare, current, vanilla, streamBytes, baselineBytes, false);
+    }
+
+    private void networkSavings(Labels labels, boolean compare, TrafficWindow current, TrafficWindow vanilla,
+                                long streamBytes, long baselineBytes, boolean compact) {
         if (compare && vanilla.bytes() > 0 && vanilla.bytes() >= baselineBytes && current.bytes() >= streamBytes) {
-            savings(labels, vanilla.bytes() - current.bytes(), "keel.traffic.total_saved", "keel.traffic.total_extra");
+            savings(labels, vanilla.bytes(), current.bytes(), compact, "keel.traffic.total_saved", "keel.traffic.total_extra");
         }
     }
 
@@ -119,21 +137,40 @@ public final class TrafficTable {
 
     /** Append the operator section to the measured client session. */
     public void server(Labels labels, ServerTraffic.Snapshot stats) {
+        server(labels, stats, false);
+    }
+
+    void server(Labels labels, ServerTraffic.Snapshot stats, boolean compact) {
         Row title = new Row(0xFFFFFFFF, labels.get("keel.traffic.server", stats.optimized, stats.online));
         title.gap = SECTION_GAP;
         rows.add(title);
-        header(labels, true);
-        add(labels, "bandwidth", stats.vanillaRate, stats.rate, true, TrafficTable::mbps);
-        add(labels, "server_rx", stats.vanillaRx, stats.rx, true, TrafficFormat::bytes);
-        add(labels, "server_tx", stats.vanillaTx, stats.tx, true, TrafficFormat::bytes);
         long baseline = stats.vanillaRx + stats.vanillaTx;
         long total = stats.rx + stats.tx;
-        add(labels, "total", baseline, total, true, TrafficFormat::bytes);
-        savings(labels, baseline - total, "keel.traffic.reduced", "keel.traffic.extra");
+        if (compact) {
+            compactBandwidth(labels, "bandwidth", stats.vanillaRate, stats.rate);
+        } else {
+            header(labels, true);
+            add(labels, "bandwidth", stats.vanillaRate, stats.rate, true, TrafficTable::mbps);
+            add(labels, "server_rx", stats.vanillaRx, stats.rx, true, TrafficFormat::bytes);
+            add(labels, "server_tx", stats.vanillaTx, stats.tx, true, TrafficFormat::bytes);
+            add(labels, "total", baseline, total, true, TrafficFormat::bytes);
+        }
+        savings(labels, baseline, total, compact, "keel.traffic.reduced", "keel.traffic.extra");
     }
 
     private static String mbps(double value) {
         return String.format(Locale.ROOT, "%.3f Mbps", value * 8 / 1_000_000);
+    }
+
+    private void compactBandwidth(Labels labels, String key, double baseline, double rate) {
+        int color = baseline <= 0 || baseline == rate ? TEXT : rate > baseline ? EXTRA : ACCENT;
+        rows.add(new Row(color, labels.get("keel.traffic." + key), mbps(rate) + compactChange(labels, baseline, rate)));
+    }
+
+    private static String compactChange(Labels labels, double baseline, double actual) {
+        if (baseline <= 0) return "";
+        String key = actual > baseline ? "keel.traffic.compact_extra" : "keel.traffic.compact_saved";
+        return " (" + labels.get(key, percent(Math.abs(baseline - actual), baseline)) + ")";
     }
 
     private void header(Labels labels, boolean compare) {
@@ -141,17 +178,22 @@ public final class TrafficTable {
                 labels.get("keel.traffic.actual"), compare ? labels.get("keel.traffic.saved") : ""));
     }
 
-    private void savings(Labels labels, long delta, String saved, String extra) {
-        rows.add(new Row(delta < 0 ? EXTRA : ACCENT, labels.get(delta < 0 ? extra : saved),
-                TrafficFormat.bytes(Math.abs(delta))));
+    private void savings(Labels labels, long baseline, long total, boolean compact, String saved, String extra) {
+        long delta = baseline - total;
+        String value = TrafficFormat.bytes(Math.abs(delta));
+        if (compact) value += compactChange(labels, baseline, total);
+        rows.add(new Row(delta < 0 ? EXTRA : ACCENT, labels.get(delta < 0 ? extra : saved), value));
+    }
+
+    private static String percent(double delta, double baseline) {
+        return String.format(Locale.ROOT, "%.1f%%", delta * 100 / baseline);
     }
 
     private Row add(Labels labels, String label, double estimate, double actual, boolean compare,
                      DoubleFunction<String> format) {
         // Stream writes may still be queued when the QUIC path is sampled.
         // A negative difference cannot identify the cost of protocol headers.
-        String saving = !compare ? "" : estimate <= 0 || actual < 0 ? "-"
-                : String.format(Locale.ROOT, "%.1f%%", (estimate - actual) * 100 / estimate);
+        String saving = !compare ? "" : estimate <= 0 || actual < 0 ? "-" : percent(estimate - actual, estimate);
         Row row = new Row(actual == estimate || estimate <= 0 || actual < 0 ? TEXT : actual > estimate ? EXTRA : ACCENT,
                 labels.get("keel.traffic." + label), !compare ? "" : estimate < 0 ? "-" : format.apply(estimate),
                 actual < 0 ? "-" : format.apply(actual), saving);
