@@ -145,11 +145,15 @@ class TrafficTableTest {
         TrafficTable.Labels values = (key, args) -> args.length == 0 ? key : key + " " + args[0];
         table.network(values, "IPv6", "QUIC", true, window(0, 750), window(0, 1000),
                 600, 600, 900, 900);
-        assertEquals("keel.traffic.total_saved 250 B", table.row(5).cell(0));
+        assertEquals("keel.traffic.total_saved", table.row(5).cell(0));
+        assertEquals("250 B", table.row(5).cell(1));
+        assertEquals(0xff55ff55, table.row(5).color(1));
         table.clear();
         table.network(values, "IPv6", "QUIC", true, window(0, 1100), window(0, 1000),
                 600, 600, 900, 900);
-        assertEquals("keel.traffic.total_extra 100 B", table.row(5).cell(0));
+        assertEquals("keel.traffic.total_extra", table.row(5).cell(0));
+        assertEquals("100 B", table.row(5).cell(1));
+        assertEquals(0xffffaa00, table.row(5).color(1));
         assertEquals(0xffffaa00, table.row(5).color(0));
         table.clear();
         table.network(values, "IPv6", "QUIC", true, window(0, 500), window(0, 1000),
@@ -240,6 +244,49 @@ class TrafficTableTest {
         assertEquals("50.0%", table.row(12).cell(3));
         assertEquals("reduced", table.row(13).cell(0));
         assertTrue(table.scale(320, 120) < 1);
+    }
+
+    @Test void alignSummaryValuesAndSeparateRatesFromSessionTotals() {
+        TrafficTable table = new TrafficTable();
+        table.streams(LABELS, true, window(0, 10), window(0, 20), window(0, 20), window(0, 40));
+        table.network(LABELS, "IPv6", "QUIC", true, window(0, 80), window(0, 200), 30, 30, 60, 60);
+        table.server(LABELS, new ServerTraffic.Snapshot(2, 1, 80, 120, 100, 300, 500, 1000));
+        table.measure(String::length);
+        assertEquals(TrafficTable.LINE, table.row(3).y() - table.row(2).y());
+        assertEquals(TrafficTable.LINE + 2, table.row(4).y() - table.row(3).y());
+        assertEquals(TrafficTable.LINE + 2, table.row(10).y() - table.row(9).y());
+        assertEquals(TrafficTable.LINE + 3, table.row(13).y() - table.row(12).y());
+        for (int i = 0; i < table.size(); i++) assertEquals(table.row(0).width(), table.row(i).width());
+        for (int i : new int[]{12, 19}) {
+            TrafficTable.Row summary = table.row(i);
+            assertEquals(2, summary.columns());
+            assertEquals(table.row(12).width(), summary.width());
+            assertEquals(summary.width() + 4, summary.x(1) + summary.cell(1).length());
+        }
+    }
+
+    @Test void longVanillaNoticeKeepsTheOnlyVisibleValueColumnAtTheRightEdge() {
+        TrafficTable table = new TrafficTable();
+        table.streams((key, args) -> key.endsWith(".tcp") ? "A longer localized vanilla connection notice" : "x",
+                false, window(0, 10), window(0, 20), window(0, 10), window(0, 20));
+        table.measure(String::length);
+        TrafficTable.Row value = table.row(1);
+        assertEquals(table.row(7).width(), value.width());
+        assertEquals(value.width() + 4, value.x(2) + value.cell(2).length());
+        table.measure(s -> 2 * s.length());
+        assertEquals(value.width() + 4, value.x(2) + 2 * value.cell(2).length());
+    }
+
+    @Test void commonRateAndSavingsChangesKeepColumnsInPlace() {
+        TrafficTable table = new TrafficTable();
+        int width = 0;
+        for (long bytes : new long[]{0, 125, 4096, 110000}) {
+            table.clear();
+            table.streams(LABELS, true, window(0, bytes), window(0, 0), window(0, 125000), window(0, 0));
+            table.measure(String::length);
+            if (bytes == 0) width = table.row(0).width();
+            assertEquals(width, table.row(0).width());
+        }
     }
 
     @Test void alignVariableWidthDigitsAndFitSmallWindows() {

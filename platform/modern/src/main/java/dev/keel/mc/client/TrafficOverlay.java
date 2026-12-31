@@ -116,16 +116,15 @@ public final class TrafficOverlay {
         for (int r = 0; r < table.size(); r++) {
             TrafficTable.Row row = table.row(r);
             int y = row.y();
-            graphics.fill(2, y - 1, 6 + row.width(), y + TrafficTable.LINE - 1, TrafficTable.BACKGROUND);
             for (int i = 0; i < row.columns(); i++) {
                 String text = row.cell(i);
                 if (text.isEmpty()) continue;
                 int x = row.x(i);
                 int color = row.color(i);
                 //? if extracthud {
-                /*graphics.text(font, text, x, y, color, false);
+                /*graphics.text(font, text, x, y, color, true);
                 *///?} else {
-                graphics.drawString(font, text, x, y, color, false);
+                graphics.drawString(font, text, x, y, color, true);
                 //?}
             }
         }
