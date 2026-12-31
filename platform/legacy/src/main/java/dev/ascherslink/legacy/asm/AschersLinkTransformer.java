@@ -30,6 +30,7 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
     private static final String SH = "dev/ascherslink/legacy/hook/ServerHooks";
     private static final String CH = "dev/ascherslink/legacy/hook/ConnectHooks";
     private static final String AR = "dev/ascherslink/legacy/hook/AutoReconnect";
+    private static final String FH = "dev/ascherslink/legacy/hook/FrameHooks";
     private static final String PH = "dev/ascherslink/legacy/hook/PacingHook";
     private static final String LGH = "dev/ascherslink/legacy/gui/LanGuiHelper";
     private static final String SFH = "dev/ascherslink/legacy/gui/ServerFormHooks";
@@ -69,6 +70,8 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.network.NetworkManager$2":
             case "net.minecraft.network.NetworkSystem$1":
             case "net.minecraft.network.NetworkManager":
+            case "net.minecraft.util.MessageSerializer2":
+            case "net.minecraft.util.MessageDeserializer2":
             case "net.minecraft.command.ServerCommandManager":
             case "net.minecraft.client.multiplayer.GuiConnecting":
             case "net.minecraft.client.network.NetHandlerPlayClient":
@@ -95,6 +98,8 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.network.NetworkSystem$1":
                 hookChannelInit(cn); break;
             case "net.minecraft.network.NetworkManager": hookNetworkManager(cn); break;
+            case "net.minecraft.util.MessageSerializer2": hookFrameLength(cn, true); break;
+            case "net.minecraft.util.MessageDeserializer2": hookFrameLength(cn, false); break;
             case "net.minecraft.command.ServerCommandManager": hookCommandManager(cn); break;
             case "net.minecraft.client.multiplayer.GuiConnecting": hookGuiConnecting(cn); break;
             case "net.minecraft.client.network.NetHandlerPlayClient": hookPlayClient(cn); break;
@@ -217,6 +222,54 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Vanilla 1.7.10 reads/writes a single length prefix with at most 3 VarInt bytes (~2 MiB frames).
+     * On plain fallback TCP connections widen this to 5 bytes (8 MiB cap, NetFix compatibility).
+     * Keel sessions keep their own framing; if a vanilla codec is still on such a pipeline it retains
+     * the 3-byte budget. Both directions also enforce the 8 MiB frame cap before allocating.
+     */
+    private static void hookFrameLength(ClassNode cn, boolean encoder) {
+        String desc = encoder
+                ? "(Lio/netty/channel/ChannelHandlerContext;Lio/netty/buffer/ByteBuf;Lio/netty/buffer/ByteBuf;)V"
+                : "(Lio/netty/channel/ChannelHandlerContext;Lio/netty/buffer/ByteBuf;Ljava/util/List;)V";
+        MethodNode m = AsmHooks.findMethod(cn, encoder ? "encode" : "decode", desc);
+        if (m == null) return;
+        // Every fixed 3-byte prefix literal in these two methods is either the array size, the
+        // serializer's width guard, or its error message; all become connection-aware.
+        java.util.List<AbstractInsnNode> widthSites = new java.util.ArrayList<>();
+        for (AbstractInsnNode n = m.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (n.getOpcode() == ICONST_3) widthSites.add(n);
+        }
+        for (AbstractInsnNode site : widthSites) {
+            m.instructions.insertBefore(site, AsmHooks.ins(
+                    new VarInsnNode(ALOAD, 1),
+                    new MethodInsnNode(INVOKESTATIC, FH, "maxLengthBytes",
+                            "(Lio/netty/channel/ChannelHandlerContext;)I", false)));
+            m.instructions.remove(site);
+        }
+        // Cap the measured payload (encoder) or parsed declared length (decoder) right after its
+        // local variable is stored, before any buffer allocation follows the length.
+        for (AbstractInsnNode n = m.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (!(n instanceof MethodInsnNode)) continue;
+            MethodInsnNode mi = (MethodInsnNode) n;
+            boolean measured = encoder
+                    ? mi.getOpcode() == INVOKEVIRTUAL && mi.owner.equals("io/netty/buffer/ByteBuf")
+                            && mi.name.equals("readableBytes") && mi.desc.equals("()I")
+                    : mi.getOpcode() == INVOKEVIRTUAL && mi.owner.equals("net/minecraft/network/PacketBuffer")
+                            && mi.name.equals("func_150792_a") && mi.desc.equals("()I");
+            if (!measured) continue;
+            AbstractInsnNode next = mi.getNext();
+            while (next != null && next.getOpcode() < 0) next = next.getNext();
+            if (next instanceof VarInsnNode && next.getOpcode() == ISTORE) {
+                int slot = ((VarInsnNode) next).var;
+                m.instructions.insert(next, AsmHooks.ins(
+                        new VarInsnNode(ILOAD, slot),
+                        new MethodInsnNode(INVOKESTATIC, FH, encoder ? "checkOutbound" : "checkInbound", "(I)V", false)));
+            }
+            break;
         }
     }
 
