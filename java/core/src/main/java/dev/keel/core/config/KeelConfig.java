@@ -1,5 +1,7 @@
 package dev.keel.core.config;
 
+import dev.keel.core.log.KeelLog;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,7 +22,6 @@ import java.util.Set;
 public final class KeelConfig {
     /** Configuration with every option at its default value. */
     public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
-    public static final KeelConfig LEGACY_DEFAULTS = DEFAULTS;
 
     private final boolean quicEnabled;
     private final boolean tcpEnabled;
@@ -51,28 +52,28 @@ public final class KeelConfig {
     private final int traceMaxMegabytes;
 
     private KeelConfig(Properties properties) {
-        this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
-        this.tcpEnabled = Boolean.parseBoolean(properties.getProperty("tcp.enabled", "true"));
+        this.quicEnabled = booleanValue(properties, "quic.enabled", true);
+        this.tcpEnabled = booleanValue(properties, "tcp.enabled", true);
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
         this.congestion = properties.getProperty("quic.congestion",
-                CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT));
+                CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT)).trim();
         this.resumeGraceSeconds = intValue(properties, "quic.resumeGraceSeconds", 15, 0, 15);
-        batchSmallWrites = Boolean.parseBoolean(properties.getProperty("quic.batchSmallWrites", "true"));
+        batchSmallWrites = booleanValue(properties, "quic.batchSmallWrites", true);
         this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
         this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
-        this.chunkCacheEnabled = Boolean.parseBoolean(properties.getProperty("chunkCache.enabled", "true"));
-        this.chunkDeltas = Boolean.parseBoolean(properties.getProperty("chunkCache.delta", "true"));
-        this.persistentChunks = Boolean.parseBoolean(properties.getProperty("chunkCache.persistent", "true"));
-        this.prioritizeChunks = Boolean.parseBoolean(properties.getProperty("chunks.prioritize", "true"));
-        flightDeferral = Boolean.parseBoolean(properties.getProperty("chunks.flightDeferral", "true"));
-        interactionAware = Boolean.parseBoolean(properties.getProperty("chunks.interactionAware", "true"));
+        this.chunkCacheEnabled = booleanValue(properties, "chunkCache.enabled", true);
+        this.chunkDeltas = booleanValue(properties, "chunkCache.delta", true);
+        this.persistentChunks = booleanValue(properties, "chunkCache.persistent", true);
+        this.prioritizeChunks = booleanValue(properties, "chunks.prioritize", true);
+        flightDeferral = booleanValue(properties, "chunks.flightDeferral", true);
+        interactionAware = booleanValue(properties, "chunks.interactionAware", true);
         interactionHoldMillis = intValue(properties, "chunks.interactionHoldMillis", 500, 50, 3000);
         targetQueueMillis = intValue(properties, "chunks.targetQueueMillis", 40, 10, 200);
-        heightmaps = Boolean.parseBoolean(properties.getProperty("chunkCache.heightmaps", "true"));
-        chunkRetention = Boolean.parseBoolean(properties.getProperty("chunkCache.retention", "true"));
-        adaptiveCompression = Boolean.parseBoolean(properties.getProperty("compression.adaptive", "false"));
-        this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
-        regionalOffers = Boolean.parseBoolean(properties.getProperty("chunkCache.regionalOffers", "true"));
+        heightmaps = booleanValue(properties, "chunkCache.heightmaps", true);
+        chunkRetention = booleanValue(properties, "chunkCache.retention", true);
+        adaptiveCompression = booleanValue(properties, "compression.adaptive", false);
+        this.playCompression = booleanValue(properties, "compression.play", true);
+        regionalOffers = booleanValue(properties, "chunkCache.regionalOffers", true);
         Set<String> channels = new LinkedHashSet<>();
         for (String entry : properties.getProperty("payloadCache.channels", "").split(",")) {
             String name = entry.trim();
@@ -85,22 +86,13 @@ public final class KeelConfig {
         this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
         this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
         this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
-        this.traceEnabled = Boolean.parseBoolean(properties.getProperty("trace.enabled", "false"));
+        this.traceEnabled = booleanValue(properties, "trace.enabled", false);
         this.traceMaxMegabytes = intValue(properties, "trace.maxMegabytes", 512, 1, 65536);
     }
 
     /** Loads {@code file}, writing a file with defaults first if it does not exist. */
     public static KeelConfig load(Path file) throws IOException {
-        return load(file, DEFAULTS);
-    }
-
-    /** Keep explicit compression settings when upgrading an existing Java 8 installation. */
-    public static KeelConfig loadLegacy(Path file) throws IOException {
-        return load(file, LEGACY_DEFAULTS);
-    }
-
-    private static KeelConfig load(Path file, KeelConfig defaults) throws IOException {
-        Properties properties = defaults.toProperties();
+        Properties properties = new Properties();
         if (Files.exists(file)) {
             try (InputStream in = Files.newInputStream(file)) {
                 properties.load(in);
@@ -108,23 +100,10 @@ public final class KeelConfig {
         } else {
             Files.createDirectories(file.getParent());
             try (OutputStream out = Files.newOutputStream(file)) {
-                properties.store(out, "Keel configuration");
+                DEFAULTS.toProperties().store(out, "Keel configuration");
             }
         }
         return new KeelConfig(properties);
-    }
-
-    /** For protocols that support stream compression but have different packet layouts. */
-    public KeelConfig streamOnly() {
-        Properties properties = toProperties();
-        properties.setProperty("chunkCache.enabled", "false");
-        properties.setProperty("compression.play", "false");
-        return new KeelConfig(properties);
-    }
-
-    /** All supported platforms can now negotiate the traffic feed. */
-    public boolean serverTrafficSupported() {
-        return true;
     }
 
     /** Whether to listen for and attempt QUIC connections. */
@@ -224,7 +203,7 @@ public final class KeelConfig {
         return traceMaxMegabytes;
     }
 
-    Properties toProperties() {
+    private Properties toProperties() {
         Properties properties = new Properties();
         properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
         properties.setProperty("tcp.enabled", Boolean.toString(tcpEnabled));
@@ -254,6 +233,16 @@ public final class KeelConfig {
         properties.setProperty("trace.enabled", Boolean.toString(traceEnabled));
         properties.setProperty("trace.maxMegabytes", Integer.toString(traceMaxMegabytes));
         return properties;
+    }
+
+    private static boolean booleanValue(Properties properties, String key, boolean fallback) {
+        String raw = properties.getProperty(key);
+        if (raw == null) return fallback;
+        String value = raw.trim();
+        if ("true".equalsIgnoreCase(value)) return true;
+        // Preserve the previous opt-out behavior for malformed values.
+        if (!"false".equalsIgnoreCase(value)) KeelLog.warn("Invalid boolean for " + key + ", using false");
+        return false;
     }
 
     private static int intValue(Properties properties, String key, int fallback, int min, int max) {

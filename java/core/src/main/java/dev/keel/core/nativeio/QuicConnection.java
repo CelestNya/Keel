@@ -39,8 +39,7 @@ public final class QuicConnection implements AutoCloseable {
         if (handle == 0) {
             return null;
         }
-        long[] values = new long[QuicStats.FIELDS];
-        return NativeBridge.quicStats(handle, values) ? new QuicStats(values) : null;
+        return QuicStats.read(handle);
     }
 
     @Override

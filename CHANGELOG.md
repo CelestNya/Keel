@@ -13,6 +13,8 @@
 
 ### Fixed
 
+- Boolean settings and `quic.congestion` now ignore surrounding whitespace. Invalid boolean values log a warning and remain disabled.
+- Fixed a misleading chunk tracking warning when older versions could not adjust the keepalive timeout.
 - Fixed QUIC disconnects when joining large modpacks such as All the Mods 9.
 - Fixed QUIC login failures with Krypton, Krypton Reno and Krypton FNP.
 - Fixed `VarInt too big` disconnects when loading terrain with Krypton or its ports, including setups with Packet Fixer.

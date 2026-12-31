@@ -162,8 +162,8 @@ class ForgeStreamTest {
     }
 
     private static int register(EmbeddedChannel server, EmbeddedChannel client) {
-        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.DEFAULTS);
+        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.DEFAULTS);
         ByteBuf offer = register(true), reply = register(false);
         int original = offer.readableBytes() + reply.readableBytes();
         try {
@@ -220,8 +220,8 @@ class ForgeStreamTest {
 
     @Test void incompatibleWindowsKeepVanillaCompression() {
         EmbeddedChannel server = side(), client = side();
-        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.DEFAULTS);
+        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.DEFAULTS);
         ByteBuf offer = register(true), reply = register(false);
         try {
             a.payload(server, offer, true);

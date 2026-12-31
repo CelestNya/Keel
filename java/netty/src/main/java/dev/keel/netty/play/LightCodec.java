@@ -1,5 +1,6 @@
 package dev.keel.netty.play;
 
+import dev.keel.netty.VarInts;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.handler.codec.CorruptedFrameException;
@@ -37,9 +38,9 @@ final class LightCodec {
             header = new Header(in, legacy);
             // Reject unfamiliar layouts before touching the shared eviction order.
             for (int count : header.counts) {
-                if (!legacy) require(VarInts.read(in) == count);
+                if (!legacy) require(VarInts.readCanonical(in) == count);
                 for (int i = 0; i < count; i++) {
-                    require(VarInts.read(in) == BYTES);
+                    require(VarInts.readCanonical(in) == BYTES);
                     in.skipBytes(BYTES);
                 }
             }
@@ -53,7 +54,7 @@ final class LightCodec {
             in.readerIndex(0);
             record.writeBytes(in, header.length);
             for (int skyOrBlock = 0; skyOrBlock < 2; skyOrBlock++) {
-                if (!legacy) VarInts.read(in);
+                if (!legacy) VarInts.readCanonical(in);
                 for (int i = 0; i < header.counts[skyOrBlock]; i++) {
                     in.skipBytes(2);
                     byte[] layer = new byte[BYTES];
@@ -171,15 +172,15 @@ final class LightCodec {
         Header(ByteBuf in, boolean legacy) {
             int start = in.readerIndex();
             require(in.readUnsignedByte() < 128);
-            int x = VarInts.read(in);
-            int z = VarInts.read(in);
+            int x = VarInts.readCanonical(in);
+            int z = VarInts.readCanonical(in);
             if (legacy) require(in.readUnsignedByte() < 2); // trust edges
             int total = 0;
             for (int mask = 0; mask < 4; mask++) {
-                int words = legacy ? 1 : VarInts.read(in);
+                int words = legacy ? 1 : VarInts.readCanonical(in);
                 require(words >= 0 && words <= 4);
                 for (int word = 0; word < words; word++) {
-                    long bits = legacy ? VarInts.read(in) : in.readLong();
+                    long bits = legacy ? VarInts.readCanonical(in) : in.readLong();
                     if (legacy) require((bits & ~0x3ffffL) == 0);
                     while (mask < 2 && bits != 0) {
                         require(total < MAX_LAYERS);

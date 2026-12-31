@@ -1,6 +1,5 @@
 package dev.keel.mc.mixin;
 
-import dev.keel.mc.KeelMod;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.TrafficFeed;
 import dev.keel.netty.chunk.ChunkCache;
@@ -27,7 +26,7 @@ abstract class ConnectionPipelineMixin {
     private void keel$install(ChannelHandlerContext ctx, CallbackInfo ci) {
         if (!isMemoryConnection()) {
             boolean server = getReceiving() == PacketFlow.SERVERBOUND;
-            ConnectionMetrics metrics = ConnectionMetrics.install(ctx.channel(), server, KeelMod.config().serverTrafficSupported());
+            ConnectionMetrics metrics = ConnectionMetrics.install(ctx.channel(), server, true);
             //? if configuration {
             metrics.enableVanillaTickBatches();
             //?}

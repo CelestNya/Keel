@@ -215,12 +215,7 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 long started = System.nanoTime();
                 int n = session.write(input.nioBuffer(), 0, input.readableBytes());
                 wire = ctx.alloc().directBuffer(n + 3);
-                int v = n;
-                while (v >= 128) {
-                    wire.writeByte(v | 128);
-                    v >>>= 7;
-                }
-                wire.writeByte(v);
+                VarInts.write(wire, n);
                 int prefix = wire.writerIndex();
                 session.drainWire(wire.nioBuffer(prefix, n).slice(), 0, n);
                 ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());

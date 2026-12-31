@@ -122,7 +122,7 @@ public final class ConnectionMetrics {
         return install(channel, server, false);
     }
 
-    /** Enable server-side estimates only on platforms that report server traffic. */
+    /** Enable server-side estimates for the operator traffic feed. */
     public static ConnectionMetrics install(Channel channel, boolean server, boolean serverTraffic) {
         ConnectionMetrics existing = channel.attr(KEY).get();
         if (existing != null) {

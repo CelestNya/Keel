@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class Netty40Test {
     private final InetAddress host = InetAddress.getLoopbackAddress();
     private final NioEventLoopGroup loops = new NioEventLoopGroup(2);
-    private final KeelConfig config = KeelConfig.LEGACY_DEFAULTS;
+    private final KeelConfig config = KeelConfig.DEFAULTS;
     private final AtomicInteger initialized = new AtomicInteger();
 
     @BeforeAll static void load() {
@@ -129,6 +129,7 @@ class Netty40Test {
                 assertTrue(channel instanceof QuicChannel);
                 assertTrue(KeelSession.active(channel));
                 assertTrue(KeelSession.supports(channel, NativeSession.CAPABILITY_PLAY | NativeSession.CAPABILITY_CHUNK_CACHE));
+                assertTrue(KeelSession.supports(channel, NativeSession.CAPABILITY_SERVER_TRAFFIC));
                 assertTrue(NettyTransport.FIXED_ENTITY_IDS);
                 assertEquals(1, initialized.get());
                 channel.write(Unpooled.wrappedBuffer(data, 0, 4096));
@@ -147,7 +148,7 @@ class Netty40Test {
             Path file = directory.resolve("keel.properties");
             Files.write(file, Collections.singletonList("quic.port=" + udp.getLocalPort()));
             tcp.setSoTimeout(3000);
-            Channel channel = connect(tcp.getLocalPort(), KeelConfig.loadLegacy(file));
+            Channel channel = connect(tcp.getLocalPort(), KeelConfig.load(file));
             try (Socket peer = tcp.accept()) {
                 assertTrue(channel instanceof NioSocketChannel);
                 assertEquals(1, initialized.get());

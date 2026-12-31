@@ -1,6 +1,7 @@
 package dev.keel.netty.play;
 
 import dev.keel.netty.NettyTransport;
+import dev.keel.netty.VarInts;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.handler.codec.CorruptedFrameException;
@@ -146,8 +147,8 @@ final class UpdateDelta {
         byte[] data = slots[slot];
         if (data == null) throw new CorruptedFrameException("Invalid update slot");
         if (tag == SPLICE || tag == LARGE_SPLICE) {
-            int head = VarInts.read(in);
-            int tail = VarInts.read(in);
+            int head = VarInts.readCanonical(in);
+            int tail = VarInts.readCanonical(in);
             if (head < 0 || tail < 0 || head > data.length || tail > data.length - head) {
                 throw new CorruptedFrameException("Overlapping update ranges");
             }
@@ -162,7 +163,7 @@ final class UpdateDelta {
             validate(data.length, large, remaining);
             int next = 0;
             for (int i = 0; in.isReadable(); i++) {
-                int gap = VarInts.read(in);
+                int gap = VarInts.readCanonical(in);
                 if (i >= CHANGES || gap < 0 || gap >= data.length - next) {
                     throw new CorruptedFrameException("Invalid update offset");
                 }

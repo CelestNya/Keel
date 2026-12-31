@@ -46,9 +46,9 @@ public final class LegacyNetwork {
                 default: log.trace(line, error); break;
             }
         }, log.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
-        KeelConfig settings = KeelConfig.LEGACY_DEFAULTS;
+        KeelConfig settings = KeelConfig.DEFAULTS;
         try {
-            settings = KeelConfig.loadLegacy(game.resolve("config/keel.properties"));
+            settings = KeelConfig.load(game.resolve("config/keel.properties"));
         } catch (IOException error) {
             KeelLog.error("Could not read Keel configuration, using defaults", error);
         }
