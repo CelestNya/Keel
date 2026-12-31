@@ -4,9 +4,10 @@
 
 ### Fixed
 
-- Fixed QUIC logins hanging or disconnecting with Krypton, Krypton Reno and Krypton FNP, including Minecraft 26.4's separate encryption keys for each direction.
-- Fixed `VarInt too big` disconnects while loading terrain with Krypton and its Forge and NeoForge ports. Keel clients now read sync packets from 2 MiB through 8 MiB when Packet Fixer or Krypton's own encoder writes a four-byte length.
-- On NeoForge 1.21.1, Keel now negotiates TCP compression before Forgified Fabric API enables vanilla compression. When Sable uses the game's UDP port, Keel skips QUIC probes and can still compress traffic over TCP.
+- Fixed QUIC disconnects when joining large modpacks such as All the Mods 9.
+- Fixed QUIC login failures with Krypton, Krypton Reno and Krypton FNP.
+- Fixed `VarInt too big` disconnects when loading terrain with Krypton or its ports, including setups with Packet Fixer.
+- Restored Keel TCP compression with Forgified Fabric API on NeoForge 1.21.1. Keel also skips QUIC probes when Sable uses the game's UDP port.
 
 ## 0.1.0 — 2026-12-30
 

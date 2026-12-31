@@ -317,8 +317,13 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
 
     @Override
     protected void doWrite(ChannelOutboundBuffer out) throws Exception {
-        if (NettyTransport.overLimit(out, WRITE_LIMIT)) {
-            throw new IOException("QUIC outbound queue full");
+        // Netty counts uncompressed writes. ATM9 can queue 57 MiB of server sync
+        // data before the first flush drains, even over loopback.
+        int queueLimit = serverSide() ? 64 << 20 : WRITE_LIMIT;
+        if (NettyTransport.overLimit(out, queueLimit)) {
+            String reason = "QUIC outbound queue full (limit " + (queueLimit >> 20) + " MiB)";
+            KeelLog.warn(reason + " for " + remote);
+            throw new IOException(reason);
         }
         while (!writePaused && out.current() != null) {
             ByteBuf first = (ByteBuf) out.current();

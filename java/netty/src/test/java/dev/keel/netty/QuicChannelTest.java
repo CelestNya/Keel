@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -320,6 +321,82 @@ class QuicChannelTest {
                 client.close().sync();
             }
         }
+    }
+
+    @Test
+    void serverDrainsModpackLoginBurstButRejectsOversizedBacklogs() throws Exception {
+        CompletableFuture<Channel> accepted = new CompletableFuture<>();
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel ch) { accepted.complete(ch); }
+        };
+        // ATM9 queued about 57 MiB before compression. Keep enough unique data per
+        // block to exercise native backpressure without sending 57 MiB on the wire.
+        int blocks = 57;
+        byte[][] data = new byte[8][1 << 20];
+        Random random = new Random(43);
+        byte[] prefix = new byte[64 << 10];
+        for (byte[] block : data) {
+            random.nextBytes(prefix);
+            System.arraycopy(prefix, 0, block, 0, prefix.length);
+        }
+        CRC32 expected = new CRC32();
+        for (int i = 0; i < blocks; i++) expected.update(data[i % data.length]);
+        CompletableFuture<Long> received = new CompletableFuture<>();
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                final CRC32 crc = new CRC32();
+                int remaining = blocks << 20;
+
+                @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf bytes) {
+                    remaining -= bytes.readableBytes();
+                    crc.update(bytes.nioBuffer());
+                    if (remaining == 0) received.complete(crc.getValue());
+                }
+            })).sync().channel();
+            try {
+                Channel sender = accepted.get(3, TimeUnit.SECONDS);
+                writeBurst(sender, data, blocks).sync();
+                assertEquals(expected.getValue(), received.get(8, TimeUnit.SECONDS).longValue());
+                assertTrue(sender.isActive());
+                assertQueueFull(sender, data, 65);
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
+    void clientRetainsSmallerOutboundLimit() throws Exception {
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {}
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> {}).sync().channel();
+            try {
+                assertQueueFull(client, new byte[1][1 << 20], 17);
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    private static ChannelFuture writeBurst(Channel sender, byte[][] data, int blocks) throws Exception {
+        return sender.eventLoop().submit(() -> {
+            ChannelFuture first = sender.write(Unpooled.wrappedBuffer(data[0]));
+            for (int i = 1; i < blocks; i++) sender.write(Unpooled.wrappedBuffer(data[i % data.length]));
+            sender.flush();
+            return first;
+        }).get(3, TimeUnit.SECONDS);
+    }
+
+    private static void assertQueueFull(Channel sender, byte[][] data, int blocks) throws Exception {
+        ChannelFuture first = writeBurst(sender, data, blocks);
+        assertTrue(first.await(3, TimeUnit.SECONDS));
+        assertInstanceOf(IOException.class, first.cause());
+        assertTrue(first.cause().getMessage().contains("QUIC outbound queue full"));
+        assertTrue(sender.closeFuture().await(3, TimeUnit.SECONDS));
     }
 
     @Test
