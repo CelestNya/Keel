@@ -120,18 +120,14 @@ public final class ConnectRegistry {
         if (entry != null) mainKey = entry.mainKey;
         long now = System.currentTimeMillis();
         if (entry == null || entry.expireAt < now) return new RouteDecision(mainKey, null, null, false);
-        boolean preferTcp = isTcpPreferred(mainKey) || (entry.udpText != null && isTcpPreferred(mainKey + "|" + entry.udpText));
-        // If user explicitly set a separate UDP endpoint, honor it even if generic same-port TCP memory exists.
-        if (entry.udpAddress != null && entry.udpText != null && !entry.udpText.startsWith(":")) {
-            preferTcp = false;
-        }
+        boolean preferTcp = isTcpPreferred(memoryKey(mainKey, entry.udpText));
         return new RouteDecision(mainKey, entry.udpAddress, entry.udpText, preferTcp);
     }
 
     public static void recordOutcome(String mainKey, String udpText, boolean quicSuccess) {
         if (mainKey == null || mainKey.isEmpty()) return;
         loadMemory();
-        String hMain = keyHash(mainKey);
+        String hMain = keyHash(memoryKey(mainKey, udpText));
         Properties next = copyMemory();
         boolean dirty = false;
         if (quicSuccess) {
@@ -147,6 +143,16 @@ public final class ConnectRegistry {
             }
         }
         if (dirty) persist(next);
+    }
+
+    /**
+     * Link memory is scoped to the pair (main address, optional UDP acceleration endpoint), so a
+     * fallback observed for one server or one explicit endpoint never demotes QUIC elsewhere.
+     */
+    private static String memoryKey(String mainKey, String udpText) {
+        if (udpText == null) return mainKey;
+        String trimmed = udpText.trim();
+        return trimmed.isEmpty() ? mainKey : mainKey + "|" + trimmed;
     }
 
     private static boolean isTcpPreferred(String key) {
