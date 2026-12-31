@@ -53,7 +53,7 @@ class TcpLoginTest {
         server.finishAndReleaseAll();
     }
 
-    private static void encrypt(EmbeddedChannel channel) throws Exception {
+    static void encrypt(io.netty.channel.Channel channel) throws Exception {
         Cipher decrypt = Cipher.getInstance("AES/CFB8/NoPadding");
         Cipher encrypt = Cipher.getInstance("AES/CFB8/NoPadding");
         SecretKeySpec key = new SecretKeySpec(new byte[16], "AES");

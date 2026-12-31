@@ -3,8 +3,9 @@
 Keel carries one ordered byte stream over QUIC (ALPN `keel/1`) or an
 upgraded Minecraft TCP connection. Forge TCP on protocols 5 and 340
 uses a [separate negotiation](#forge-tcp-terrain) within Minecraft framing.
-See [version and transport support](support.md). Stream framing lives in `keel-core/src/protocol`
-and transport handoff in `keel-core/src/quic/recovery`.
+See [version and transport support](support.md). Stream framing lives in `keel-core/src/protocol`.
+QUIC handoff lives in `keel-core/src/quic/recovery` and [TCP recovery](#tcp-recovery)
+in the Netty module.
 
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
 encoding (unsigned LEB128, at most 5 bytes).
@@ -75,13 +76,32 @@ then Keel frames containing ordinary length-prefixed packets. Do not send
 the vanilla compression threshold or install zlib on this path. Login ciphers
 stay outside the Keel codec throughout. After switching, malformed records
 close the connection; never reinterpret them as vanilla data. No QUIC
-preface, recovery, adaptive level or UDP metrics apply to TCP.
+preface, adaptive level or UDP metrics apply to TCP.
 
 Protocols 778 and 779 announce compression separately from applying the login options.
 An active Keel session suppresses both the threshold and the compression flag.
 The encryption flag follows Minecraft's normal exchange: the client enables
 inbound encryption, sends the options acknowledgement, then enables outbound
 encryption. A declining peer retains Minecraft's normal compression settings.
+
+### TCP recovery
+
+With bit 19 negotiated, each direction starts the inner framed stream with
+a 37-byte body containing VarInt `-6` followed by the 32-byte SHA-256
+fingerprint of a fresh DER certificate for this login. The endpoints
+retain the corresponding private keys locally. The usual Minecraft
+encryption settings apply to this exchange.
+
+A new socket starts with `00 4b 52 31` and the server fingerprint for
+listener-local routing. Both sides must complete TLS 1.3 with the exact
+peer certificate pinned during login. Inside TLS, the client sends a
+positive, increasing attempt number and its received byte count. The
+server echoes that number and sends its own received byte count. Each
+value is an eight-byte big-endian nonnegative integer. Cursors count the
+original TCP byte stream from byte zero, including login and any Minecraft
+encryption, excluding the replacement preface, TLS and cursor exchange.
+Each peer replays from the requested offset and then continues the stream
+inside TLS. Invalid offsets and stale attempts cannot replace a live socket.
 
 ## Handshake
 
@@ -176,6 +196,7 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   tile gzip records with bit 15. Bit 17 (`0x20000`) enables
   [compact downlink batches](#compact-uplink).
   Bit 18 (`0x40000`) enables [clientbound packet fragments](#clientbound-packet-fragments).
+  Bit 19 (`0x80000`) enables [TCP recovery](#tcp-recovery) on Minecraft 1.17 and later.
   Ignore unknown bits and `ext`.
 
 ## Frames

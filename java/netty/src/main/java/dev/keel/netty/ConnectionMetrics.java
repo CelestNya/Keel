@@ -360,6 +360,10 @@ public final class ConnectionMetrics {
         return channel instanceof QuicChannel ? (QuicChannel) channel : null;
     }
 
+    TcpStatus tcpStatus() {
+        return channel instanceof TcpStatus ? (TcpStatus) channel : null;
+    }
+
     /** QUIC transport statistics, or {@code null} for TCP or a closed connection. */
     public QuicStats quicStats() {
         QuicChannel quic = quic();
@@ -398,11 +402,13 @@ public final class ConnectionMetrics {
 
     /** Bytes sent on the reliable stream, including framing and the Keel hello. */
     public long streamBytesSent() {
+        if (channel instanceof TcpStatus) return ((TcpStatus) channel).sent();
         return quic() == null ? streamBytesSent : quic().wireBytesSent();
     }
 
     /** Bytes received on the reliable stream, including framing and the Keel hello. */
     public long streamBytesReceived() {
+        if (channel instanceof TcpStatus) return ((TcpStatus) channel).received();
         return quic() == null ? streamBytesReceived : quic().wireBytesReceived();
     }
 
@@ -499,7 +505,7 @@ public final class ConnectionMetrics {
     private final class Handler extends ChannelDuplexHandler {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-            if (quic() == null && msg instanceof ByteBuf) {
+            if (quic() == null && tcpStatus() == null && msg instanceof ByteBuf) {
                 streamBytesReceived += ((ByteBuf) msg).readableBytes();
             }
             super.channelRead(ctx, msg);
@@ -507,7 +513,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void channelReadComplete(ChannelHandlerContext ctx) throws Exception {
-            if (network != null && quic() == null) network.readComplete(streamBytesReceived);
+            if (network != null && quic() == null && tcpStatus() == null) network.readComplete(streamBytesReceived);
             if (trace != null) {
                 try {
                     trace.readComplete();
@@ -520,7 +526,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-            if (quic() == null && msg instanceof ByteBuf) {
+            if (quic() == null && tcpStatus() == null && msg instanceof ByteBuf) {
                 streamBytesSent += ((ByteBuf) msg).readableBytes();
             }
             super.write(ctx, msg, promise);
@@ -528,7 +534,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void flush(ChannelHandlerContext ctx) throws Exception {
-            if (network != null && quic() == null) network.flush(streamBytesSent);
+            if (network != null && quic() == null && tcpStatus() == null) network.flush(streamBytesSent);
             if (trace != null) {
                 try {
                     trace.flush();

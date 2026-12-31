@@ -15,6 +15,10 @@ public final class KeelSession {
     private KeelSession() {}
 
     static NativeSession create(KeelConfig settings, boolean server, boolean quic) throws NativeException {
+        return create(settings, server, quic, 0);
+    }
+
+    static NativeSession create(KeelConfig settings, boolean server, boolean quic, int transport) throws NativeException {
         int offer = NativeSession.CAPABILITY_COMPACT_UPLINK | NativeSession.CAPABILITY_COMPACT_DOWNLINK
                 | NativeSession.CAPABILITY_SERVER_TRAFFIC | NativeSession.CAPABILITY_PACKET_FRAGMENTS;
         if (settings.chunkCacheEnabled()) offer |= NativeSession.CAPABILITY_CHUNK_CACHE;
@@ -30,7 +34,7 @@ public final class KeelSession {
         if (settings.regionalOffers()) offer |= NativeSession.CAPABILITY_REGIONAL_OFFERS;
         if (settings.playCompression() && !settings.publicChannels().isEmpty()) offer |= NativeSession.CAPABILITY_PAYLOAD_CACHE;
         return NativeSession.create(server, NativeSession.ALGORITHM_ZSTD, settings.compressionLevel(),
-                settings.compressionWindowLog(), settings.maxPeerWindowLog(), offer);
+                settings.compressionWindowLog(), settings.maxPeerWindowLog(), offer | transport);
     }
 
     static void activate(Channel channel, int features) {

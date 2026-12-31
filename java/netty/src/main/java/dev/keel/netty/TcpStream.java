@@ -25,7 +25,7 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
         this.session = session;
     }
 
-    static void install(Channel channel, NativeSession session, boolean server) throws NativeException {
+    static void install(Channel channel, NativeSession session, boolean server) throws java.io.IOException {
         TcpStream stream = new TcpStream(session);
         channel.pipeline().addBefore("splitter", "keel_decode", stream);
         channel.pipeline().addBefore("prepender", "keel_encode", new Encoder(channel, session));
@@ -33,10 +33,13 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
         if (server) stream.activate(channel, true);
     }
 
-    private void activate(Channel channel, boolean server) throws NativeException {
+    private void activate(Channel channel, boolean server) throws java.io.IOException {
         KeelSession.activate(channel, session.capabilities());
         KeelSession.installPacketHandlers(channel, server, "splitter");
         ready = true;
+        if (KeelSession.supports(channel, TcpGameChannel.CAPABILITY)) {
+            ((TcpGameChannel) channel).negotiate();
+        }
         KeelLog.info("Keel TCP " + (server ? "accepted from " : "connected to ") + channel.remoteAddress());
     }
 

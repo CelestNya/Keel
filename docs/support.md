@@ -149,7 +149,7 @@ library. A missing native library leaves vanilla TCP available.
 | [Compact uploads and downloads](protocol.md#compact-uplink) | Yes | Yes | Yes | No |
 | [Large clientbound packet fragments](protocol.md#clientbound-packet-fragments) | Yes | Yes | Yes | No |
 | [Small server write batching](configuration.md#connection-settings) | Netty 4.1 and later | No | No | No |
-| Short-outage recovery | Up to 15 s after loss detection by default | No | No | No |
+| [Short-outage recovery](architecture.md#session-recovery) | Up to 15 s after loss detection by default | No | Minecraft 1.17 and later, up to 15 s by default | No |
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
 | Entity updates and repeated mod channel headers | Yes | Yes | Yes | No |
 | [Sparse block entity and mod updates](protocol.md#sparse-updates) | Yes | Yes | Yes | No |
@@ -160,8 +160,8 @@ library. A missing native library leaves vanilla TCP available.
 | Remote OP table | Hello bit 10 | Hello bit 10 | Hello bit 10 | No |
 | Counted by the LAN host or a Keel server | Yes | Yes | Yes | Yes |
 
-Both peers negotiate compact uploads (bit 12), compact downloads (bit 17)
-and large packet fragments (bit 18) independently. Older peers can use the
+Both peers negotiate compact uploads (bit 12), compact downloads (bit 17),
+large packet fragments (bit 18) and TCP recovery (bit 19) independently. Older peers can use the
 features they share. Small-write batching is a server scheduling setting.
 It requires no new wire format and adds no wait to uploads.
 

@@ -10,7 +10,7 @@
 
 - **Saves bandwidth.** Keel compresses repeated machine and entity updates across packets and reuses cached terrain when you return.
 - **Loads nearby chunks first.** The server prioritizes the terrain around you while keeping your view distance and game rules intact.
-- **Recovers from short outages.** On QUIC, Keel tries to restore the same session so you can keep playing without logging in again.
+- **Recovers from short outages.** QUIC and Keel TCP (Minecraft 1.17 and later) can restore the same session without a new login.
 
 ## Benchmarks
 
@@ -79,7 +79,7 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 **Why does the traffic HUD show Vanilla TCP?** The connection is using standard Minecraft networking. Check that both sides have Keel, then ask a server operator to run `/keel status` to check the native library and ports. [Troubleshooting](docs/configuration.md#troubleshooting)
 
-**Is my player safe during an outage?** You can still take damage. By default, QUIC tries to restore the session for up to 15 seconds after a timeout or reset. Quitting, kicks and server restarts end the session.
+**Is my player safe during an outage?** You can still take damage. By default, Keel tries to restore the session for up to 15 seconds after detecting a timeout or reset. Both endpoints must support [recovery](docs/architecture.md#session-recovery). Quitting, kicks and server restarts end the session.
 
 **Where are the settings?** After the first launch, edit `config/keel.properties` and restart that client or server. Keep [`online-mode=true`](docs/protocol.md#security) on public servers. Terrain caching is on by default and clients can send cache identifiers to the server. [Storage and privacy](docs/configuration.md#storage-and-privacy)
 

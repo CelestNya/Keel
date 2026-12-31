@@ -25,6 +25,7 @@ public final class KeelConfig {
 
     private final boolean quicEnabled;
     private final boolean tcpEnabled;
+    private final int tcpResumeGraceSeconds;
     private final int quicPort;
     private final String congestion;
     private final int resumeGraceSeconds;
@@ -54,6 +55,7 @@ public final class KeelConfig {
     private KeelConfig(Properties properties) {
         this.quicEnabled = booleanValue(properties, "quic.enabled", true);
         this.tcpEnabled = booleanValue(properties, "tcp.enabled", true);
+        tcpResumeGraceSeconds = intValue(properties, "tcp.resumeGraceSeconds", 15, 0, 15);
         this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
         this.congestion = properties.getProperty("quic.congestion",
                 CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT)).trim();
@@ -115,6 +117,8 @@ public final class KeelConfig {
     public boolean tcpEnabled() {
         return tcpEnabled;
     }
+
+    public int tcpResumeGraceSeconds() { return tcpResumeGraceSeconds; }
 
     /** UDP port for QUIC; {@code 0} means the same port as the TCP listener. */
     public int quicPort() {
@@ -207,6 +211,7 @@ public final class KeelConfig {
         Properties properties = new Properties();
         properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
         properties.setProperty("tcp.enabled", Boolean.toString(tcpEnabled));
+        properties.setProperty("tcp.resumeGraceSeconds", Integer.toString(tcpResumeGraceSeconds));
         properties.setProperty("quic.port", Integer.toString(quicPort));
         properties.setProperty("quic.congestion", congestion);
         properties.setProperty("quic.resumeGraceSeconds", Integer.toString(resumeGraceSeconds));

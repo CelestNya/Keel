@@ -8,6 +8,7 @@ import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.netty.QuicChannel;
 import dev.keel.netty.ServerMetrics;
+import dev.keel.netty.TcpGameChannel;
 import dev.keel.netty.chunk.TerrainHistory;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
@@ -84,9 +85,11 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
             target = "Lio/netty/bootstrap/ServerBootstrap;bind()Lio/netty/channel/ChannelFuture;", remap = false))
     private ChannelFuture keel$bindQuic(ServerBootstrap tcp) {
         keel$metrics.attach(tcp);
+        var config = KeelMod.config();
+        var gameInitializer = tcp.config().childHandler();
+        TcpGameChannel.listen(tcp, config);
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
-        var config = KeelMod.config();
         if (config.tcpEnabled() && config.chunkDeltas()) new TerrainHistory().attach(bound.channel());
         //? if neofml && =1.21.1 {
         /*if (config.quicEnabled() && dev.keel.mc.neoforge.SableCompat.reservesPort(config.quicPort(), local.getPort())) {
@@ -97,7 +100,7 @@ abstract class ServerConnectionListenerMixin implements TerrainSource {
         int port = config.quicPort() == 0 ? local.getPort() : config.quicPort();
         QuicServer server = QuicListeners.open(config, local.getAddress(), local.getPort(),
                 QuicChannel.acceptor(tcp.config().childGroup(), new InetSocketAddress(local.getAddress(), port),
-                        tcp.config().childHandler(), config, keel$metrics));
+                        gameInitializer, config, keel$metrics));
         if (server != null) {
             synchronized (keel$quicServers) {
                 keel$quicServers.add(server);

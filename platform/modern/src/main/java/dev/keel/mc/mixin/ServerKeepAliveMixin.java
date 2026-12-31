@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Keep the normal challenge cadence, but allow a QUIC reply to span recovery. */
+/** Keep the normal challenge cadence, but allow a reply to span recovery. */
 //? if !configuration {
 /*@Mixin(net.minecraft.server.network.ServerGamePacketListenerImpl.class)
 *///?} else {
@@ -25,8 +25,11 @@ abstract class ServerKeepAliveMixin {
     @ModifyExpressionValue(method = "keepConnectionAlive", at = @At(value = "CONSTANT", args = "longValue=15000"))
     //?}
     private long keel$replyDeadline(long deadline) {
-        if (keepAlivePending && ((ConnectionAccessor) connection).keel$channel() instanceof QuicChannel) {
-            return Math.max(deadline, 30000L);
+        if (keepAlivePending) {
+            var channel = ((ConnectionAccessor) connection).keel$channel();
+            if (channel instanceof QuicChannel || dev.keel.netty.TcpGameChannel.canResume(channel)) {
+                return Math.max(deadline, 30000L);
+            }
         }
         return deadline;
     }

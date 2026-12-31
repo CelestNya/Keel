@@ -293,7 +293,16 @@ Restart the proxy between trials. Run with `--help` for directional options.
 
 ### Recovery and migration
 
-Add `--blackout 17s --blackout-every 26s` and join before the first interruption.
+For Keel TCP, run `./gradlew :java:netty:test --tests '*TcpGameChannelTest'`
+to exercise repeated recovery, expiry and intentional disconnects on loopback.
+Compare a fresh connection with `tcp.resumeGraceSeconds=0` against a fresh
+one with recovery enabled on both peers. Count the initial login, the
+uninterrupted stream and the recovered stream separately. A successful
+replacement adds TLS setup and replay bytes, then TLS record overhead.
+The stream counters exclude TCP/IP headers, kernel retransmissions and
+failed replacement handshakes.
+
+For QUIC, add `--blackout 17s --blackout-every 26s` and join before the first interruption.
 Look for `recovering` and then `resumed 1` in `/keel stats`. A successful recovery
 preserves the connection age, produces a single login and delivers queued messages once.
 RTT and MTU describe the current path. Transport counters sum attached paths.

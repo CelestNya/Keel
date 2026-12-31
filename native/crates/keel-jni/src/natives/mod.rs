@@ -32,6 +32,7 @@ pub(crate) fn register(env: &mut JNIEnv<'_>, bridge: &JClass<'_>) -> jni::errors
         bridge,
         &[
             native!("nativeVersion", "()Ljava/lang/String;", system::native_version),
+            native!("tcpIdentity", "()[B", system::tcp_identity),
             native!("initialize", "(II)V", system::initialize),
             native!("gridTransform", "(Ljava/nio/ByteBuffer;IIZZ)I", grid_transform),
             native!("sessionCreate", "(ZIIIII)J", session::create),

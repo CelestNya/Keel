@@ -4,6 +4,7 @@
 
 ### Added
 
+- Keel TCP on Minecraft 1.17 and later can resume the same game session after a short network interruption. Both endpoints must support recovery. Set `tcp.resumeGraceSeconds=0` to disable it.
 - The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. Personal savings include protocol overhead. The HUD recognizes same-PC connections on Windows, including those using a LAN address.
 - The traffic HUD uses shadowed text without background panels and separates current rates from session totals.
 

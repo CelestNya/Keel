@@ -34,10 +34,12 @@ public final class TrafficMonitor {
         if (metrics != null && (now >= nextPath || now >= nextSample)) {
             nextPath = now + 250;
             path = metrics.quicStats();
-            recovering = path != null && path.recovering();
-            if (path == null || recovering) restoredUntil = 0;
-            else if (path.resumptions() > resumptions) restoredUntil = now + 2000;
-            if (path != null) resumptions = path.resumptions();
+            TcpStatus tcp = metrics.tcpStatus();
+            recovering = path != null ? path.recovering() : tcp != null && tcp.recovering();
+            long count = path != null ? path.resumptions() : tcp != null ? tcp.resumptions() : 0;
+            if (recovering) restoredUntil = 0;
+            else if (count > resumptions) restoredUntil = now + 2000;
+            resumptions = count;
         }
         if (now < nextSample) return;
         nextSample = now + 1000;

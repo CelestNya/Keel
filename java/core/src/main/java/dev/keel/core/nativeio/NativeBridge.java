@@ -20,6 +20,8 @@ final class NativeBridge {
 
     static native String nativeVersion();
 
+    static native byte[] tcpIdentity() throws NativeException;
+
     static native void initialize(int logLevel, int ioThreads) throws NativeException;
 
     static native int gridTransform(ByteBuffer scratch, int length, int bits, boolean light, boolean decode)

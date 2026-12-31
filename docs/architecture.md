@@ -562,6 +562,35 @@ rebinding. Migration cannot restore an already closed session.
 
 ## Session recovery
 
+### Keel TCP
+
+On Minecraft 1.17 and later, `TcpGameChannel` keeps the Minecraft pipeline,
+login ciphers and compression state on their original event loop. The
+listener distinguishes a [replacement preface](protocol.md#tcp-recovery)
+from a new Minecraft handshake before initializing the game. Only a
+negotiated connection retains a replay history. Each endpoint stores the
+last 2 MiB of outgoing bytes in lazily allocated pages. A reconnect
+requires the requested byte offset to be in that window.
+
+An I/O interruption starts a local deadline, 15 seconds by default.
+The client also checks for 19 seconds without inbound data while reads
+are enabled. Existing Minecraft traffic supplies this signal without
+extra heartbeat packets. The client retries on the original TCP address
+with a delay increasing from 250 ms to 1 second between failures.
+During recovery the game channel reports backpressure. A clean FIN,
+explicit close or listener shutdown ends the session. No recovery
+attempt opens another Minecraft login.
+
+The first socket continues to use Minecraft's normal login security.
+Each side pins the peer's ephemeral certificate during the original
+exchange. This provides continuity with that connection, including its
+trust limitations on offline servers. Replacement sockets use mutual
+TLS 1.3 throughout. TLS handshake bytes, replay and subsequent TLS
+records add traffic after an interruption. A normal uninterrupted
+connection carries no extra per-packet recovery fields.
+
+### QUIC
+
 The Java channel owns the game pipeline, ciphers and streaming codec for the
 entire login. The Rust handle owns the outbound queue and publishes statistics.
 Both survive loss of a physical QUIC connection. The native task that called
@@ -608,7 +637,7 @@ the retained range, the session cannot continue. No replacement starts a new
 Minecraft login or falls back to TCP.
 
 The server keeps the 15 s challenge cadence and allows 30 s for an outstanding
-QUIC keepalive reply. TCP keeps vanilla behavior. Minecraft's read and login
+keepalive reply on QUIC and resumable Keel TCP. Minecraft's read and login
 deadlines remain independent, so the grace period is an upper bound. Players
 remain in the world while suspended and can still take damage.
 
