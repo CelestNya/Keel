@@ -321,10 +321,10 @@ class QuicChannelTest {
                 monitor.sample(metrics, false, 1000);
                 monitor.layout((key, args) -> key, metrics);
                 TrafficTable table = monitor.table();
-                assertEquals("keel.traffic.udp", table.row(10).cell(0));
-                assertEquals("QUIC", table.row(11).cell(2));
-                assertEquals("keel.traffic.network_total", table.row(15).cell(0));
-                assertNotEquals("0 B", table.row(15).cell(2));
+                assertEquals("keel.traffic.udp", table.row(9).cell(0));
+                assertEquals("QUIC", table.row(10).cell(2));
+                assertEquals("keel.traffic.network_total", table.row(14).cell(0));
+                assertNotEquals("0 B", table.row(14).cell(2));
                 client.close().sync();
                 assertNull(quic.quicStats());
                 assertTrue(peer.closeFuture().await(5, TimeUnit.SECONDS));

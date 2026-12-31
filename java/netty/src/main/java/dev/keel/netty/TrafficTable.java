@@ -96,6 +96,9 @@ public final class TrafficTable {
         add(labels, "overhead_total", vanilla.bytes() - baselineBytes, current.bytes() - streamBytes,
                 compare, TrafficFormat::bytes);
         add(labels, "network_total", vanilla.bytes(), current.bytes(), compare, TrafficFormat::bytes);
+        if (compare && vanilla.bytes() > 0 && vanilla.bytes() >= baselineBytes && current.bytes() >= streamBytes) {
+            savings(labels, vanilla.bytes() - current.bytes(), "keel.traffic.total_saved", "keel.traffic.total_extra");
+        }
     }
 
     void streams(Labels labels, boolean compare, TrafficWindow rx, TrafficWindow tx,
@@ -108,7 +111,8 @@ public final class TrafficTable {
         add(labels, "sent", vanillaTx.bytes(), tx.bytes(), compare, TrafficFormat::bytes);
         long baseline = vanillaRx.bytes() + vanillaTx.bytes();
         long total = rx.bytes() + tx.bytes();
-        totals(labels, baseline, total, compare);
+        add(labels, "total", baseline, total, compare, TrafficFormat::bytes);
+        if (!compare) rows.add(new Row(MUTED, labels.get("keel.traffic.tcp")));
     }
 
     /** Append the operator section to the measured client session. */
@@ -118,7 +122,10 @@ public final class TrafficTable {
         add(labels, "bandwidth", stats.vanillaRate, stats.rate, true, TrafficTable::mbps);
         add(labels, "server_rx", stats.vanillaRx, stats.rx, true, TrafficFormat::bytes);
         add(labels, "server_tx", stats.vanillaTx, stats.tx, true, TrafficFormat::bytes);
-        totals(labels, stats.vanillaRx + stats.vanillaTx, stats.rx + stats.tx, true);
+        long baseline = stats.vanillaRx + stats.vanillaTx;
+        long total = stats.rx + stats.tx;
+        add(labels, "total", baseline, total, true, TrafficFormat::bytes);
+        savings(labels, baseline - total, "keel.traffic.reduced", "keel.traffic.extra");
     }
 
     private static String mbps(double value) {
@@ -130,15 +137,9 @@ public final class TrafficTable {
                 labels.get("keel.traffic.actual"), compare ? labels.get("keel.traffic.saved") : ""));
     }
 
-    private void totals(Labels labels, long baseline, long total, boolean compare) {
-        add(labels, "total", baseline, total, compare, TrafficFormat::bytes);
-        if (compare) {
-            long delta = baseline - total;
-            rows.add(new Row(delta < 0 ? EXTRA : ACCENT, labels.get(delta < 0 ? "keel.traffic.extra" : "keel.traffic.reduced",
-                    TrafficFormat.bytes(Math.abs(delta)))));
-        } else {
-            rows.add(new Row(MUTED, labels.get("keel.traffic.tcp")));
-        }
+    private void savings(Labels labels, long delta, String saved, String extra) {
+        rows.add(new Row(delta < 0 ? EXTRA : ACCENT,
+                labels.get(delta < 0 ? extra : saved, TrafficFormat.bytes(Math.abs(delta)))));
     }
 
     private void add(Labels labels, String label, double estimate, double actual, boolean compare,

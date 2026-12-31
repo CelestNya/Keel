@@ -108,7 +108,7 @@ class TrafficTableTest {
                 assertEquals(400 + 30 * 40, metrics.network().vanillaBytes(
                         metrics.vanillaBytesReceived(), metrics.vanillaBytesSent()));
                 monitor.layout(LABELS, metrics);
-                assertEquals("1.17 KiB/s", monitor.table().row(11).cell(1));
+                assertEquals("1.17 KiB/s", monitor.table().row(10).cell(1));
             } finally {
                 ch.finishAndReleaseAll();
             }
@@ -128,6 +128,8 @@ class TrafficTableTest {
         assertEquals("25.0%", table.row(2).cell(3));
         assertEquals("150 B", table.row(3).cell(2));
         assertEquals("25.0%", table.row(4).cell(3));
+        assertEquals("total_saved", table.row(5).cell(0));
+        assertEquals(0xff55ff55, table.row(5).color(0));
         table.clear();
         table.network(LABELS, "IPv4", "QUIC", true, window(0, 50), window(0, 0),
                 200, 200, 0, 0);
@@ -135,6 +137,24 @@ class TrafficTableTest {
         assertEquals("-", table.row(1).cell(3));
         assertEquals("-", table.row(3).cell(2));
         assertEquals("50 B", table.row(4).cell(2));
+        assertEquals(5, table.size());
+    }
+
+    @Test void personalSavingsIncludeOverheadEvenWhenItReversesStreamSavings() {
+        TrafficTable table = new TrafficTable();
+        TrafficTable.Labels values = (key, args) -> args.length == 0 ? key : key + " " + args[0];
+        table.network(values, "IPv6", "QUIC", true, window(0, 750), window(0, 1000),
+                600, 600, 900, 900);
+        assertEquals("keel.traffic.total_saved 250 B", table.row(5).cell(0));
+        table.clear();
+        table.network(values, "IPv6", "QUIC", true, window(0, 1100), window(0, 1000),
+                600, 600, 900, 900);
+        assertEquals("keel.traffic.total_extra 100 B", table.row(5).cell(0));
+        assertEquals(0xffffaa00, table.row(5).color(0));
+        table.clear();
+        table.network(values, "IPv6", "QUIC", true, window(0, 500), window(0, 1000),
+                600, 600, 900, 900);
+        assertEquals(5, table.size());
     }
 
     @Test void tcpHudShowsMeasuredPayloadAndEstimatedNetworkForBothModes() {
@@ -150,16 +170,19 @@ class TrafficTableTest {
                 monitor.sample(metrics, false, 2000);
                 monitor.layout(LABELS, metrics);
                 TrafficTable table = monitor.table();
-                assertEquals("tcp_payload", table.row(9).cell(0));
-                assertEquals(optimized ? "Keel TCP" : "vanilla_tcp", table.row(10).cell(2));
-                assertEquals("80 B/s", table.row(11).cell(2));
-                assertEquals("130 B", table.row(14).cell(2));
-                assertEquals(optimized ? "180 B" : "", table.row(14).cell(1));
-                assertEquals(optimized ? "27.8%" : "", table.row(14).cell(3));
+                int header = optimized ? 9 : 10;
+                assertEquals("tcp_payload", table.row(header - 1).cell(0));
+                assertEquals(optimized ? "Keel TCP" : "vanilla_tcp", table.row(header).cell(2));
+                assertEquals("80 B/s", table.row(header + 1).cell(2));
+                assertEquals("130 B", table.row(header + 4).cell(2));
+                assertEquals(optimized ? "180 B" : "", table.row(header + 4).cell(1));
+                assertEquals(optimized ? "27.8%" : "", table.row(header + 4).cell(3));
+                assertEquals(15, table.size());
+                assertEquals(optimized ? "total_saved" : "network_total", table.row(14).cell(0));
                 monitor.sample(metrics, false, 9000);
                 monitor.layout(LABELS, metrics);
-                assertEquals("0 B/s", table.row(11).cell(2));
-                assertEquals("130 B", table.row(14).cell(2));
+                assertEquals("0 B/s", table.row(header + 1).cell(2));
+                assertEquals("130 B", table.row(header + 4).cell(2));
             } finally {
                 ch.finishAndReleaseAll();
             }
@@ -169,7 +192,7 @@ class TrafficTableTest {
     @Test void ratesAndTotalsUseTheSameBaselineAndHighlightExtraTraffic() {
         TrafficTable table = new TrafficTable();
         table.streams(LABELS, true, window(0, 500), window(0, 250), window(1000, 2000), window(100, 300));
-        assertEquals(8, table.size());
+        assertEquals(7, table.size());
         assertEquals("50.0%", table.row(1).cell(3));
         assertEquals(0xff55ff55, table.row(1).color(3));
         assertEquals("-25.0%", table.row(2).cell(3));
@@ -178,7 +201,6 @@ class TrafficTableTest {
         assertEquals("75.0%", table.row(4).cell(3));
         assertEquals("250 B", table.row(5).cell(2));
         assertEquals("750 B", table.row(6).cell(2));
-        assertEquals("reduced", table.row(7).cell(0));
     }
 
     @Test void lanHostSeesRemoteTotalsInsteadOfTheSingleplayerMessage() {
@@ -211,12 +233,12 @@ class TrafficTableTest {
         table.server(LABELS, new ServerTraffic.Snapshot(3, 2, 80, 120, 100, 300, 500, 1000));
         table.measure(String::length);
         assertEquals("50.0%", table.row(6).cell(3));
-        assertEquals("server", table.row(8).cell(0));
-        assertEquals("0.004 Mbps", table.row(10).cell(2));
-        assertEquals("20.0%", table.row(11).cell(3));
-        assertEquals("60.0%", table.row(12).cell(3));
-        assertEquals("50.0%", table.row(13).cell(3));
-        assertEquals("reduced", table.row(14).cell(0));
+        assertEquals("server", table.row(7).cell(0));
+        assertEquals("0.004 Mbps", table.row(9).cell(2));
+        assertEquals("20.0%", table.row(10).cell(3));
+        assertEquals("60.0%", table.row(11).cell(3));
+        assertEquals("50.0%", table.row(12).cell(3));
+        assertEquals("reduced", table.row(13).cell(0));
         assertTrue(table.scale(320, 120) < 1);
     }
 

@@ -31,6 +31,8 @@
   "keel.traffic.total": "Total",
   "keel.traffic.reduced": "Est. stream savings %s",
   "keel.traffic.extra": "Est. extra stream data %s",
+  "keel.traffic.total_saved": "Est. total savings %s",
+  "keel.traffic.total_extra": "Est. total increase %s",
   "keel.traffic.udp": "UDP payload %s, %s total",
   "keel.traffic.tcp_payload": "TCP payload %s, %s total",
   "keel.traffic.network": "%s est.",

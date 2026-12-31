@@ -31,6 +31,8 @@
   "keel.traffic.total": "合计流量",
   "keel.traffic.reduced": "数据流预计节省 %s",
   "keel.traffic.extra": "数据流预计多用 %s",
+  "keel.traffic.total_saved": "预计总节省 %s",
+  "keel.traffic.total_extra": "预计总增加 %s",
   "keel.traffic.udp": "UDP 载荷实测 %s，累计 %s",
   "keel.traffic.tcp_payload": "TCP 载荷实测 %s，累计 %s",
   "keel.traffic.network": "%s 预估",

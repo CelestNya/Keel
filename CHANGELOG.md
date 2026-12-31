@@ -4,7 +4,7 @@
 
 ### Added
 
-- The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. It recognizes same-PC connections on Windows, including those using a LAN address.
+- The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. Personal savings include protocol overhead. The HUD recognizes same-PC connections on Windows, including those using a LAN address.
 
 ### Performance
 
