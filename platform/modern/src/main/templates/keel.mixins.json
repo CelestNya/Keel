@@ -15,7 +15,7 @@
     "ServerLoginMixin",
     "ServerConnectionListenerMixin"
   ],
-  "client": ["ConnectionMixin", "DebugScreenOverlayMixin", "GuiMixin", "KeyboardHandlerMixin", "KryptonFrameMixin", "OptionsMixin", "VoiceChatLanMixin"],
+  "client": ["ConnectionMixin", "GuiMixin", "KeyboardHandlerMixin", "KryptonFrameMixin", "OptionsMixin", "VoiceChatLanMixin"],
   "server": [],
   "injectors": {
     "defaultRequire": 1

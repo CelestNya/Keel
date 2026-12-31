@@ -3,7 +3,6 @@ package dev.keel.netty;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.chunk.ChunkStats;
 
-import java.util.List;
 import java.util.Locale;
 
 /** Compact human-readable formatting of traffic figures for logs, commands and overlays. */
@@ -34,34 +33,6 @@ public final class TrafficFormat {
     /** Formats a ratio as a percentage, or {@code -} if the denominator is zero. */
     public static String percent(long part, long whole) {
         return whole == 0 ? "-" : String.format(Locale.ROOT, "%.1f%%", 100.0 * part / whole);
-    }
-
-    /** Localized F3 statistics. Call once per sample while the debug screen is visible. */
-    public static void debug(List<String> lines, TrafficTable.Labels labels, ConnectionMetrics metrics, QuicStats quic,
-                             long received, double rx, double tx, double udpRx, double udpTx) {
-        long packetBytes = 0;
-        for (PacketCounter counter : metrics.packets()) packetBytes += counter.receivedBytes();
-        lines.add("");
-        lines.add(labels.get("keel.debug.stream", metrics.quic() == null ? metrics.transport() : "Keel QUIC",
-                rate(rx), rate(tx), percent(received, packetBytes)) + (metrics.tracing() ? " | REC" : ""));
-        if (quic != null) {
-            String recovery = quic.recovering() ? labels.get("keel.debug.recovering")
-                    : quic.resumptions() == 0 ? "" : labels.get("keel.debug.resumed", quic.resumptions());
-            lines.add(labels.get("keel.debug.path", String.format(Locale.ROOT, "%.1f", quic.rttMicros() / 1000.0),
-                    String.format(Locale.ROOT, "%.1f", quic.minRttMicros() / 1000.0),
-                    String.format(Locale.ROOT, "%.2f%%", quic.lossRate() * 100), bytes(quic.congestionWindow()), quic.mtu()) + recovery);
-            lines.add(labels.get("keel.debug.udp", rate(udpRx), rate(udpTx)));
-        }
-        ChunkStats chunks = metrics.chunkStats();
-        if (chunks != null && chunks.packets() > 0) {
-            long saved = chunks.savedBytes() - chunks.manifestBytes();
-            lines.add(labels.get("keel.debug.chunks", percent(chunks.hits(), chunks.blocks()),
-                    chunks.persistentHits(), chunks.deltas(), bytes(chunks.retainedBytes())));
-            lines.add(labels.get("keel.debug.savings", bytes(chunks.manifestBytes()), (saved < 0 ? "-" : "") + bytes(Math.abs(saved))));
-            lines.add(labels.get("keel.debug.decode", chunks.packets(),
-                    String.format(Locale.ROOT, "%.2f", chunks.transformNanos() / 1e6 / chunks.packets()),
-                    String.format(Locale.ROOT, "%.2f", chunks.peakTransformNanos() / 1e6)));
-        }
     }
 
     /** Summarizes QUIC path statistics, e.g. {@code rtt 23.1 ms (min 20.0) loss 0.40% cwnd 120 KiB mtu 1452}. */

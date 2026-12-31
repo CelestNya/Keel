@@ -16,24 +16,24 @@ The line starts with `QUIC`, `Keel TCP` or `Vanilla TCP`. Connections under
 16 KiB in both directions combined are omitted. The counters include framing
 and exclude transport overhead. Recording packet contents requires explicit opt-in.
 
-F3 includes Keel in the game's debug text. The HUD, commands and packet traces
-below work on Java 8. Chunk counters refer to transformed packets: a 1.7.10 bulk
-packet can cover several chunks, while 1.16.5 sends terrain and light separately.
+The HUD, commands and packet traces below work on Java 8. Chunk counters
+refer to transformed packets. A 1.7.10 bulk packet can cover several chunks,
+while 1.16.5 sends terrain and light separately.
 Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 
 ## Live statistics
 
-Press **F3** after joining to check the active connection. Toggle the traffic HUD
-with `F3` + `K`. The personal section refreshes once a second and shows a rolling five-second
-rate. Session totals include traffic while hidden. You can rebind `K` under
-Miscellaneous, or under Debug on 1.21.11 through 26.4.1.
+Press **F3 + K** after joining to toggle the traffic HUD. The first row shows
+the active connection. The personal section refreshes once a second and shows
+a rolling five-second rate. Session totals include traffic while hidden. You can
+rebind `K` under Miscellaneous, or under Debug on 1.21.11 through 26.4.1.
 
 The table compares the estimated vanilla stream with the measured stream. Download
 and upload rates use binary byte units per second. Bandwidth combines both directions
 in decimal megabits per second. The last three rows count bytes since connection.
 An orange negative percentage means the measured stream used more bytes. A dash
 means the estimate is zero. Vanilla TCP shows measured values only. The F3 screen
-temporarily hides the table and uses the same samples for its network statistics.
+temporarily hides the table.
 
 Server commands require permission level 2, except for recording, which requires level 4.
 
@@ -58,7 +58,7 @@ This requires no subscription or extra packets. Remote permissions still apply.
 Remote operators see a second section on any Keel TCP or QUIC connection that
 negotiated the feed. They need an entry in the server's OP list. Enabling commands
 for all LAN guests does not grant access. If the section is missing, check the
-transport with F3, confirm both peers have the feature and check the OP list.
+transport in the first row, confirm both peers have the feature and check the OP list.
 
 The server counts remote sessions that join play, including their login bytes.
 It keeps totals after disconnects and resets them on restart. The connection
@@ -99,7 +99,7 @@ headers. Packet coalescing, compression history and loss affect these numbers.
 ### Reading the counters
 
 - **Direction:** `rx` means received and `tx` means sent at the reporting endpoint. Server `tx` corresponds to client downlink.
-- **Packet bytes** are measured before compression. The F3 stream ratio compares stream bytes with uncompressed packet bytes.
+- **Packet bytes** are measured before compression.
 - **Stream bytes** include framing. TCP counts bytes on the game connection, including login. QUIC counts the Keel hello and encoded frames. Compare these values across transports.
 - **UDP bytes** include QUIC headers, acknowledgements and retransmissions, excluding IP and UDP headers. The HUD combines both directions on its UDP line. A packet declared lost may arrive later, so QUIC loss can exceed a simulator's configured rate.
 - **Terrain savings** are calculated before Zstd and account for record and manifest costs. `disk` counts references, including repeated uses of the same entry. A high cache hit rate alone cannot predict final stream size.
@@ -111,7 +111,6 @@ can include disk loads and terrain generation. **Ready to selection** measures h
 ready chunks wait for a batch. Both are sampled with 256 position slots; collisions
 can discard samples. Batch acknowledgement times also include serialization, client
 processing and tick scheduling. Compare them with RTT, server tick time and queued bytes.
-The client's F3 reconstruction time excludes mesh generation and rendering.
 
 Minecraft 1.20.1 and earlier have no batch acknowledgements. Check the time to first chunk
 and the transformed chunk count instead. On Fabric 1.17–1.20.4, packet types without

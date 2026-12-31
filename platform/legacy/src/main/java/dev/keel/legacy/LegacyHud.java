@@ -8,7 +8,6 @@ import dev.keel.netty.ServerTraffic;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.List;
 
 /** Render-thread only. Resolve the client classes lazily; dedicated servers never load them. */
 public final class LegacyHud {
@@ -148,18 +147,6 @@ public final class LegacyHud {
         }
     }
 
-    //? if cpwfml {
-    /*public static void appendIfDebug(List<String> left) throws IllegalAccessException {
-        if (instance != null && instance.debug.getBoolean(instance.options)) appendDebug(left);
-    }
-    *///?}
-
-    public static void appendDebug(List<String> left) {
-        LegacyHud hud = instance;
-        if (hud == null || failed || hud.panel == null) return;
-        hud.monitor.debug(left, hud.panel, StreamTotals.client);
-    }
-
     public static void render(Object stack) {
         if (instance == null || failed) return;
         try {
@@ -202,9 +189,8 @@ public final class LegacyHud {
             monitor.table().clear();
         }
         boolean notice = monitor.notice(now);
-        if (!display && !notice && !debugOn) return;
-        if (panel == null) panel = new LegacyPanel(options);
         if (!display && !notice) return;
+        if (panel == null) panel = new LegacyPanel(options);
         if (display && monitor.table().size() == 0) {
             monitor.layout(panel, m, server);
             panel.measure(font.get(game), monitor.table());

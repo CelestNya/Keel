@@ -35,15 +35,13 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
         boolean decoder = "net.minecraft.util.MessageDeserializer".equals(mapped) || "net.minecraft.network.NettyPacketDecoder".equals(mapped);
         boolean commands = "net.minecraft.command.ServerCommandManager".equals(mapped);
         boolean gui = "net.minecraft.client.renderer.EntityRenderer".equals(mapped);
-        boolean debug = "net.minecraft.client.gui.GuiOverlayDebug".equals(mapped);
-        boolean hudText = "net.minecraftforge.client.GuiIngameForge".equals(mapped);
         boolean keyboard = "net.minecraft.client.Minecraft".equals(mapped);
         boolean options = "net.minecraft.client.settings.GameSettings".equals(mapped);
         boolean bulk = "net.minecraft.server.management.PlayerManager".equals(mapped);
         boolean shared = "net.minecraft.server.management.PlayerChunkMap".equals(mapped);
         boolean keepAlive = "net.minecraft.network.NetHandlerPlayServer".equals(mapped);
         if (bytes == null || !(server || remote || client || login || encoder || decoder || commands || gui || options
-                || bulk || shared || keepAlive || debug || hudText || keyboard)) return bytes;
+                || bulk || shared || keepAlive || keyboard)) return bytes;
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(ASM5, writer) {
@@ -66,31 +64,7 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                     };
                 }
                 *///?}
-                if (debug && method.equals("call") && desc.equals("()Ljava/util/List;")) {
-                    return new MethodVisitor(ASM5, original) {
-                        @Override public void visitInsn(int op) {
-                            if (op == ARETURN) {
-                                super.visitInsn(DUP);
-                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "appendDebug", "(Ljava/util/List;)V", false);
-                            }
-                            super.visitInsn(op);
-                        }
-                    };
-                }
-                //? if cpwfml {
-                /*if (hudText && method.equals("renderHUDText")) {
-                    return new MethodVisitor(ASM5, original) {
-                        @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
-                            if (owner.equals("net/minecraftforge/client/event/RenderGameOverlayEvent$Text") && call.equals("<init>")) {
-                                super.visitInsn(DUP2);
-                                super.visitInsn(POP);
-                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "appendIfDebug", "(Ljava/util/List;)V", false);
-                            }
-                            super.visitMethodInsn(op, owner, call, type, itf);
-                        }
-                    };
-                }
-                *///?} else {
+                //? if !cpwfml {
                 if (keyboard && method.equals("func_184122_c") && desc.equals("(I)Z")) {
                     return new MethodVisitor(ASM5, original) {
                         @Override public void visitInsn(int op) {

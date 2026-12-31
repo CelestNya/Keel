@@ -21,7 +21,7 @@ tasks.register("generateHudLabels") {
             val values = (JsonSlurper().parse(file, "UTF-8") as Map<*, *>).filterKeys {
                 val key = it.toString()
                 key.startsWith("key.keel.") || key.startsWith("keel.traffic.") ||
-                    key.startsWith("keel.debug.") || key.startsWith("keel.recovery.")
+                    key.startsWith("keel.recovery.")
             }
             val lines = values.entries.joinToString("\n") { "${it.key}=${it.value}" }
             dir.resolve("${file.nameWithoutExtension}.lang").writeText("keel.name=Keel\n$lines\n")

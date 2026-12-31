@@ -185,10 +185,10 @@ class MixinTargetTest {
     }
 
     @Test
-    void networkAndDebugInjectionPointsExistInTheGame() throws IOException {
+    void networkAndSettingsInjectionPointsExistInTheGame() throws IOException {
         for (String name : List.of("ConnectionMixin", "ConnectionPipelineMixin", "ConnectionEncryptionMixin",
                 "PacketEncoderMixin", "PacketDecoderMixin", "KryptonFrameMixin", "PlayerListMixin", "ServerConnectionListenerMixin",
-                "ServerKeepAliveMixin", "ServerLoginMixin", "DebugScreenOverlayMixin", "OptionsMixin", "CommandsMixin")) {
+                "ServerKeepAliveMixin", "ServerLoginMixin", "OptionsMixin", "CommandsMixin")) {
             checkInjections(name);
         }
     }

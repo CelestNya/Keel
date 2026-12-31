@@ -6,6 +6,10 @@
 
 - The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. It recognizes same-PC connections on Windows, including those using a LAN address.
 
+### Changed
+
+- Keel no longer adds network statistics to the F3 debug screen. Press F3 + K to check your connection in the traffic HUD.
+
 ### Performance
 
 - Small, repetitive server updates use less bandwidth over QUIC and Keel TCP.
