@@ -12,6 +12,7 @@ import net.minecraft.launchwrapper.IClassTransformer;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
@@ -56,14 +57,29 @@ public class ALSplashTransformer implements IClassTransformer, Opcodes {
     private static final String FIX = "dev/aschers/splash/ALSplashFix";
     private static final String FILE = "java/io/File";
 
+    private static final String PBI = "cpw/mods/fml/common/ProgressManager$ProgressBar";
+
+    /** Exact 1.7.10 ProgressManager methods whose returns must be pumped. */
+    private static final String[][] PM_PUMP_METHODS = {
+            {"push", "(Ljava/lang/String;I)L" + PBI + ";"},
+            {"push", "(Ljava/lang/String;IZ)L" + PBI + ";"},
+            {"pop", "(L" + PBI + ";)V"},
+    };
+
+    /** Exact 1.7.10 ProgressBar methods whose returns must be pumped. */
+    private static final String[][] PB_PUMP_METHODS = {
+            {"step", "(Ljava/lang/Class;[Ljava/lang/String;)V"},
+            {"step", "(Ljava/lang/String;)V"},
+    };
+
     @Override
     public byte[] transform(String name, String transformedName, byte[] bytes) {
         if (bytes == null) return null;
         String cls = transformedName != null ? transformedName : name;
         try {
             if (SP.equals(cls)) return patchSplash(bytes);
-            if (PM.equals(cls)) return injectPump(bytes, "push", "pop");
-            if (PB.equals(cls)) return injectPump(bytes, "step");
+            if (PM.equals(cls)) return injectPump(bytes, PM.replace('.', '/'), PM_PUMP_METHODS);
+            if (PB.equals(cls)) return injectPump(bytes, PB.replace('.', '/'), PB_PUMP_METHODS);
         } catch (Throwable t) {
             System.out.println("[ALSplash] transform fallback for " + cls + ": " + t);
             return bytes;
@@ -405,14 +421,66 @@ public class ALSplashTransformer implements IClassTransformer, Opcodes {
         mn.maxLocals = 0;
     }
 
-    private static byte[] injectPump(byte[] bytes, String... methodNames) {
+    /**
+     * Injects pump() before every return of the exact expected 1.7.10 Forge
+     * methods. Any missing method, unexpected overload, wrong return type or
+     * method without a return site rejects the whole class so transform()
+     * falls back to the original bytes.
+     */
+    private static byte[] injectPump(byte[] bytes, String owner, String[][] expected) {
         ClassNode cn = new ClassNode();
         new ClassReader(bytes).accept(cn, 0);
-        int injected = 0;
-        for (MethodNode mn : new ArrayList<MethodNode>(cn.methods)) {
-            boolean hit = false;
-            for (String want : methodNames) if (mn.name.equals(want)) hit = true;
-            if (!hit) continue;
+        if (!owner.equals(cn.name)) {
+            throw new IllegalStateException("[ALSplash] unexpected class " + cn.name + " (wanted " + owner + ")");
+        }
+        Set<String> expectedNames = new HashSet<>();
+        for (String[] spec : expected) expectedNames.add(spec[0]);
+        for (Object mo : cn.methods) {
+            MethodNode mn = (MethodNode) mo;
+            if (!expectedNames.contains(mn.name)) continue;
+            boolean matched = false;
+            for (String[] spec : expected) {
+                if (spec[0].equals(mn.name) && spec[1].equals(mn.desc)) matched = true;
+            }
+            if (!matched) {
+                throw new IllegalStateException("[ALSplash] unexpected overload " + mn.name + mn.desc);
+            }
+        }
+        List<MethodNode> targets = new ArrayList<>();
+        for (String[] spec : expected) {
+            MethodNode found = null;
+            for (Object mo : cn.methods) {
+                MethodNode mn = (MethodNode) mo;
+                if (!spec[0].equals(mn.name) || !spec[1].equals(mn.desc)) continue;
+                if (found != null) {
+                    throw new IllegalStateException("[ALSplash] duplicate method " + mn.name + mn.desc);
+                }
+                found = mn;
+            }
+            if (found == null) {
+                throw new IllegalStateException("[ALSplash] missing method " + spec[0] + spec[1]);
+            }
+            if ((found.access & ACC_PUBLIC) == 0 || (found.access & (ACC_ABSTRACT | ACC_NATIVE)) != 0) {
+                throw new IllegalStateException("[ALSplash] unexpected access for " + found.name + found.desc);
+            }
+            int expectedReturn = Type.getReturnType(found.desc).getSort() == Type.VOID ? RETURN : ARETURN;
+            int returns = 0;
+            for (AbstractInsnNode n : all(found)) {
+                int op = n.getOpcode();
+                if (op == RETURN || op == ARETURN || op == IRETURN || op == LRETURN
+                        || op == FRETURN || op == DRETURN) {
+                    if (op != expectedReturn) {
+                        throw new IllegalStateException("[ALSplash] unexpected return in " + found.name + found.desc);
+                    }
+                    returns++;
+                }
+            }
+            if (returns == 0) {
+                throw new IllegalStateException("[ALSplash] no return site in " + found.name + found.desc);
+            }
+            targets.add(found);
+        }
+        for (MethodNode mn : targets) {
             ListIterator<AbstractInsnNode> it = mn.instructions.iterator();
             while (it.hasNext()) {
                 AbstractInsnNode ain = it.next();
@@ -420,11 +488,9 @@ public class ALSplashTransformer implements IClassTransformer, Opcodes {
                 if (op == RETURN || op == ARETURN) {
                     mn.instructions.insertBefore(ain, new MethodInsnNode(INVOKESTATIC,
                             FIX, "pump", "()V", false));
-                    injected++;
                 }
             }
         }
-        if (injected == 0) throw new IllegalStateException("[ALSplash] no injection point in " + cn.name);
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         cn.accept(cw);
         return cw.toByteArray();

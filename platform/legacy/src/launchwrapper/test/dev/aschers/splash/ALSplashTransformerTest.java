@@ -3,8 +3,11 @@ package dev.aschers.splash;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,6 +43,7 @@ class ALSplashTransformerTest {
     private static final String SP = "cpw/mods/fml/client/SplashProgress";
     private static final String SP_FQCN = "cpw.mods.fml.client.SplashProgress";
     private static final String PM = "cpw/mods/fml/common/ProgressManager";
+    private static final String PM_FQCN = "cpw.mods.fml.common.ProgressManager";
     private static final String PB = "cpw/mods/fml/common/ProgressManager$ProgressBar";
     private static final String FIX = "dev/aschers/splash/ALSplashFix";
     private static final String FML = "cpw/mods/fml/client/FMLClientHandler";
@@ -387,6 +391,38 @@ class ALSplashTransformerTest {
         new ClassReader(pbOut);
     }
 
+    @Test
+    void partialProgressStructureFallsBackToOriginalBytes() {
+        String pbFqcn = "cpw.mods.fml.common.ProgressManager$ProgressBar";
+        ClassNode missingPop = read(progressManagerFixture());
+        for (int i = missingPop.methods.size() - 1; i >= 0; i--) {
+            MethodNode mn = (MethodNode) missingPop.methods.get(i);
+            if ("pop".equals(mn.name)) missingPop.methods.remove(i);
+        }
+        byte[] missingPopBytes = write(missingPop);
+        assertArrayEquals(missingPopBytes, TRANSFORMER.transform(PM_FQCN, PM_FQCN, missingPopBytes));
+
+        ClassNode missingStep = read(progressBarFixture());
+        MethodNode step = find(missingStep, "step", "(Ljava/lang/String;)V");
+        missingStep.methods.remove(step);
+        byte[] missingStepBytes = write(missingStep);
+        assertArrayEquals(missingStepBytes, TRANSFORMER.transform(pbFqcn, pbFqcn, missingStepBytes));
+
+        ClassNode noReturnSite = read(progressBarFixture());
+        MethodNode stepNoReturn = find(noReturnSite, "step", "(Ljava/lang/String;)V");
+        stepNoReturn.instructions.clear();
+        stepNoReturn.instructions.add(new InsnNode(Opcodes.ATHROW));
+        byte[] noReturnBytes = write(noReturnSite);
+        assertArrayEquals(noReturnBytes, TRANSFORMER.transform(pbFqcn, pbFqcn, noReturnBytes));
+
+        ClassNode extraOverload = read(progressManagerFixture());
+        MethodNode extra = method(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "push", "(Ljava/lang/String;)V");
+        extra.instructions.add(new InsnNode(Opcodes.RETURN));
+        extraOverload.methods.add(extra);
+        byte[] extraOverloadBytes = write(extraOverload);
+        assertArrayEquals(extraOverloadBytes, TRANSFORMER.transform(PM_FQCN, PM_FQCN, extraOverloadBytes));
+    }
+
     private static void assertPumpBeforeEveryReturn(MethodNode mn) {
         assertNotNull(mn);
         List<AbstractInsnNode> r = real(mn);
@@ -492,6 +528,152 @@ class ALSplashTransformerTest {
         assertEquals(2, textureParams, "both MIN and MAG filters must be set");
         assertTrue(nearest >= 2, "both filters must use GL_NEAREST (9728)");
         assertEquals(0, linear, "GL_LINEAR (9729) must not be used for splash textures");
+    }
+
+    @Test
+    void openResourcePropagatesArchiveFailureAndStillReportsMissingFiles(@TempDir Path dir) throws Exception {
+        Path brokenZip = dir.resolve("resources.zip");
+        Files.write(brokenZip, "not a zip".getBytes(StandardCharsets.ISO_8859_1));
+        assertThrows(IOException.class, () -> ALSplashFix.openResource(
+                "minecraft", "textures/gui/title/mojang.png", brokenZip.toFile()));
+        assertNull(ALSplashFix.openResource("keel-missing-test-domain", "no-such-resource.png", dir.toFile()));
+    }
+
+    @Test
+    void failedSessionResetsStateAndBlocksRestart() throws Exception {
+        Field failedField = ALSplashFix.class.getDeclaredField("failed");
+        failedField.setAccessible(true);
+        Method end = ALSplashFix.class.getDeclaredMethod("endSession", boolean.class);
+        end.setAccessible(true);
+        try {
+            failedField.setBoolean(null, false);
+            setStatic("active", Boolean.TRUE);
+            setStatic("frames", 4);
+            setStatic("glErr", 2);
+            setStatic("stepPumps", 3);
+            setStatic("angle", 9);
+            setStatic("lastFrame", 123L);
+            setStatic("shotsDir", "shots");
+            setStatic("mainThread", Thread.currentThread());
+            setStatic("configFile", new File("config/splash.properties"));
+            setStatic("resourcePackDir", new File("resources"));
+            setStatic("texInit", Boolean.TRUE);
+
+            end.invoke(null, Boolean.TRUE);
+            assertFalse((Boolean) staticField("active"));
+            assertTrue((Boolean) staticField("failed"));
+            assertEquals(0, staticInt("frames"));
+            assertEquals(0, staticInt("glErr"));
+            assertEquals(0, staticInt("stepPumps"));
+            assertEquals(0, staticInt("angle"));
+            assertEquals(0L, ((Number) staticField("lastFrame")).longValue());
+            assertNull(staticField("shotsDir"));
+            assertNull(staticField("mainThread"));
+            assertNull(staticField("configFile"));
+            assertNull(staticField("resourcePackDir"));
+            assertFalse((Boolean) staticField("texInit"));
+
+            ALSplashFix.onSplashStart(new File("config/splash.properties"), new File("resources"));
+            assertFalse((Boolean) staticField("active"));
+            assertNull(staticField("mainThread"));
+
+            failedField.setBoolean(null, false);
+            ALSplashFix.onSplashStart(new File("config/splash.properties"), new File("resources"));
+            assertTrue((Boolean) staticField("active"));
+            ALSplashFix.onSplashFinish();
+            assertFalse((Boolean) staticField("active"));
+            assertFalse((Boolean) staticField("failed"));
+            assertNull(staticField("configFile"));
+            assertNull(staticField("resourcePackDir"));
+            assertEquals(0, staticInt("frames"));
+        } finally {
+            end.invoke(null, Boolean.FALSE);
+            failedField.setBoolean(null, false);
+        }
+    }
+
+    @Test
+    void glErrorAndStateRestorationPathsArePresentInBytecode() throws Exception {
+        ClassNode fix = readClassResource("dev/aschers/splash/ALSplashFix.class");
+        MethodNode draw = find(fix, "draw", "()V");
+        assertNotNull(draw);
+        assertTrue(hasIntConstant(draw, 2976), "draw must read GL_MATRIX_MODE before changing matrices");
+        assertTrue(hasIntMaskContaining(draw, 2048 | 4096), "draw must save GL_VIEWPORT_BIT and GL_TRANSFORM_BIT");
+        assertTrue(hasCall(draw, Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11", "glGetInteger"));
+        assertTrue(hasCall(draw, Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11", "glGetError"));
+        assertTrue(hasOpcode(draw, Opcodes.ATHROW), "draw must fail the session on a GL error");
+        MethodNode drain = find(fix, "drainGlErrors", "()I");
+        assertNotNull(drain);
+        assertTrue(hasCall(drain, Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11", "glGetError"));
+        ClassNode tex = readClassResource("dev/aschers/splash/ALSplashFix$SplashTexture.class");
+        MethodNode upload = find(tex, "upload", "()V");
+        assertNotNull(upload);
+        assertTrue(hasCall(upload, Opcodes.INVOKESTATIC, "dev/aschers/splash/ALSplashFix", "access$000")
+                || hasCall(upload, Opcodes.INVOKESTATIC, "dev/aschers/splash/ALSplashFix", "drainGlErrors"));
+        assertTrue(hasTypeInsn(upload, Opcodes.NEW, "java/io/IOException"));
+        MethodNode bar = find(fix, "drawBar", "(Ljava/lang/Object;)V");
+        assertNotNull(bar);
+        assertTrue(hasCall(bar, Opcodes.INVOKESTATIC, "org/lwjgl/opengl/GL11", "glPopMatrix"));
+    }
+
+    private static ClassNode readClassResource(String name) throws Exception {
+        InputStream in = ALSplashTransformerTest.class.getClassLoader().getResourceAsStream(name);
+        assertNotNull(in, "class resource not found: " + name);
+        byte[] bytes;
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+            bytes = out.toByteArray();
+        } finally {
+            in.close();
+        }
+        ClassNode cn = new ClassNode();
+        new ClassReader(bytes).accept(cn, 0);
+        return cn;
+    }
+
+    private static boolean hasIntConstant(MethodNode mn, int value) {
+        for (AbstractInsnNode n : real(mn)) {
+            int literal = Integer.MIN_VALUE;
+            if (n instanceof IntInsnNode) literal = ((IntInsnNode) n).operand;
+            else if (n instanceof LdcInsnNode && ((LdcInsnNode) n).cst instanceof Integer) {
+                literal = ((Integer) ((LdcInsnNode) n).cst).intValue();
+            }
+            if (literal == value) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasIntMaskContaining(MethodNode mn, int bits) {
+        for (AbstractInsnNode n : real(mn)) {
+            int literal = Integer.MIN_VALUE;
+            if (n instanceof IntInsnNode) literal = ((IntInsnNode) n).operand;
+            else if (n instanceof LdcInsnNode && ((LdcInsnNode) n).cst instanceof Integer) {
+                literal = ((Integer) ((LdcInsnNode) n).cst).intValue();
+            }
+            if ((literal & bits) == bits) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasOpcode(MethodNode mn, int opcode) {
+        for (AbstractInsnNode n : real(mn)) if (n.getOpcode() == opcode) return true;
+        return false;
+    }
+
+    private static boolean hasTypeInsn(MethodNode mn, int opcode, String desc) {
+        for (AbstractInsnNode n : real(mn)) {
+            if (n instanceof TypeInsnNode && n.getOpcode() == opcode && desc.equals(((TypeInsnNode) n).desc)) return true;
+        }
+        return false;
+    }
+
+    private static void setStatic(String name, Object value) throws Exception {
+        Field f = ALSplashFix.class.getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(null, value);
     }
 
     private static void assertResourceBytes(byte[] expected, InputStream in) throws Exception {

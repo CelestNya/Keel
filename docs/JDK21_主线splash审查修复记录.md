@@ -1,81 +1,91 @@
-# JDK21 主线 splash 审查修复记录
+# JDK21 mainline splash review fix record
 
-- 基线：`6f257c9`（修复分支从该提交新建）。
-- 分支：`fix/mainline-jdk21-review`。
-- 范围：仅 `ALSplashTransformer.java`、`ALSplashFix.java`、`AschersLink.java` 的文案/注释，以及新增 `ALSplashTransformerTest.java`。
-- 计划：工作区根目录 `主线splash审查修复计划.md`。
+- Baseline: `6f257c9` (the fix branch was created from this commit).
+- Branch: `fix/mainline-jdk21-review`.
+- Scope: only `ALSplashTransformer.java`, `ALSplashFix.java`, wording/comments in `AschersLink.java`, and the new `ALSplashTransformerTest.java`.
+- Plan: workspace root `主线splash审查修复计划.md` (Chinese planning note kept outside the repository).
 
-## 修改内容
+## Changes
 
-### F1/F2：保留 Forge 启动门控，失败回退原始字节
+### F1/F2: keep the Forge startup gate and fall back to the original bytes
 
-- `SplashProgress.start()` 不再整段替换：保留 Forge 原配置读取、`enabled`/OptiFine 判定、禁用提前返回和 `miscPack` 初始化前缀；仅将启用分支替换为 `ALSplashFix.onSplashStart(configFile, resourcePackDir)` 调用后返回。
-- 两个 `File` 槽按 `config/splash.properties` / `resources` 字符串常量和 `ASTORE` 定位，不依赖混淆字段名。
-- 删除被替换段中的旧启动代码（`SharedDrawable`、`Thread.start`、崩溃回调、提示文本）及其异常表项和 StackMap 帧；保留前缀异常表项和帧。
-- 所有结构不匹配、ASM 异常或注入失败均记录日志并返回原始字节，不再抛出运行时异常；类匹配同时检查 `transformedName`/`name`，仅处理三个精确 FQCN。
-- `finish()` 重写为 `getstatic enabled; ifeq 末尾; onSplashFinish(); 末尾 RETURN`，不调用会写盘的 `disableSplash()`。
-- `pause()`/`resume()` 只保留 `RETURN`。
+- `SplashProgress.start()` is no longer replaced as a whole: Forge's config reading, the `enabled`/OptiFine decision, the disabled early return and the `miscPack` init prefix stay; only the enabled branch is replaced with `ALSplashFix.onSplashStart(configFile, resourcePackDir)` followed by a return.
+- The two `File` slots are located through the `config/splash.properties` / `resources` string constants and `ASTORE`, not through obfuscated field names.
+- Old startup code in the replaced region (`SharedDrawable`, `Thread.start`, crash callbacks, hint text) and its exception table entries and StackMap frames are removed; prefix table entries and frames are kept.
+- Every structural mismatch, ASM exception or failed injection is logged and returns the original bytes instead of throwing; class matching checks `transformedName`/`name` and only handles the three exact FQCNs.
+- `finish()` is rewritten as `getstatic enabled; ifeq end; onSplashFinish(); end: RETURN` and never calls the disk-writing `disableSplash()`.
+- `pause()`/`resume()` keep only `RETURN`.
 
-### F3：生命周期、资源与 GL 状态
+### F3: lifecycle, resources and GL state
 
-- `onSplashStart(File, File)` 保存 Forge 传入的绝对配置和资源路径；`ensureTextures()` 读取该配置，不再使用相对 CWD 路径。
-- 资源查找顺序：`resourcePackDir` 目录或 zip 中的 `assets/<domain>/<path>`、`<path>`，然后 `Launch.classLoader`，最后自身类加载器。zip 条目读入内存后关闭文件句柄。
-- `onSplashFinish()`（仅在 `active` 时）释放 logo/forge/font 纹理并清空引用、`charWidth`、`texInit` 和统计；异常路径也调用同一清理；`draw()` 进入时压入投影/模型矩阵及 GL 属性，`finally` 恢复。
-- 资源缺失（文件不存在或无 ImageIO reader）视为本局无该纹理，不重试但不禁用整局 splash；I/O、ImageIO 或 GL 失败时清理本次已上传纹理、`texInit=false`、`active=false` 在本会话禁用。
-- 未改变字体颜色和 Forge 动画的原有几何/矩阵布局。
+- `onSplashStart(File, File)` stores the config and resource paths passed by Forge; `ensureTextures()` reads that config instead of a CWD-relative path.
+- Resource lookup order: `assets/<domain>/<path>` or `<path>` in the `resourcePackDir` directory/zip, then `Launch.classLoader`, then this class's loader. Zip entries are read into memory and the file handle is closed.
+- `onSplashFinish()` (only while `active`) releases the logo/forge/font textures and clears references, `charWidth`, `texInit` and session counters; failure paths use the same cleanup. `draw()` saves the entry matrix mode, projection/model matrices, viewport and GL attributes and restores them in `finally` (including the entry matrix mode).
+- A missing resource (file absent or no ImageIO reader) means this session simply has no such texture; it is not retried and does not disable the whole splash. An I/O, ImageIO or GL failure releases textures uploaded so far, resets session state, sets `active=false` and latches splash off for the rest of the JVM.
+- Font colour and Forge's original animation geometry/matrix layout are unchanged.
 
-### F5：AschersLink 文案
+### F5: AschersLink wording
 
-- TCP 状态行删除“收包预算 5000/帧”。
-- `onChannelActive` 注释改为 `LegacyNetwork.finishRegistration` 经 Keel 的 `NetworkTransformer` 调用。
-- 不改网络代码、不恢复 `NetworkManager` 变换。
+- The TCP status line drops the obsolete "5000 packets/frame receive budget" text.
+- The `onChannelActive` comment now says `LegacyNetwork.finishRegistration` is called by Keel's `NetworkTransformer`.
+- No network code changes; `NetworkManager` transformation is not restored.
 
-### F6：静态测试
+### F6: static tests
 
-新增 `platform/legacy/src/launchwrapper/test/dev/aschers/splash/ALSplashTransformerTest.java`：
+New `platform/legacy/src/launchwrapper/test/dev/aschers/splash/ALSplashTransformerTest.java`:
 
-- 测试内用 ASM 合成 `SplashProgress`（含配置 `File` 槽、门控、旧启动代码、异常表、StackMap 帧、`finish()` 的 `enabled` 态和 `pause/resume`）、`ProgressManager`、`ProgressBar`；不加载 Forge/LWJGL/Minecraft 类。
-- 断言启用门控保留、旧启动代码移除、禁用分支在 helper 调用前返回、`finish()` 共享末尾 `RETURN`、`pause/resume` 仅剩 `RETURN`。
-- 断言缺少 `pause()` 或损坏字节时返回原始字节且不抛出。
-- 断言 `push/pop/step` 每个返回前恰好一次 `pump()`。
-- 用临时 `splash.properties` 断言 `readConfig` 字段；用临时目录和 zip 断言 `openResource` 内容。
+- ASM-synthesised `SplashProgress` (config `File` slots, gate, old startup code, exception table, StackMap frames, `finish()` `enabled` state and `pause/resume`), `ProgressManager` and `ProgressBar` fixtures; no Forge/LWJGL/Minecraft classes are loaded.
+- Asserts that the startup gate is kept, old startup code is removed, the disabled branch returns before the helper, `finish()` shares one trailing `RETURN`, and `pause/resume` keep only `RETURN`.
+- Asserts that a missing `pause()` or corrupt bytes return the original bytes without throwing.
+- Asserts exactly one `pump()` before every `push/pop/step` return; a partial structure (missing method, overload, or return site) falls back to the original bytes.
+- Uses a temporary `splash.properties` to assert `readConfig` fields, and temporary directories/zips to assert `openResource` content and that archive I/O failures are propagated.
+- Asserts that texture uploads/draws use `GL_NEAREST` (9728) and that the GL state/failure-handling paths are present in the compiled bytecode.
 
-## 离线验证结果
+## Offline verification
 
-- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:test --rerun-tasks --console=plain`：`BUILD SUCCESSFUL`；测试 XML 合计 18 项，失败 0（新增 `ALSplashTransformerTest` 5 项，原有 13 项）。
-- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:build --console=plain`：`BUILD SUCCESSFUL`。
-- 构建产物 `platform/legacy/versions/1.7.10-forge/build/libs/ascherslink-0.1.0+1.7.10-forge.jar`：1,820,473 字节，SHA-256 `9905386F801956087061E09A28D5F71FD9C008E6E0F0A205C8E8E707245BD75C`；含 `dev/aschers/splash/ALSplashFix*.class`、`ALSplashTransformer.class`，清单含 `FMLCorePlugin: dev.keel.legacy.launchwrapper.KeelPlugin`。
-- 真实 Forge 1.7.10.1614 `SplashProgress.class`（本地 jar，仅离线、不提交）经转换器处理：12015 → 10092 字节；反汇编确认 `start()` 保留 `getBool("enabled")`/OptiFine/`putstatic enabled` 门控和禁用提前返回，启用分支只调用 `onSplashStart(File,File)` 后返回；旧启动代码标记均不存在；`finish()` 为 `getstatic enabled; ifeq; onSplashFinish(); return`，禁用分支跳到共享 `RETURN`；`pause()/resume()` 仅 `RETURN`。转换结果通过 ASM `CheckClassAdapter` 校验。临时运行器位于仓库外，未提交，也未向项目添加 Forge 依赖。
+- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:test --rerun-tasks --console=plain`: `BUILD SUCCESSFUL`; 43 tests in the legacy module, 0 failures (10 in `ALSplashTransformerTest`).
+- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:build --console=plain`: `BUILD SUCCESSFUL`.
+- Real Forge 1.7.10.1614 `SplashProgress.class` (local jar, offline only, not committed) through the transformer: 12015 -> 10092 bytes; disassembly confirms `start()` keeps the `getBool("enabled")`/OptiFine/`putstatic enabled` gate and the disabled early return, the enabled branch only calls `onSplashStart(File,File)` and returns, none of the old startup markers remain, `finish()` is `getstatic enabled; ifeq; onSplashFinish(); return`, and `pause()/resume()` are only `RETURN`. The result passes ASM `CheckClassAdapter`. The temporary runner lives outside the repository and no Forge dependency was added to the project.
 
-## 未在本次 PR 进行的验收
+## Verification not performed in this PR
 
-- 12 次全新 JVM 冷启动、截图、`SharedDrawable` 计数、主线程渲染真机验证。
-- Angelica `-Dorg.lwjgl.util.Debug=true` 调试 Mixin 实机验证。
-- Java 8 Forge 实机启动验证。
-- 真实 GL 驱动下的纹理生命周期、画面表现和异常清理验证。
+- Twelve fresh-JVM cold starts, screenshots, `SharedDrawable` counts and main-thread rendering on a real game instance.
+- Angelica `-Dorg.lwjgl.util.Debug=true` Mixin verification on a real instance.
+- Java 8 Forge real-instance startup verification (historical; the delivery stack is JDK21 + lwjgl3ify + Netty 4.1.93).
+- Texture lifecycle, visible rendering and failure cleanup on a real GL driver.
 
-以上仅由后续独立批准与执行的实机验收覆盖；本记录不代表这些项目已通过。
+Those items are covered only by separately approved real-instance acceptance; this record does not claim they passed.
 
-## 当前状态对齐（2027-01-02 01:49，以 docs/INDEX.md 与主线 311eb65 为准）
+## Status alignment (2027-01-02 01:49, per docs/INDEX.md and mainline 311eb65)
 
-- 本分支 `fix/mainline-jdk21-review` HEAD `07e8782`（F1–F6 代码已通过主线 `6f257c9` 并入；本分支仅余本审查记录文档 57 行未合）。
-- 主线 `ascherslink-1.7.10` 已前进至 `311eb65`（`6f257c9` JDK21、`0dc16b7` PR #1、`4315e10`/`57e2ed3` 上游 `fa00330`、`93c2f70`/`c20674e`/`3bfa390` Netty 4.1.93 与四 feat）；splash 代码已在主线，本分支无未合并代码冲突面。
-- 上文「Java 8 Forge 实机验证未做」属历史事实；交付栈为 JDK21 + lwjgl3ify + Netty 4.1.93（见 `D:\Projects\aschers-requiem\docs\INDEX.md`）。
+- This branch `fix/mainline-jdk21-review` is at `07e8782` (F1-F6 landed through mainline `6f257c9`; only this review record remained unmerged on this branch).
+- Mainline `ascherslink-1.7.10` has advanced to `311eb65` (`6f257c9` JDK21, `0dc16b7` PR #1, `4315e10`/`57e2ed3` upstream `fa00330`, `93c2f70`/`c20674e`/`3bfa390` Netty 4.1.93 and four feats); the splash code is already on mainline and this branch has no unmerged code conflict.
 
-## 第二轮更新（2027-01-02）
+## Round-two update (2027-01-02)
 
-- 先以 merge 方式把主线 `790d69a` 并入本 PR 分支：merge commit `3a4dd52`（父提交 `cc1d8f9` + `790d69a`），未 rebase。
-- `AschersLink.java` 冲突按约定取主线语义：TCP 状态行使用「TCP 链路：TCP_NODELAY 已启用」，丢弃带“超时保护 120 秒”的旧文案；保留 PR 中准确的 `LegacyNetwork.finishRegistration` 注释。
+- Merged mainline `790d69a` into this PR branch with a merge (not a rebase): merge commit `3a4dd52` (parents `cc1d8f9` + `790d69a`).
+- Resolved the `AschersLink.java` conflict using mainline semantics: the TCP status line says "TCP_NODELAY enabled" and the obsolete "120-second timeout protection" wording was dropped; the accurate `LegacyNetwork.finishRegistration` comment from this PR was kept.
 
-### 纹理过滤修复
+### Texture filtering fix
 
-- `ALSplashFix.SplashTexture.uploadBody()` 的 `GL_TEXTURE_MIN_FILTER`、`GL_TEXTURE_MAG_FILTER` 从 `GL_LINEAR` 改为 `GL_NEAREST`，与 Forge 1.7.10.1614 `SplashProgress$Texture` 字节码一致（两处均为常量 9728）。
-- 同步修正类头、`loadTexture` 注释中的 `GL_LINEAR` 描述。
-- 新增测试 `ALSplashTransformerTest.splashTexturesUseGlNearestFilteringLikeForge()`：从类资源读取 `ALSplashFix$SplashTexture.class`，断言 `uploadBody` 的两次 `glTexParameteri` 使用 9728 且不含 9729。
+- `ALSplashFix.SplashTexture.uploadBody()` now uses `GL_NEAREST` for `GL_TEXTURE_MIN_FILTER` and `GL_TEXTURE_MAG_FILTER`, matching the Forge 1.7.10.1614 `SplashProgress$Texture` bytecode (constant 9728 in both places).
+- Corrected the `GL_LINEAR` wording in the class header and `loadTexture` comments.
+- Added `ALSplashTransformerTest.splashTexturesUseGlNearestFilteringLikeForge()`: reads `ALSplashFix$SplashTexture.class` from class resources and asserts both `glTexParameteri` calls in `uploadBody` use 9728 and never 9729.
 
-### 离线验证结果（第二轮）
+### Sourcery follow-up fixes (round two)
 
-- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:test --rerun-tasks --console=plain`：`BUILD SUCCESSFUL`；测试合计 39 项、失败 0（其中 `ALSplashTransformerTest` 6 项）。
-- 说明：首次测试失败项 `LoginTest.quicCompressesAfterTheLoginWriteCompletes` 并非代码回归；原因是本机 `CARGO_TARGET_DIR=D:\Dev\cargo-target` 共享，PR worktree 的 `native/target/release/keel_jni.dll` 仍是旧的 19:07 构建。用 `CARGO_TARGET_DIR=<worktree>/native/target` 重建 native 后全部测试通过。
-- `gradlew.bat ... :platform:legacy:1.7.10-forge:build --console=plain`：`BUILD SUCCESSFUL`；构建产物 `ascherslink-0.1.0+1.7.10-forge.jar`：1,937,648 字节，SHA-256 `4C835E216F6AA62490EA95C93C8E194AD26A46A62815FE0247DCB8721B4470E7`。
-- `javap -c -p` 检查 `dev.aschers.splash.ALSplashFix$SplashTexture`：接口 `glTexParameteri` 前的过滤常量两处均为 `sipush 9728`（`GL_NEAREST`）。
+- Shared `endSession(boolean)` now handles finish and failure: it clears active/mainThread, saved config/resource files, stats, `lastFrame`, `shotsDir`, textures and `texInit`; a failure latches splash off for the rest of the JVM and later `onSplashStart()` calls are rejected.
+- Texture upload and draw now check GL errors; a non-zero error throws, releases this module's textures, resets the session and disables it.
+- `draw()` saves the entry matrix mode via `glGetInteger(GL_MATRIX_MODE)`, saves `GL_VIEWPORT_BIT` and `GL_TRANSFORM_BIT` in addition to the previous attribute bits, and restores the entry mode in `finally`. `drawBar()` pairs every matrix push with a `finally` pop, and the bar group in `draw()` is also popped in `finally`.
+- `openResource()` now declares `IOException` and propagates directory-open, archive-open and archive-read failures; a genuinely absent resource still returns `null`.
+- `injectPump()` validates the exact expected ProgressManager/ProgressBar method descriptors and return sites before rewriting; any missing method, unexpected overload, wrong return type or missing return site rejects the class and `transform()` returns the original bytes.
+- This document was translated to English in response to the language convention review.
+
+### Offline verification (round two)
+
+- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:test --rerun-tasks --console=plain`: `BUILD SUCCESSFUL`; 43 tests, 0 failures (10 in `ALSplashTransformerTest`).
+- The first test failure (`LoginTest.quicCompressesAfterTheLoginWriteCompletes`) was not a code regression: the shared `CARGO_TARGET_DIR=D:\Dev\cargo-target` left the PR worktree with a stale `native/target/release/keel_jni.dll`. Rebuilding with `CARGO_TARGET_DIR=<worktree>/native/target` made all tests pass.
+- `gradlew.bat ... :platform:legacy:1.7.10-forge:build --console=plain`: `BUILD SUCCESSFUL`.
+- `javap -c -p` on `dev.aschers.splash.ALSplashFix$SplashTexture`: both `glTexParameteri` filter arguments are `sipush 9728` (`GL_NEAREST`).
+- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes build --console=plain` (full tree) fails in files not touched by this PR: `:build-logic:test` (`MinecraftApiTest`, `VerifyModJarTest` call `gameFor()` with targets removed from the fork's `games` list) and `:java:netty:compileNetty40Java` (`ForgeStream` references `TcpGameChannel`, which the netty40 source set excludes). Both failures also exist at mainline `790d69a` and are unrelated to the splash changes; `:java:core`, `:java:netty` (default variants) and `:platform:legacy:1.7.10-forge` tests pass.
+- One-line summary: 39 legacy tests passed before these follow-ups; 43 legacy tests pass now.
