@@ -161,3 +161,14 @@
 - 总计约 **70–95 分钟**（若用户希望更快看到 ZGC 答案，也可以指定顺序改为 **C → A → B**；计划默认按用户消息顺序 A → B → C）。
 - 每个检查点都会确认测试 Java 残留为 0，并更新 `HANDOFF.md`。
 - 所有验证通过的改动，commit 前再经用户确认归属；commit message 写明“改了什么、为什么改、怎么验证的”。不 push、不打 tag、不动 `pack-recipe.json`，直到用户明确批准集成。
+
+## 当前状态对齐（2027-01-02 01:49，以 docs/INDEX.md 与主线 311eb65 为准）
+
+上文中的 `55e181b`、`0dc16b7` 与「主仓保持未动 / 待批准 / 禁止实施」均为**当时历史快照**，不是当前状态。当前代码现状：
+
+- 模组主线 `ascherslink-1.7.10`（`D:\Projects\aschers-requiem\mod`）：`311eb65`（merge(feat): integrate Netty 4.1.93 and four Keel feats into AschersLink 1.7.10 line），已按序并入 `6f257c9`（JDK21/lwjgl3ify）、`0dc16b7`（PR #1）、`4315e10`+`57e2ed3`（上游 Keel `fa00330`）、`93c2f70`（Netty 4.1.93）、`c20674e`（TCP 恢复握手）、`3bfa390`（1.7.10 调度与飞行延迟）。**JDK21 + lwjgl3ify + Netty 4.1.93 即交付栈**，不存在「退回 JRE8」。
+- 权威 JDK21 启动资产：`mc_opt\jdk21_fork\runtime\launch_plan.json`、`generated_classpath.txt`（含 `lwjgl3ify-3.1.3-forgePatches.jar`）、`generated_classpath_netty41.txt`（11 个 4.1.93 分模块 + AttributeKey 垫片），见 `mc_opt\jdk21_fork\docs\Netty4.1升级验证_2027-01-01.md`。
+- **交付栈夹具已就位**：`mc_opt\runtime\launch_ref_jdk21_netty41.json`（JDK21 + lwjgl3ify 3.1.3 + 4.1.93 104 条 classpath + 3 JVM 参数）已用于全套实机回归（40/40、56/56、Round R 12/16）；旧 `launch_ref.json` 仅历史参照，是否切默认夹具见移交档案。
+- Netty 4.0→4.1 底座与四备忘 feat 已按方向 B **全部实施并并入主线**（`Targets.kt` 1.7.10 `netty="4.1.93"`）；裁决 A 保留上游「正常 FIN 不恢复」语义。
+- 纪律不变：不 push、不打 tag、不建 Release、不动真实实例 `D:\Program\PCL2\.minecraft\versions\灰烬余晖\`。
+- **移交总索引**：`D:\Projects\aschers-requiem\docs\INDEX.md`；全部手尾留档：`D:\Projects\aschers-requiem\docs\HANDOFF_2027-01-02.md`。
