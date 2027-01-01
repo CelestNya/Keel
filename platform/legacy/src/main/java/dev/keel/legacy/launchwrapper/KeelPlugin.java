@@ -13,8 +13,13 @@ import java.util.Map;
 @IFMLLoadingPlugin.SortingIndex(1001)
 public final class KeelPlugin implements IFMLLoadingPlugin {
     @Override public String[] getASMTransformerClass() {
+        //? if cpwfml {
         return new String[] { "dev.keel.legacy.launchwrapper.NetworkTransformer",
-                "dev.ascherslink.legacy.asm.AschersLinkTransformer" };
+                "dev.ascherslink.legacy.asm.AschersLinkTransformer",
+                "dev.aschers.splash.ALSplashTransformer" };
+        //?} else {
+        /*return new String[] { "dev.keel.legacy.launchwrapper.NetworkTransformer",
+                "dev.ascherslink.legacy.asm.AschersLinkTransformer" };*///?}
     }
     @Override public String getModContainerClass() { return null; }
     @Override public String getSetupClass() { return null; }
