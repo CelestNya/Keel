@@ -1,0 +1,1998 @@
+{
+  "runs": {
+    "b0_r1": {
+      "tag": "b0_r1",
+      "arm": "B0",
+      "port": 61660,
+      "gameDir": "D:/Projects/aschers-requiem/runtime/benefit_ab\\gd_b0",
+      "completed": true,
+      "scenarios": {
+        "steady20": {
+          "fps": {
+            "frames": 4425,
+            "dur_s": 20.02,
+            "avgFPS": 221.1,
+            "low1pctFPS": 23.0,
+            "p50_ms": 3.63,
+            "p95_ms": 7.95,
+            "p99_ms": 16.59,
+            "max_ms": 338.85,
+            "gt33": 19,
+            "gt50": 8,
+            "gt100": 2
+          },
+          "stageMeanMs": {
+            "tickStage": 0.345,
+            "renderAll": 2.86,
+            "renderWorld": 2.28,
+            "chunkUpd": 0.0,
+            "light": 0.0,
+            "chunkPkt": 0.132,
+            "unpack": 0.046,
+            "tesr": 0.0,
+            "entRender": 0.128,
+            "hud": 0.0,
+            "preRender": 0.217,
+            "dispUpd": 0.754,
+            "postRender": 0.135,
+            "sync": 0.0,
+            "tail": 0.213,
+            "gc": 0.03
+          },
+          "stagePctOfFrame": {
+            "tickStage": 7.62,
+            "renderAll": 63.22,
+            "renderWorld": 50.41,
+            "chunkUpd": 0.0,
+            "light": 0.01,
+            "chunkPkt": 2.92,
+            "unpack": 1.02,
+            "tesr": 0.0,
+            "entRender": 2.82,
+            "hud": 0.0,
+            "preRender": 4.79,
+            "dispUpd": 16.68,
+            "postRender": 2.99,
+            "sync": 0.0,
+            "tail": 4.7,
+            "gc": 0.67
+          },
+          "gc": {
+            "totalMs": 134.0,
+            "msPerSec": 6.69,
+            "count": 3
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 429,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "journeymap",
+              0.26
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.21
+            ],
+            [
+              "gui",
+              0.146
+            ],
+            [
+              "sky",
+              0.119
+            ],
+            [
+              "iris_shadow_terrain_setup",
+              0.117
+            ],
+            [
+              "iris_uniforms",
+              0.094
+            ],
+            [
+              "shadow_draw_chunk_layer_solid",
+              0.08
+            ],
+            [
+              "chat",
+              0.068
+            ],
+            [
+              "iris_pre_translucent",
+              0.067
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.065
+            ],
+            [
+              "draw_chunk_layer_solid",
+              0.064
+            ],
+            [
+              "actionBar",
+              0.062
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.168
+            ],
+            [
+              "tick",
+              0.031
+            ],
+            [
+              "blocks",
+              0.025
+            ],
+            [
+              "journeymap",
+              0.016
+            ],
+            [
+              "updateAnimations",
+              0.014
+            ],
+            [
+              "move",
+              0.008
+            ],
+            [
+              "buildList",
+              0.008
+            ],
+            [
+              "animateTick",
+              0.008
+            ],
+            [
+              "chunkCache",
+              0.006
+            ],
+            [
+              "entityBaseTick",
+              0.005
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.opengl.WindowsContextImplementation.nSwapBuffers": 15.09,
+            "org.lwjgl.opengl.GL30.nglBindFramebuffer": 10.49,
+            "org.lwjgl.opengl.WindowsDisplay.nUpdate": 5.73,
+            "org.lwjgl.opengl.GL11.nglBindTexture": 4.25,
+            "org.lwjgl.opengl.GL30.nglBindVertexArray": 3.86,
+            "org.lwjgl.opengl.GL11.nglClear": 3.58,
+            "org.lwjgl.opengl.GL32.nglFenceSync": 3.09,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 2.68,
+            "org.lwjgl.opengl.GL11.nglDrawElementsBO": 2.38,
+            "org.lwjgl.opengl.GL11.nglEnable": 2.01,
+            "org.lwjgl.opengl.GL20.nglUseProgram": 2.01,
+            "org.lwjgl.opengl.GL32.nglDrawElementsBaseVertexBO": 1.83,
+            "org.lwjgl.opengl.GL15.nglBindBuffer": 1.71,
+            "org.lwjgl.opengl.GL13.nglActiveTexture": 1.59,
+            "org.lwjgl.opengl.GL20.nglUniform1f": 1.24
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "swapBuffers <- swapBuffers <- swapBuffers <- nSwapBuffers",
+              "pct": 15.09
+            },
+            {
+              "stack": "glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer <- nglBindFramebuffer",
+              "pct": 10.49
+            },
+            {
+              "stack": "pumpDisplayMessages <- processMessages <- update <- nUpdate",
+              "pct": 5.73
+            },
+            {
+              "stack": "glBindTexture <- bindTexture <- glBindTexture <- nglBindTexture",
+              "pct": 4.25
+            },
+            {
+              "stack": "bindVertexArrayInternal <- bindVertexArray <- glBindVertexArray <- nglBindVertexArray",
+              "pct": 3.86
+            },
+            {
+              "stack": "glClear <- clear <- glClear <- nglClear",
+              "pct": 3.58
+            },
+            {
+              "stack": "accept <- accept <- useNow <- applyState",
+              "pct": 2.68
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElementsBO",
+              "pct": 2.38
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "java.lang.Thread.sleep": 57.28,
+            "net.minecraft.profiler.Profiler.func_76319_b": 10.79,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 2.94,
+            "java.lang.StrictMath.atan2": 1.88,
+            "com.hbm.tileentity.machine.TileEntityMachineRadarNT.updateSystem": 1.04,
+            "net.minecraft.world.chunk.Chunk.func_76588_a": 0.96,
+            "java.util.HashMap.get": 0.9,
+            "net.minecraft.profiler.Profiler.func_76320_a": 0.86,
+            "java.util.HashMap$TreeNode.find": 0.67,
+            "net.minecraft.world.chunk.Chunk.func_76589_b": 0.65
+          },
+          "serverTickRef": {
+            "n": 429,
+            "mean_ms": 19.86,
+            "p95_ms": 44.64,
+            "max_ms": 79.77
+          }
+        },
+        "explore20": {
+          "fps": {
+            "frames": 2854,
+            "dur_s": 20.07,
+            "avgFPS": 142.2,
+            "low1pctFPS": 32.8,
+            "p50_ms": 6.33,
+            "p95_ms": 13.04,
+            "p99_ms": 20.08,
+            "max_ms": 109.31,
+            "gt33": 6,
+            "gt50": 2,
+            "gt100": 1
+          },
+          "stageMeanMs": {
+            "tickStage": 0.509,
+            "renderAll": 4.281,
+            "renderWorld": 3.576,
+            "chunkUpd": 0.02,
+            "light": 0.001,
+            "chunkPkt": 0.129,
+            "unpack": 0.043,
+            "tesr": 0.102,
+            "entRender": 0.315,
+            "hud": 0.0,
+            "preRender": 0.257,
+            "dispUpd": 1.569,
+            "postRender": 0.147,
+            "sync": 0.0,
+            "tail": 0.271,
+            "gc": 0.036
+          },
+          "stagePctOfFrame": {
+            "tickStage": 7.24,
+            "renderAll": 60.87,
+            "renderWorld": 50.85,
+            "chunkUpd": 0.29,
+            "light": 0.01,
+            "chunkPkt": 1.84,
+            "unpack": 0.61,
+            "tesr": 1.45,
+            "entRender": 4.48,
+            "hud": 0.0,
+            "preRender": 3.65,
+            "dispUpd": 22.31,
+            "postRender": 2.09,
+            "sync": 0.0,
+            "tail": 3.85,
+            "gc": 0.51
+          },
+          "gc": {
+            "totalMs": 103.0,
+            "msPerSec": 5.13,
+            "count": 3
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 1633,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "iris_shadow_terrain_setup",
+              0.317
+            ],
+            [
+              "journeymap",
+              0.285
+            ],
+            [
+              "draw_chunk_layer_solid",
+              0.271
+            ],
+            [
+              "draw_chunk_layer_cutout_mipped",
+              0.233
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.233
+            ],
+            [
+              "chat",
+              0.216
+            ],
+            [
+              "blockentities",
+              0.204
+            ],
+            [
+              "draw_chunk_layer_translucent",
+              0.174
+            ],
+            [
+              "culling",
+              0.148
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.138
+            ],
+            [
+              "sky",
+              0.129
+            ],
+            [
+              "gui",
+              0.111
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.194
+            ],
+            [
+              "tick",
+              0.045
+            ],
+            [
+              "blocks",
+              0.031
+            ],
+            [
+              "level",
+              0.029
+            ],
+            [
+              "blockEntities",
+              0.023
+            ],
+            [
+              "journeymap",
+              0.023
+            ],
+            [
+              "chunkCache",
+              0.021
+            ],
+            [
+              "updateAnimations",
+              0.019
+            ],
+            [
+              "animateTick",
+              0.013
+            ],
+            [
+              "move",
+              0.012
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.opengl.WindowsContextImplementation.nSwapBuffers": 21.16,
+            "org.lwjgl.opengl.GL30.nglBindFramebuffer": 8.47,
+            "org.lwjgl.opengl.GL32.nglDrawElementsBaseVertexBO": 7.23,
+            "org.lwjgl.opengl.WindowsDisplay.nUpdate": 5.08,
+            "org.lwjgl.opengl.GL11.nglBindTexture": 4.05,
+            "org.lwjgl.opengl.GL30.nglBindVertexArray": 3.45,
+            "org.lwjgl.opengl.GL20.nglUseProgram": 2.54,
+            "org.lwjgl.opengl.GL11.nglClear": 2.5,
+            "org.lwjgl.opengl.GL32.nglFenceSync": 2.4,
+            "org.lwjgl.opengl.GL11.nglDrawElementsBO": 2.38,
+            "org.lwjgl.opengl.GL30.nglBindBufferBase": 2.07,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 1.78,
+            "org.lwjgl.opengl.GL15.nglBindBuffer": 1.4,
+            "org.lwjgl.opengl.GL13.nglActiveTexture": 1.36,
+            "org.lwjgl.opengl.GL11.nglEnable": 1.14
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "swapBuffers <- swapBuffers <- swapBuffers <- nSwapBuffers",
+              "pct": 21.16
+            },
+            {
+              "stack": "glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer <- nglBindFramebuffer",
+              "pct": 8.47
+            },
+            {
+              "stack": "drawElementsBaseVertex <- issueDrawElementsBaseVertex <- glDrawElementsBaseVertex <- nglDrawElementsBaseVertexBO",
+              "pct": 7.23
+            },
+            {
+              "stack": "pumpDisplayMessages <- processMessages <- update <- nUpdate",
+              "pct": 5.08
+            },
+            {
+              "stack": "glBindTexture <- bindTexture <- glBindTexture <- nglBindTexture",
+              "pct": 4.01
+            },
+            {
+              "stack": "bindVertexArrayInternal <- bindVertexArray <- glBindVertexArray <- nglBindVertexArray",
+              "pct": 3.45
+            },
+            {
+              "stack": "glClear <- clear <- glClear <- nglClear",
+              "pct": 2.5
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElementsBO",
+              "pct": 2.38
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "net.minecraft.profiler.Profiler.func_76319_b": 8.93,
+            "net.minecraft.world.gen.NoiseGeneratorOctaves.func_76304_a": 7.5,
+            "net.minecraft.world.gen.NoiseGeneratorPerlin.func_151601_a": 6.45,
+            "net.minecraft.world.gen.feature.WorldGenMinable.func_76484_a": 6.05,
+            "net.minecraft.world.biome.BiomeGenBase.func_150573_a": 5.56,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorLightingEngine$BlockReference.updateNeighbour": 4.26,
+            "net.minecraft.world.chunk.Chunk.<init>": 2.83,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 2.69,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorUtil.initChunkLighting": 2.69,
+            "java.lang.Thread.sleep": 2.48
+          },
+          "serverTickRef": {
+            "n": 290,
+            "mean_ms": 66.28,
+            "p95_ms": 493.5,
+            "max_ms": 640.67
+          }
+        }
+      },
+      "started": "2027-01-01T12:11:04.696784",
+      "java_pid": 7176,
+      "probe_ready_s": 118.09,
+      "world_load_s": 1.53,
+      "view_ok_initial": true,
+      "end_raw": {
+        "steady20": "OK end frames=4425",
+        "explore20": "OK end frames=2854"
+      },
+      "health": {
+        "mixinErrors": 0,
+        "verifyErrors": 0,
+        "illegalThreadAccess": 0,
+        "cantKeepUpCount": 4,
+        "exceptionLines": 3,
+        "selectedBackend": "Selected backend: OpenGL (LWJGL2) (priority 0)\r",
+        "lwjglVersion": "LWJGL Version: 2.9.1\r",
+        "javaVersion": "Java is OpenJDK 64-Bit Server VM, version 1.8.0_514",
+        "dsaLines": [
+          "[12:11:19] [Client thread/INFO] [GLSM]: No DSA support detected, falling back to legacy OpenGL."
+        ],
+        "pacingLines": [
+          "[12:13:02] [Client thread/INFO] [Angelica]: Frame pacing: vsync off, cap 30",
+          "[12:13:12] [Client thread/INFO] [Angelica]: Frame pacing: vsync off"
+        ]
+      },
+      "elapsed_s": 191.4,
+      "mods_restored_exact": false,
+      "port_free_after": true
+    },
+    "b1_r1": {
+      "tag": "b1_r1",
+      "arm": "B1",
+      "port": 52974,
+      "gameDir": "D:/Projects/aschers-requiem/runtime/benefit_ab\\gd_b1",
+      "completed": true,
+      "scenarios": {
+        "steady20": {
+          "fps": {
+            "frames": 4749,
+            "dur_s": 20.02,
+            "avgFPS": 237.2,
+            "low1pctFPS": 41.1,
+            "p50_ms": 3.69,
+            "p95_ms": 7.1,
+            "p99_ms": 13.23,
+            "max_ms": 154.51,
+            "gt33": 6,
+            "gt50": 2,
+            "gt100": 2
+          },
+          "stageMeanMs": {
+            "tickStage": 0.254,
+            "renderAll": 2.499,
+            "renderWorld": 1.994,
+            "chunkUpd": 0.0,
+            "light": 0.0,
+            "chunkPkt": 0.096,
+            "unpack": 0.037,
+            "tesr": 0.0,
+            "entRender": 0.119,
+            "hud": 0.0,
+            "preRender": 0.212,
+            "dispUpd": 0.946,
+            "postRender": 0.125,
+            "sync": 0.0,
+            "tail": 0.179,
+            "gc": 0.024
+          },
+          "stagePctOfFrame": {
+            "tickStage": 6.03,
+            "renderAll": 59.29,
+            "renderWorld": 47.31,
+            "chunkUpd": 0.01,
+            "light": 0.01,
+            "chunkPkt": 2.27,
+            "unpack": 0.88,
+            "tesr": 0.0,
+            "entRender": 2.81,
+            "hud": 0.0,
+            "preRender": 5.03,
+            "dispUpd": 22.45,
+            "postRender": 2.96,
+            "sync": 0.0,
+            "tail": 4.23,
+            "gc": 0.56
+          },
+          "gc": {
+            "totalMs": 113.0,
+            "msPerSec": 5.64,
+            "count": 8
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 427,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "journeymap",
+              0.227
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.192
+            ],
+            [
+              "gui",
+              0.133
+            ],
+            [
+              "sky",
+              0.106
+            ],
+            [
+              "iris_shadow_terrain_setup",
+              0.087
+            ],
+            [
+              "iris_uniforms",
+              0.08
+            ],
+            [
+              "iris_pre_translucent",
+              0.063
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.055
+            ],
+            [
+              "actionBar",
+              0.055
+            ],
+            [
+              "chat",
+              0.054
+            ],
+            [
+              "iris_composite",
+              0.054
+            ],
+            [
+              "iris_hand",
+              0.053
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.115
+            ],
+            [
+              "blocks",
+              0.019
+            ],
+            [
+              "tick",
+              0.018
+            ],
+            [
+              "journeymap",
+              0.012
+            ],
+            [
+              "buildList",
+              0.01
+            ],
+            [
+              "updateAnimations",
+              0.009
+            ],
+            [
+              "animateTick",
+              0.007
+            ],
+            [
+              "move",
+              0.006
+            ],
+            [
+              "chunkCache",
+              0.005
+            ],
+            [
+              "particles",
+              0.004
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.system.JNI.invokePZ": 20.24,
+            "org.lwjgl.opengl.GL30C.glBindFramebuffer": 8.86,
+            "java.lang.Object.wait0": 4.33,
+            "org.lwjgl.opengl.GL32C.glFenceSync": 2.74,
+            "org.lwjgl.opengl.GL11C.glClear": 2.46,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 2.4,
+            "org.lwjgl.opengl.GL11C.nglDrawElements": 1.89,
+            "org.lwjgl.opengl.GL45C.glBlitNamedFramebuffer": 1.53,
+            "com.aschers.perfprobe.PerfProbe.profPush": 1.35,
+            "org.lwjgl.opengl.GL11C.glDrawArrays": 1.27,
+            "org.lwjgl.opengl.GL45C.glGenerateTextureMipmap": 1.13,
+            "org.lwjgl.opengl.GL20C.glUseProgram": 1.13,
+            "org.lwjgl.opengl.GL32C.nglMultiDrawElementsBaseVertex": 1.11,
+            "cpw.mods.fml.common.eventhandler.ASMEventHandler.invoke": 1.03,
+            "net.minecraft.client.multiplayer.WorldClient.func_147439_a": 0.93
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "update <- swapBuffers <- SDL_GL_SwapWindow <- invokePZ",
+              "pct": 20.24
+            },
+            {
+              "stack": "bind <- glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer",
+              "pct": 7.55
+            },
+            {
+              "stack": "runPumpOnMainThread <- await <- wait <- wait0",
+              "pct": 4.33
+            },
+            {
+              "stack": "runProgramTransition <- runUnrecorded <- useNow <- applyState",
+              "pct": 2.4
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElements",
+              "pct": 1.89
+            },
+            {
+              "stack": "glFenceSync <- glFenceSync <- fenceSync <- glFenceSync",
+              "pct": 1.59
+            },
+            {
+              "stack": "blitFramebuffer <- blitFramebuffer <- blitNamedFramebuffer <- glBlitNamedFramebuffer",
+              "pct": 1.53
+            },
+            {
+              "stack": "glDrawArrays <- drawArrays <- issueDrawArrays <- glDrawArrays",
+              "pct": 1.27
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "java.lang.Thread.sleep0": 61.57,
+            "net.minecraft.world.WorldServer.func_147456_g": 10.52,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 3.35,
+            "com.hbm.tileentity.machine.TileEntityMachineRadarNT.updateSystem": 1.89,
+            "net.minecraft.world.chunk.Chunk.func_76588_a": 1.15,
+            "net.minecraft.block.BlockStaticLiquid.func_149674_a": 0.74,
+            "java.util.HashMap$TreeNode.find": 0.74,
+            "java.util.HashMap$HashIterator.nextNode": 0.74,
+            "net.minecraft.world.World.func_72904_c": 0.72,
+            "net.minecraft.world.chunk.Chunk.func_76626_d": 0.62
+          },
+          "serverTickRef": {
+            "n": 426,
+            "mean_ms": 17.64,
+            "p95_ms": 35.39,
+            "max_ms": 58.66
+          }
+        },
+        "explore20": {
+          "fps": {
+            "frames": 2732,
+            "dur_s": 20.09,
+            "avgFPS": 136.0,
+            "low1pctFPS": 45.4,
+            "p50_ms": 7.5,
+            "p95_ms": 9.87,
+            "p99_ms": 14.15,
+            "max_ms": 56.37,
+            "gt33": 4,
+            "gt50": 1,
+            "gt100": 0
+          },
+          "stageMeanMs": {
+            "tickStage": 0.49,
+            "renderAll": 3.482,
+            "renderWorld": 2.89,
+            "chunkUpd": 0.025,
+            "light": 0.002,
+            "chunkPkt": 0.144,
+            "unpack": 0.053,
+            "tesr": 0.078,
+            "entRender": 0.258,
+            "hud": 0.0,
+            "preRender": 0.27,
+            "dispUpd": 2.747,
+            "postRender": 0.132,
+            "sync": 0.0,
+            "tail": 0.235,
+            "gc": 0.043
+          },
+          "stagePctOfFrame": {
+            "tickStage": 6.66,
+            "renderAll": 47.34,
+            "renderWorld": 39.29,
+            "chunkUpd": 0.34,
+            "light": 0.02,
+            "chunkPkt": 1.95,
+            "unpack": 0.72,
+            "tesr": 1.06,
+            "entRender": 3.51,
+            "hud": 0.0,
+            "preRender": 3.67,
+            "dispUpd": 37.35,
+            "postRender": 1.79,
+            "sync": 0.0,
+            "tail": 3.19,
+            "gc": 0.59
+          },
+          "gc": {
+            "totalMs": 118.0,
+            "msPerSec": 5.87,
+            "count": 6
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 1733,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "iris_shadow_terrain_setup",
+              0.354
+            ],
+            [
+              "journeymap",
+              0.245
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.203
+            ],
+            [
+              "chat",
+              0.176
+            ],
+            [
+              "blockentities",
+              0.167
+            ],
+            [
+              "culling",
+              0.15
+            ],
+            [
+              "draw_chunk_layer_solid",
+              0.117
+            ],
+            [
+              "draw_chunk_layer_translucent",
+              0.117
+            ],
+            [
+              "sky",
+              0.113
+            ],
+            [
+              "gui",
+              0.1
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.096
+            ],
+            [
+              "draw_chunk_layer_cutout_mipped",
+              0.092
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.196
+            ],
+            [
+              "tick",
+              0.035
+            ],
+            [
+              "blocks",
+              0.03
+            ],
+            [
+              "journeymap",
+              0.025
+            ],
+            [
+              "chunkCache",
+              0.021
+            ],
+            [
+              "level",
+              0.021
+            ],
+            [
+              "blockEntities",
+              0.019
+            ],
+            [
+              "updateAnimations",
+              0.016
+            ],
+            [
+              "move",
+              0.013
+            ],
+            [
+              "animateTick",
+              0.012
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.system.JNI.invokePZ": 36.79,
+            "org.lwjgl.opengl.GL30C.glBindFramebuffer": 5.7,
+            "org.lwjgl.opengl.GL32C.glFenceSync": 2.52,
+            "java.lang.Object.wait0": 2.12,
+            "org.lwjgl.opengl.GL32C.nglMultiDrawElementsBaseVertex": 1.75,
+            "org.lwjgl.opengl.GL11C.glClear": 1.67,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 1.63,
+            "org.lwjgl.opengl.GL11C.nglDrawElements": 1.46,
+            "net.minecraft.client.multiplayer.WorldClient.func_147439_a": 1.08,
+            "com.aschers.perfprobe.PerfProbe.profPush": 1.04,
+            "net.minecraft.world.chunk.Chunk.handler$zkb000$angelica$createTileEntities": 0.94,
+            "org.lwjgl.opengl.GL45C.glGenerateTextureMipmap": 0.83,
+            "org.lwjgl.opengl.GL11C.glDrawArrays": 0.83,
+            "org.lwjgl.opengl.GL45C.glBlitNamedFramebuffer": 0.81,
+            "org.lwjgl.opengl.GL20C.glUseProgram": 0.77
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "update <- swapBuffers <- SDL_GL_SwapWindow <- invokePZ",
+              "pct": 36.79
+            },
+            {
+              "stack": "bind <- glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer",
+              "pct": 4.58
+            },
+            {
+              "stack": "runPumpOnMainThread <- await <- wait <- wait0",
+              "pct": 2.12
+            },
+            {
+              "stack": "nglMultiDrawElementsBaseVertex <- multiDrawElementsBaseVertex <- issueMultiDrawElementsBaseVertex <- nglMultiDrawElementsBaseVertex",
+              "pct": 1.75
+            },
+            {
+              "stack": "runProgramTransition <- runUnrecorded <- useNow <- applyState",
+              "pct": 1.63
+            },
+            {
+              "stack": "glFenceSync <- glFenceSync <- fenceSync <- glFenceSync",
+              "pct": 1.57
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElements",
+              "pct": 1.46
+            },
+            {
+              "stack": "fence <- glFenceSync <- fenceSync <- glFenceSync",
+              "pct": 0.94
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "java.lang.Thread.sleep0": 9.28,
+            "net.minecraft.world.WorldServer.func_147456_g": 9.24,
+            "net.minecraft.world.gen.NoiseGeneratorImproved.func_76308_a": 6.14,
+            "net.minecraft.world.gen.NoiseGeneratorPerlin.func_151601_a": 5.37,
+            "net.minecraft.world.gen.feature.WorldGenMinable.func_76484_a": 5.37,
+            "java.lang.System.identityHashCode": 4.31,
+            "net.minecraft.world.biome.BiomeGenBase.func_150573_a": 3.38,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorLightingEngine$BlockReference.updateBlock": 3.36,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 3.24,
+            "net.minecraft.world.chunk.Chunk.func_76588_a": 2.16
+          },
+          "serverTickRef": {
+            "n": 388,
+            "mean_ms": 46.33,
+            "p95_ms": 411.05,
+            "max_ms": 550.66
+          }
+        }
+      },
+      "started": "2027-01-01T12:15:15.417166",
+      "java_pid": 21396,
+      "probe_ready_s": 116.74,
+      "world_load_s": 1.62,
+      "view_ok_initial": true,
+      "end_raw": {
+        "steady20": "OK end frames=4749",
+        "explore20": "OK end frames=2732"
+      },
+      "health": {
+        "mixinErrors": 0,
+        "verifyErrors": 0,
+        "illegalThreadAccess": 0,
+        "cantKeepUpCount": 1,
+        "exceptionLines": 3,
+        "selectedBackend": "Selected backend: OpenGL (LWJGL3) (priority 50)\r",
+        "lwjglVersion": "LWJGL Version: 3.4.3+4\r",
+        "javaVersion": "Java is OpenJDK 64-Bit Server VM, version 21.0.13.1",
+        "dsaLines": [
+          "[12:15:32] [Client thread/INFO] [GLSM]: OpenGL 4.5 detected, enabling DSA."
+        ],
+        "pacingLines": [
+          "[12:17:12] [Client thread/INFO] [Angelica]: Frame pacing: vsync off, cap 30",
+          "[12:17:20] [Client thread/INFO] [Angelica]: Frame pacing: vsync off"
+        ]
+      },
+      "elapsed_s": 188.7,
+      "mods_restored_exact": false,
+      "port_free_after": true
+    },
+    "b1_r2": {
+      "tag": "b1_r2",
+      "arm": "B1",
+      "port": 52726,
+      "gameDir": "D:/Projects/aschers-requiem/runtime/benefit_ab\\gd_b1",
+      "completed": true,
+      "scenarios": {
+        "steady20": {
+          "fps": {
+            "frames": 4653,
+            "dur_s": 20.02,
+            "avgFPS": 232.4,
+            "low1pctFPS": 41.0,
+            "p50_ms": 3.73,
+            "p95_ms": 7.03,
+            "p99_ms": 13.28,
+            "max_ms": 136.04,
+            "gt33": 6,
+            "gt50": 4,
+            "gt100": 2
+          },
+          "stageMeanMs": {
+            "tickStage": 0.275,
+            "renderAll": 2.598,
+            "renderWorld": 2.072,
+            "chunkUpd": 0.0,
+            "light": 0.0,
+            "chunkPkt": 0.11,
+            "unpack": 0.043,
+            "tesr": 0.0,
+            "entRender": 0.122,
+            "hud": 0.0,
+            "preRender": 0.225,
+            "dispUpd": 0.888,
+            "postRender": 0.131,
+            "sync": 0.0,
+            "tail": 0.186,
+            "gc": 0.02
+          },
+          "stagePctOfFrame": {
+            "tickStage": 6.4,
+            "renderAll": 60.37,
+            "renderWorld": 48.16,
+            "chunkUpd": 0.01,
+            "light": 0.01,
+            "chunkPkt": 2.55,
+            "unpack": 1.0,
+            "tesr": 0.0,
+            "entRender": 2.83,
+            "hud": 0.0,
+            "preRender": 5.22,
+            "dispUpd": 20.64,
+            "postRender": 3.05,
+            "sync": 0.0,
+            "tail": 4.31,
+            "gc": 0.46
+          },
+          "gc": {
+            "totalMs": 93.0,
+            "msPerSec": 4.65,
+            "count": 7
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 489,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "journeymap",
+              0.236
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.19
+            ],
+            [
+              "gui",
+              0.138
+            ],
+            [
+              "iris_shadow_terrain_setup",
+              0.11
+            ],
+            [
+              "sky",
+              0.108
+            ],
+            [
+              "iris_uniforms",
+              0.085
+            ],
+            [
+              "iris_pre_translucent",
+              0.063
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.057
+            ],
+            [
+              "iris_composite",
+              0.056
+            ],
+            [
+              "chat",
+              0.056
+            ],
+            [
+              "actionBar",
+              0.056
+            ],
+            [
+              "iris_hand",
+              0.054
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.13
+            ],
+            [
+              "tick",
+              0.023
+            ],
+            [
+              "blocks",
+              0.019
+            ],
+            [
+              "journeymap",
+              0.013
+            ],
+            [
+              "updateAnimations",
+              0.009
+            ],
+            [
+              "animateTick",
+              0.007
+            ],
+            [
+              "buildList",
+              0.006
+            ],
+            [
+              "move",
+              0.006
+            ],
+            [
+              "chunkCache",
+              0.006
+            ],
+            [
+              "particles",
+              0.005
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.system.JNI.invokePZ": 18.73,
+            "org.lwjgl.opengl.GL30C.glBindFramebuffer": 8.12,
+            "java.lang.Object.wait0": 4.27,
+            "org.lwjgl.opengl.GL32C.glFenceSync": 3.0,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 2.54,
+            "org.lwjgl.opengl.GL11C.glClear": 2.16,
+            "org.lwjgl.opengl.GL11C.nglDrawElements": 1.69,
+            "java.util.HashMap.hash": 1.47,
+            "org.lwjgl.opengl.GL45C.glBlitNamedFramebuffer": 1.45,
+            "com.aschers.perfprobe.PerfProbe.profPush": 1.43,
+            "net.minecraft.world.chunk.Chunk.handler$zkb000$angelica$createTileEntities": 1.27,
+            "org.lwjgl.opengl.GL20C.glUseProgram": 1.13,
+            "org.lwjgl.opengl.GL32C.nglMultiDrawElementsBaseVertex": 1.11,
+            "org.lwjgl.opengl.GL45C.glGenerateTextureMipmap": 0.99,
+            "org.lwjgl.opengl.GL11C.glDrawArrays": 0.83
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "update <- swapBuffers <- SDL_GL_SwapWindow <- invokePZ",
+              "pct": 18.73
+            },
+            {
+              "stack": "bind <- glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer",
+              "pct": 6.97
+            },
+            {
+              "stack": "runPumpOnMainThread <- await <- wait <- wait0",
+              "pct": 4.27
+            },
+            {
+              "stack": "runProgramTransition <- runUnrecorded <- useNow <- applyState",
+              "pct": 2.54
+            },
+            {
+              "stack": "glFenceSync <- glFenceSync <- fenceSync <- glFenceSync",
+              "pct": 1.73
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElements",
+              "pct": 1.69
+            },
+            {
+              "stack": "blitFramebuffer <- blitFramebuffer <- blitNamedFramebuffer <- glBlitNamedFramebuffer",
+              "pct": 1.45
+            },
+            {
+              "stack": "fence <- glFenceSync <- fenceSync <- glFenceSync",
+              "pct": 1.27
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "java.lang.Thread.sleep0": 56.43,
+            "net.minecraft.world.WorldServer.func_147456_g": 7.3,
+            "net.minecraft.profiler.Profiler.func_76318_c": 5.47,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 3.1,
+            "net.minecraft.world.chunk.Chunk.func_76588_a": 1.71,
+            "com.hbm.tileentity.machine.TileEntityMachineRadarNT.updateSystem": 1.64,
+            "java.util.concurrent.locks.AbstractQueuedSynchronizer.releaseShared": 1.54,
+            "net.minecraft.world.World.func_72904_c": 1.15,
+            "java.util.HashMap$HashIterator.nextNode": 0.99,
+            "java.util.HashMap$TreeNode.find": 0.66
+          },
+          "serverTickRef": {
+            "n": 489,
+            "mean_ms": 17.32,
+            "p95_ms": 32.7,
+            "max_ms": 62.73
+          }
+        },
+        "explore20": {
+          "fps": {
+            "frames": 2456,
+            "dur_s": 20.04,
+            "avgFPS": 122.6,
+            "low1pctFPS": 46.7,
+            "p50_ms": 8.31,
+            "p95_ms": 10.51,
+            "p99_ms": 14.65,
+            "max_ms": 51.26,
+            "gt33": 2,
+            "gt50": 1,
+            "gt100": 0
+          },
+          "stageMeanMs": {
+            "tickStage": 0.528,
+            "renderAll": 3.656,
+            "renderWorld": 3.088,
+            "chunkUpd": 0.025,
+            "light": 0.002,
+            "chunkPkt": 0.161,
+            "unpack": 0.061,
+            "tesr": 0.133,
+            "entRender": 0.321,
+            "hud": 0.0,
+            "preRender": 0.273,
+            "dispUpd": 3.329,
+            "postRender": 0.127,
+            "sync": 0.0,
+            "tail": 0.248,
+            "gc": 0.041
+          },
+          "stagePctOfFrame": {
+            "tickStage": 6.47,
+            "renderAll": 44.8,
+            "renderWorld": 37.85,
+            "chunkUpd": 0.3,
+            "light": 0.02,
+            "chunkPkt": 1.97,
+            "unpack": 0.75,
+            "tesr": 1.63,
+            "entRender": 3.93,
+            "hud": 0.0,
+            "preRender": 3.34,
+            "dispUpd": 40.8,
+            "postRender": 1.55,
+            "sync": 0.0,
+            "tail": 3.04,
+            "gc": 0.5
+          },
+          "gc": {
+            "totalMs": 101.0,
+            "msPerSec": 5.04,
+            "count": 5
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 1737,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "iris_shadow_terrain_setup",
+              0.37
+            ],
+            [
+              "blockentities",
+              0.228
+            ],
+            [
+              "journeymap",
+              0.22
+            ],
+            [
+              "culling",
+              0.206
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.197
+            ],
+            [
+              "chat",
+              0.173
+            ],
+            [
+              "draw_chunk_layer_translucent",
+              0.147
+            ],
+            [
+              "draw_chunk_layer_solid",
+              0.138
+            ],
+            [
+              "draw_chunk_layer_cutout_mipped",
+              0.116
+            ],
+            [
+              "sky",
+              0.109
+            ],
+            [
+              "gui",
+              0.098
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.097
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.215
+            ],
+            [
+              "tick",
+              0.034
+            ],
+            [
+              "journeymap",
+              0.03
+            ],
+            [
+              "blocks",
+              0.03
+            ],
+            [
+              "chunkCache",
+              0.026
+            ],
+            [
+              "level",
+              0.022
+            ],
+            [
+              "blockEntities",
+              0.019
+            ],
+            [
+              "updateAnimations",
+              0.017
+            ],
+            [
+              "animateTick",
+              0.014
+            ],
+            [
+              "move",
+              0.013
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.system.JNI.invokePZ": 40.96,
+            "org.lwjgl.opengl.GL30C.glBindFramebuffer": 4.47,
+            "org.lwjgl.opengl.GL32C.nglMultiDrawElementsBaseVertex": 2.57,
+            "java.lang.Object.wait0": 2.09,
+            "org.lwjgl.opengl.GL32C.glFenceSync": 2.03,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 1.4,
+            "org.lwjgl.opengl.GL11C.nglDrawElements": 1.27,
+            "org.lwjgl.opengl.GL11C.glClear": 1.13,
+            "java.util.Objects.equals": 1.13,
+            "net.minecraft.world.chunk.Chunk.handler$zkb000$angelica$createTileEntities": 0.9,
+            "java.util.HashMap.hash": 0.86,
+            "org.lwjgl.opengl.GL45C.glBlitNamedFramebuffer": 0.76,
+            "com.falsepattern.chunk.internal.DataRegistryImpl.cloneSubChunk": 0.74,
+            "net.minecraft.client.multiplayer.WorldClient.func_147439_a": 0.72,
+            "com.aschers.perfprobe.PerfProbe.profPush": 0.72
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "update <- swapBuffers <- SDL_GL_SwapWindow <- invokePZ",
+              "pct": 40.96
+            },
+            {
+              "stack": "bind <- glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer",
+              "pct": 3.59
+            },
+            {
+              "stack": "nglMultiDrawElementsBaseVertex <- multiDrawElementsBaseVertex <- issueMultiDrawElementsBaseVertex <- nglMultiDrawElementsBaseVertex",
+              "pct": 2.57
+            },
+            {
+              "stack": "runPumpOnMainThread <- await <- wait <- wait0",
+              "pct": 2.09
+            },
+            {
+              "stack": "runProgramTransition <- runUnrecorded <- useNow <- applyState",
+              "pct": 1.4
+            },
+            {
+              "stack": "glFenceSync <- glFenceSync <- fenceSync <- glFenceSync",
+              "pct": 1.33
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElements",
+              "pct": 1.27
+            },
+            {
+              "stack": "getRegionBatch <- getCachedMultiDrawBatch <- get <- equals",
+              "pct": 1.11
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "java.lang.Thread.sleep0": 12.44,
+            "net.minecraft.world.gen.NoiseGeneratorImproved.func_76308_a": 6.09,
+            "net.minecraft.world.WorldServer.func_147456_g": 5.89,
+            "net.minecraft.world.gen.feature.WorldGenMinable.func_76484_a": 5.87,
+            "net.minecraft.world.gen.NoiseGeneratorPerlin.func_151601_a": 4.74,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorLightingEngine.updateNeighborBlocks": 3.92,
+            "net.minecraft.profiler.Profiler.func_76318_c": 3.59,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 3.43,
+            "net.minecraft.world.biome.BiomeGenBase.func_150573_a": 3.28,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorLightingEngine$BlockReference.updateCursor": 1.68
+          },
+          "serverTickRef": {
+            "n": 394,
+            "mean_ms": 43.78,
+            "p95_ms": 383.43,
+            "max_ms": 467.66
+          }
+        }
+      },
+      "started": "2027-01-01T12:18:30.943234",
+      "java_pid": 62548,
+      "probe_ready_s": 47.48,
+      "world_load_s": 1.54,
+      "view_ok_initial": true,
+      "end_raw": {
+        "steady20": "OK end frames=4653",
+        "explore20": "OK end frames=2456"
+      },
+      "health": {
+        "mixinErrors": 0,
+        "verifyErrors": 0,
+        "illegalThreadAccess": 0,
+        "cantKeepUpCount": 2,
+        "exceptionLines": 3,
+        "selectedBackend": "Selected backend: OpenGL (LWJGL3) (priority 50)\r",
+        "lwjglVersion": "LWJGL Version: 3.4.3+4\r",
+        "javaVersion": "Java is OpenJDK 64-Bit Server VM, version 21.0.13.1",
+        "dsaLines": [
+          "[12:18:44] [Client thread/INFO] [GLSM]: OpenGL 4.5 detected, enabling DSA."
+        ],
+        "pacingLines": [
+          "[12:19:18] [Client thread/INFO] [Angelica]: Frame pacing: vsync off, cap 30",
+          "[12:19:26] [Client thread/INFO] [Angelica]: Frame pacing: vsync off"
+        ]
+      },
+      "elapsed_s": 119.5,
+      "mods_restored_exact": true,
+      "port_free_after": true
+    },
+    "b0_r2": {
+      "tag": "b0_r2",
+      "arm": "B0",
+      "port": 53134,
+      "gameDir": "D:/Projects/aschers-requiem/runtime/benefit_ab\\gd_b0",
+      "completed": true,
+      "scenarios": {
+        "steady20": {
+          "fps": {
+            "frames": 4354,
+            "dur_s": 20.04,
+            "avgFPS": 217.3,
+            "low1pctFPS": 24.0,
+            "p50_ms": 3.76,
+            "p95_ms": 8.14,
+            "p99_ms": 17.82,
+            "max_ms": 197.45,
+            "gt33": 18,
+            "gt50": 9,
+            "gt100": 2
+          },
+          "stageMeanMs": {
+            "tickStage": 0.338,
+            "renderAll": 2.903,
+            "renderWorld": 2.322,
+            "chunkUpd": 0.0,
+            "light": 0.0,
+            "chunkPkt": 0.131,
+            "unpack": 0.044,
+            "tesr": 0.0,
+            "entRender": 0.134,
+            "hud": 0.0,
+            "preRender": 0.224,
+            "dispUpd": 0.782,
+            "postRender": 0.14,
+            "sync": 0.0,
+            "tail": 0.216,
+            "gc": 0.017
+          },
+          "stagePctOfFrame": {
+            "tickStage": 7.34,
+            "renderAll": 63.08,
+            "renderWorld": 50.45,
+            "chunkUpd": 0.0,
+            "light": 0.01,
+            "chunkPkt": 2.85,
+            "unpack": 0.96,
+            "tesr": 0.0,
+            "entRender": 2.9,
+            "hud": 0.0,
+            "preRender": 4.86,
+            "dispUpd": 17.0,
+            "postRender": 3.03,
+            "sync": 0.0,
+            "tail": 4.7,
+            "gc": 0.37
+          },
+          "gc": {
+            "totalMs": 75.0,
+            "msPerSec": 3.74,
+            "count": 3
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 421,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "journeymap",
+              0.259
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.217
+            ],
+            [
+              "gui",
+              0.149
+            ],
+            [
+              "sky",
+              0.128
+            ],
+            [
+              "iris_shadow_terrain_setup",
+              0.11
+            ],
+            [
+              "iris_uniforms",
+              0.103
+            ],
+            [
+              "iris_pre_translucent",
+              0.073
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.066
+            ],
+            [
+              "chat",
+              0.065
+            ],
+            [
+              "iris_composite",
+              0.064
+            ],
+            [
+              "actionBar",
+              0.064
+            ],
+            [
+              "draw_chunk_layer_cutout_mipped",
+              0.062
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.166
+            ],
+            [
+              "tick",
+              0.03
+            ],
+            [
+              "blocks",
+              0.026
+            ],
+            [
+              "journeymap",
+              0.013
+            ],
+            [
+              "updateAnimations",
+              0.012
+            ],
+            [
+              "buildList",
+              0.008
+            ],
+            [
+              "animateTick",
+              0.008
+            ],
+            [
+              "move",
+              0.007
+            ],
+            [
+              "chunkCache",
+              0.005
+            ],
+            [
+              "particles",
+              0.005
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.opengl.WindowsContextImplementation.nSwapBuffers": 15.13,
+            "org.lwjgl.opengl.GL30.nglBindFramebuffer": 11.27,
+            "org.lwjgl.opengl.WindowsDisplay.nUpdate": 5.93,
+            "org.lwjgl.opengl.GL11.nglBindTexture": 4.06,
+            "org.lwjgl.opengl.GL32.nglFenceSync": 3.86,
+            "org.lwjgl.opengl.GL11.nglClear": 3.66,
+            "org.lwjgl.opengl.GL11.nglDrawElementsBO": 3.25,
+            "org.lwjgl.opengl.GL30.nglBindVertexArray": 3.11,
+            "org.lwjgl.opengl.GL20.nglUseProgram": 2.68,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 2.42,
+            "org.lwjgl.opengl.GL11.nglEnable": 2.07,
+            "org.lwjgl.opengl.GL13.nglActiveTexture": 1.71,
+            "org.lwjgl.opengl.GL15.nglBindBuffer": 1.48,
+            "org.lwjgl.opengl.GL32.nglDrawElementsBaseVertexBO": 1.34,
+            "org.lwjgl.opengl.GL20.nglUniform1f": 1.26
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "swapBuffers <- swapBuffers <- swapBuffers <- nSwapBuffers",
+              "pct": 15.13
+            },
+            {
+              "stack": "glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer <- nglBindFramebuffer",
+              "pct": 11.27
+            },
+            {
+              "stack": "pumpDisplayMessages <- processMessages <- update <- nUpdate",
+              "pct": 5.93
+            },
+            {
+              "stack": "glBindTexture <- bindTexture <- glBindTexture <- nglBindTexture",
+              "pct": 4.02
+            },
+            {
+              "stack": "glClear <- clear <- glClear <- nglClear",
+              "pct": 3.66
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElementsBO",
+              "pct": 3.25
+            },
+            {
+              "stack": "bindVertexArrayInternal <- bindVertexArray <- glBindVertexArray <- nglBindVertexArray",
+              "pct": 3.11
+            },
+            {
+              "stack": "accept <- accept <- useNow <- applyState",
+              "pct": 2.42
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "java.lang.Thread.sleep": 56.89,
+            "net.minecraft.profiler.Profiler.func_76319_b": 10.58,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 3.76,
+            "java.lang.StrictMath.atan2": 2.01,
+            "net.minecraft.world.chunk.Chunk.func_76588_a": 1.18,
+            "com.hbm.tileentity.machine.TileEntityMachineRadarNT.updateSystem": 1.07,
+            "net.minecraft.profiler.Profiler.func_76320_a": 1.0,
+            "java.util.HashMap$HashIterator.nextNode": 0.73,
+            "java.util.HashMap$TreeNode.find": 0.68,
+            "sun.nio.ch.WindowsSelectorImpl.setWakeupSocket0": 0.62
+          },
+          "serverTickRef": {
+            "n": 420,
+            "mean_ms": 20.3,
+            "p95_ms": 46.68,
+            "max_ms": 88.36
+          }
+        },
+        "explore20": {
+          "fps": {
+            "frames": 2867,
+            "dur_s": 20.04,
+            "avgFPS": 143.1,
+            "low1pctFPS": 31.9,
+            "p50_ms": 6.32,
+            "p95_ms": 12.83,
+            "p99_ms": 22.13,
+            "max_ms": 97.36,
+            "gt33": 6,
+            "gt50": 2,
+            "gt100": 0
+          },
+          "stageMeanMs": {
+            "tickStage": 0.515,
+            "renderAll": 4.298,
+            "renderWorld": 3.569,
+            "chunkUpd": 0.027,
+            "light": 0.002,
+            "chunkPkt": 0.126,
+            "unpack": 0.041,
+            "tesr": 0.107,
+            "entRender": 0.331,
+            "hud": 0.0,
+            "preRender": 0.254,
+            "dispUpd": 1.496,
+            "postRender": 0.144,
+            "sync": 0.0,
+            "tail": 0.282,
+            "gc": 0.031
+          },
+          "stagePctOfFrame": {
+            "tickStage": 7.37,
+            "renderAll": 61.49,
+            "renderWorld": 51.06,
+            "chunkUpd": 0.39,
+            "light": 0.02,
+            "chunkPkt": 1.8,
+            "unpack": 0.58,
+            "tesr": 1.53,
+            "entRender": 4.73,
+            "hud": 0.0,
+            "preRender": 3.64,
+            "dispUpd": 21.4,
+            "postRender": 2.07,
+            "sync": 0.0,
+            "tail": 4.04,
+            "gc": 0.45
+          },
+          "gc": {
+            "totalMs": 90.0,
+            "msPerSec": 4.49,
+            "count": 3
+          },
+          "lightGt5msCnt": 0,
+          "chunkPktCntSum": 1634,
+          "mcProfRenderMsPerFrameTop12": [
+            [
+              "iris_shadow_terrain_setup",
+              0.319
+            ],
+            [
+              "journeymap",
+              0.304
+            ],
+            [
+              "draw_chunk_layer_solid",
+              0.265
+            ],
+            [
+              "iris_shadow_build_geometry",
+              0.228
+            ],
+            [
+              "blockentities",
+              0.223
+            ],
+            [
+              "chat",
+              0.221
+            ],
+            [
+              "draw_chunk_layer_cutout_mipped",
+              0.221
+            ],
+            [
+              "draw_chunk_layer_translucent",
+              0.163
+            ],
+            [
+              "shadow_draw_chunk_layer_translucent",
+              0.137
+            ],
+            [
+              "culling",
+              0.135
+            ],
+            [
+              "sky",
+              0.128
+            ],
+            [
+              "gui",
+              0.113
+            ]
+          ],
+          "mcProfTickMsPerFrameTop10": [
+            [
+              "gameMode",
+              0.188
+            ],
+            [
+              "tick",
+              0.045
+            ],
+            [
+              "blocks",
+              0.035
+            ],
+            [
+              "level",
+              0.028
+            ],
+            [
+              "blockEntities",
+              0.023
+            ],
+            [
+              "chunkCache",
+              0.023
+            ],
+            [
+              "journeymap",
+              0.022
+            ],
+            [
+              "animateTick",
+              0.018
+            ],
+            [
+              "updateAnimations",
+              0.015
+            ],
+            [
+              "move",
+              0.013
+            ]
+          ],
+          "mainCpuTopLeafPct": {
+            "org.lwjgl.opengl.WindowsContextImplementation.nSwapBuffers": 21.69,
+            "org.lwjgl.opengl.GL30.nglBindFramebuffer": 7.49,
+            "org.lwjgl.opengl.GL32.nglDrawElementsBaseVertexBO": 7.18,
+            "org.lwjgl.opengl.WindowsDisplay.nUpdate": 4.64,
+            "org.lwjgl.opengl.GL30.nglBindVertexArray": 3.62,
+            "org.lwjgl.opengl.GL11.nglBindTexture": 3.58,
+            "org.lwjgl.opengl.GL11.nglClear": 2.77,
+            "org.lwjgl.opengl.GL11.nglDrawElementsBO": 2.77,
+            "org.lwjgl.opengl.GL20.nglUseProgram": 2.53,
+            "org.lwjgl.opengl.GL32.nglFenceSync": 2.44,
+            "net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline$Pass.applyState": 1.7,
+            "org.lwjgl.opengl.GL30.nglBindBufferBase": 1.68,
+            "org.lwjgl.opengl.GL11.nglEnable": 1.57,
+            "org.lwjgl.opengl.GL15.nglBindBuffer": 1.3,
+            "org.lwjgl.opengl.GL13.nglActiveTexture": 1.22
+          },
+          "mainCpuTopStacks": [
+            {
+              "stack": "swapBuffers <- swapBuffers <- swapBuffers <- nSwapBuffers",
+              "pct": 21.69
+            },
+            {
+              "stack": "glBindFramebuffer <- bindFramebuffer <- glBindFramebuffer <- nglBindFramebuffer",
+              "pct": 7.49
+            },
+            {
+              "stack": "drawElementsBaseVertex <- issueDrawElementsBaseVertex <- glDrawElementsBaseVertex <- nglDrawElementsBaseVertexBO",
+              "pct": 7.18
+            },
+            {
+              "stack": "pumpDisplayMessages <- processMessages <- update <- nUpdate",
+              "pct": 4.64
+            },
+            {
+              "stack": "bindVertexArrayInternal <- bindVertexArray <- glBindVertexArray <- nglBindVertexArray",
+              "pct": 3.62
+            },
+            {
+              "stack": "glBindTexture <- bindTexture <- glBindTexture <- nglBindTexture",
+              "pct": 3.54
+            },
+            {
+              "stack": "glClear <- clear <- glClear <- nglClear",
+              "pct": 2.77
+            },
+            {
+              "stack": "drawElements <- issueDrawElements <- glDrawElements <- nglDrawElementsBO",
+              "pct": 2.77
+            }
+          ],
+          "serverCpuTopLeafPct": {
+            "net.minecraft.profiler.Profiler.func_76319_b": 7.64,
+            "net.minecraft.world.gen.NoiseGeneratorOctaves.func_76304_a": 7.08,
+            "net.minecraft.world.gen.NoiseGeneratorPerlin.func_151601_a": 6.79,
+            "net.minecraft.world.gen.feature.WorldGenMinable.func_76484_a": 6.48,
+            "net.minecraft.world.biome.BiomeGenBase.func_150573_a": 5.65,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorLightingEngine$BlockReference.updateNeighbour": 4.68,
+            "net.minecraft.world.chunk.Chunk.<init>": 2.94,
+            "net.minecraft.block.BlockLeaves.func_149674_a": 2.88,
+            "com.falsepattern.lumi.internal.lighting.phosphor.PhosphorUtil.initChunkLighting": 2.34,
+            "java.lang.Thread.sleep": 2.34
+          },
+          "serverTickRef": {
+            "n": 291,
+            "mean_ms": 65.79,
+            "p95_ms": 497.38,
+            "max_ms": 594.42
+          }
+        }
+      },
+      "started": "2027-01-01T12:20:37.134266",
+      "java_pid": 50920,
+      "probe_ready_s": 53.1,
+      "world_load_s": 2.38,
+      "view_ok_initial": true,
+      "end_raw": {
+        "steady20": "OK end frames=4354",
+        "explore20": "OK end frames=2867"
+      },
+      "health": {
+        "mixinErrors": 0,
+        "verifyErrors": 0,
+        "illegalThreadAccess": 0,
+        "cantKeepUpCount": 2,
+        "exceptionLines": 3,
+        "selectedBackend": "Selected backend: OpenGL (LWJGL2) (priority 0)\r",
+        "lwjglVersion": "LWJGL Version: 2.9.1\r",
+        "javaVersion": "Java is OpenJDK 64-Bit Server VM, version 1.8.0_514",
+        "dsaLines": [
+          "[12:20:51] [Client thread/INFO] [GLSM]: No DSA support detected, falling back to legacy OpenGL."
+        ],
+        "pacingLines": [
+          "[12:21:30] [Client thread/INFO] [Angelica]: Frame pacing: vsync off, cap 30",
+          "[12:21:40] [Client thread/INFO] [Angelica]: Frame pacing: vsync off"
+        ]
+      },
+      "elapsed_s": 127.4,
+      "mods_restored_exact": true,
+      "port_free_after": true
+    }
+  },
+  "arms": {
+    "B0": {
+      "completed_count": 2,
+      "steady20": {
+        "avgFPS_list": [
+          221.1,
+          217.3
+        ],
+        "renderAll_list": [
+          2.86,
+          2.903
+        ],
+        "low1pct_list": [
+          23.0,
+          24.0
+        ],
+        "avgFPS_mean": 219.2,
+        "renderAll_mean": 2.8815,
+        "renderWorld_mean": 2.301,
+        "vs_B1_note": ""
+      },
+      "explore20": {
+        "avgFPS_list": [
+          142.2,
+          143.1
+        ],
+        "renderAll_list": [
+          4.281,
+          4.298
+        ],
+        "low1pct_list": [
+          32.8,
+          31.9
+        ],
+        "avgFPS_mean": 142.65,
+        "renderAll_mean": 4.2895,
+        "renderWorld_mean": 3.5725,
+        "vs_B1_note": ""
+      }
+    },
+    "B1": {
+      "completed_count": 2,
+      "steady20": {
+        "avgFPS_list": [
+          237.2,
+          232.4
+        ],
+        "renderAll_list": [
+          2.499,
+          2.598
+        ],
+        "low1pct_list": [
+          41.1,
+          41.0
+        ],
+        "avgFPS_mean": 234.8,
+        "renderAll_mean": 2.5485,
+        "renderWorld_mean": 2.033
+      },
+      "explore20": {
+        "avgFPS_list": [
+          136.0,
+          122.6
+        ],
+        "renderAll_list": [
+          3.482,
+          3.656
+        ],
+        "low1pct_list": [
+          45.4,
+          46.7
+        ],
+        "avgFPS_mean": 129.3,
+        "renderAll_mean": 3.569,
+        "renderWorld_mean": 2.989
+      }
+    }
+  },
+  "verdict": {
+    "steady20": {
+      "avgFPS_delta_pct": 7.12,
+      "renderAll_delta_pct": -11.56
+    },
+    "explore20": {
+      "avgFPS_delta_pct": -9.36,
+      "renderAll_delta_pct": -16.8
+    },
+    "run_through": "PASS",
+    "benefit": "MIXED_OR_SMALL_BENEFIT (see per-scenario numbers)"
+  }
+}

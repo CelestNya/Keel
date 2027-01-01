@@ -1,0 +1,495 @@
+{
+  "started": "2027-01-01T13:17:42.845119",
+  "stages": [
+    {
+      "label": "j8_base",
+      "stack": "j8",
+      "mod_set": "J8_AL_SP",
+      "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\j8_base_1798780662",
+      "steps": [
+        {
+          "step": "F1_host_world_lan",
+          "ok": true,
+          "detail": {
+            "load_raw": "OK load ABMasterPop",
+            "sharelan": "OK lan=56060 port=4",
+            "use_port": 56060
+          }
+        },
+        {
+          "step": "F2_guest_remote_connect",
+          "ok": true,
+          "sec": 7.28,
+          "detail": {
+            "connect_raw": "OK fmlconnect 127.0.0.1:56060",
+            "first_in_world_s": 7.28
+          }
+        },
+        {
+          "step": "F3_10s_stable",
+          "ok": true,
+          "sec": 10.04,
+          "detail": "10s stable, proto_errors=0"
+        },
+        {
+          "step": "F4_tp_sync",
+          "ok": true,
+          "sec": 1.59,
+          "detail": [
+            {
+              "target": [
+                300,
+                300
+              ],
+              "pos": [
+                300.5,
+                93.8,
+                300.5
+              ]
+            },
+            {
+              "target": [
+                450,
+                450
+              ],
+              "pos": [
+                450.5,
+                102.1,
+                450.5
+              ]
+            }
+          ]
+        },
+        {
+          "step": "F5_block_sync",
+          "ok": true,
+          "sec": 7.08,
+          "detail": {
+            "coords": [
+              452,
+              52,
+              450
+            ],
+            "setblock": "OK ret=1",
+            "getblock_on_guest": "OK block=35 meta=5"
+          }
+        },
+        {
+          "step": "F6_disconnect_reconnect",
+          "ok": true,
+          "sec": 9.9,
+          "detail": {
+            "disconnect_raw": "OK",
+            "reconnect_in_world_s": 3.4,
+            "total_s": 9.9
+          }
+        },
+        {
+          "step": "F7_health",
+          "ok": true,
+          "sec": 0.02,
+          "detail": {
+            "host_mixin": 0,
+            "guest_mixin": 0
+          }
+        }
+      ],
+      "ok": true,
+      "soak_s": 0,
+      "started": "2027-01-01T13:17:42.845966",
+      "use_port": 56060,
+      "health": {
+        "host": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        },
+        "guest": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        }
+      },
+      "leftover_pids": [],
+      "finished": "2027-01-01T13:21:48.699037"
+    },
+    {
+      "label": "j21_r1",
+      "stack": "j21",
+      "mod_set": "J21_AL",
+      "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\j21_r1_1798780908",
+      "steps": [
+        {
+          "step": "F1_host_world_lan",
+          "ok": true,
+          "detail": {
+            "load_raw": "OK load ABMasterPop",
+            "sharelan": "OK lan=61114 port=4",
+            "use_port": 61114
+          }
+        },
+        {
+          "step": "F2_guest_remote_connect",
+          "ok": true,
+          "sec": 6.95,
+          "detail": {
+            "connect_raw": "OK fmlconnect 127.0.0.1:61114",
+            "first_in_world_s": 6.95
+          }
+        },
+        {
+          "step": "F3_10s_stable",
+          "ok": true,
+          "sec": 10.05,
+          "detail": "10s stable, proto_errors=0"
+        },
+        {
+          "step": "F4_tp_sync",
+          "ok": true,
+          "sec": 1.6,
+          "detail": [
+            {
+              "target": [
+                300,
+                300
+              ],
+              "pos": [
+                300.5,
+                75.3,
+                300.5
+              ]
+            },
+            {
+              "target": [
+                450,
+                450
+              ],
+              "pos": [
+                450.5,
+                102.1,
+                450.5
+              ]
+            }
+          ]
+        },
+        {
+          "step": "F5_block_sync",
+          "ok": true,
+          "sec": 7.14,
+          "detail": {
+            "coords": [
+              452,
+              48,
+              450
+            ],
+            "setblock": "OK ret=1",
+            "getblock_on_guest": "OK block=35 meta=5"
+          }
+        },
+        {
+          "step": "F6_disconnect_reconnect",
+          "ok": true,
+          "sec": 8.65,
+          "detail": {
+            "disconnect_raw": "OK",
+            "reconnect_in_world_s": 2.61,
+            "total_s": 8.65
+          }
+        },
+        {
+          "step": "F7_health",
+          "ok": true,
+          "sec": 0.04,
+          "detail": {
+            "host_mixin": 0,
+            "guest_mixin": 0
+          }
+        }
+      ],
+      "ok": true,
+      "soak_s": 1200,
+      "started": "2027-01-01T13:21:48.700573",
+      "use_port": 61114,
+      "health": {
+        "host": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        },
+        "guest": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        }
+      },
+      "soak": {
+        "target_s": 1200,
+        "reconnects_done": 3,
+        "checks": 74,
+        "completed": true,
+        "actual_s": 1201.2
+      },
+      "leftover_pids": [],
+      "finished": "2027-01-01T13:48:03.135230"
+    },
+    {
+      "label": "j21_r2",
+      "stack": "j21",
+      "mod_set": "J21_AL",
+      "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\j21_r2_1798782483",
+      "steps": [
+        {
+          "step": "F1_host_world_lan",
+          "ok": true,
+          "detail": {
+            "load_raw": "OK load ABMasterPop",
+            "sharelan": "OK lan=62082 port=4",
+            "use_port": 62082
+          }
+        },
+        {
+          "step": "F2_guest_remote_connect",
+          "ok": true,
+          "sec": 5.1,
+          "detail": {
+            "connect_raw": "OK fmlconnect 127.0.0.1:62082",
+            "first_in_world_s": 5.1
+          }
+        },
+        {
+          "step": "F3_10s_stable",
+          "ok": true,
+          "sec": 10.02,
+          "detail": "10s stable, proto_errors=0"
+        },
+        {
+          "step": "F4_tp_sync",
+          "ok": true,
+          "sec": 3.07,
+          "detail": [
+            {
+              "target": [
+                300,
+                300
+              ],
+              "pos": [
+                300.5,
+                75.3,
+                300.5
+              ]
+            },
+            {
+              "target": [
+                450,
+                450
+              ],
+              "pos": [
+                450.5,
+                101.0,
+                450.5
+              ]
+            }
+          ]
+        },
+        {
+          "step": "F5_block_sync",
+          "ok": true,
+          "sec": 7.15,
+          "detail": {
+            "coords": [
+              452,
+              45,
+              450
+            ],
+            "setblock": "OK ret=1",
+            "getblock_on_guest": "OK block=35 meta=5"
+          }
+        },
+        {
+          "step": "F6_disconnect_reconnect",
+          "ok": true,
+          "sec": 8.68,
+          "detail": {
+            "disconnect_raw": "OK",
+            "reconnect_in_world_s": 2.6,
+            "total_s": 8.68
+          }
+        },
+        {
+          "step": "F7_health",
+          "ok": true,
+          "sec": 0.03,
+          "detail": {
+            "host_mixin": 0,
+            "guest_mixin": 0
+          }
+        }
+      ],
+      "ok": true,
+      "soak_s": 0,
+      "started": "2027-01-01T13:48:03.136930",
+      "use_port": 62082,
+      "health": {
+        "host": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        },
+        "guest": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        }
+      },
+      "leftover_pids": [],
+      "finished": "2027-01-01T13:53:20.947218"
+    },
+    {
+      "label": "j21_r3",
+      "stack": "j21",
+      "mod_set": "J21_AL",
+      "run_dir": "D:\\Projects\\aschers-requiem\\runtime\\jdk21_lab\\runs\\j21_r3_1798782800",
+      "steps": [
+        {
+          "step": "F1_host_world_lan",
+          "ok": true,
+          "detail": {
+            "load_raw": "OK load ABMasterPop",
+            "sharelan": "OK lan=60167 port=4",
+            "use_port": 60167
+          }
+        },
+        {
+          "step": "F2_guest_remote_connect",
+          "ok": true,
+          "sec": 4.96,
+          "detail": {
+            "connect_raw": "OK fmlconnect 127.0.0.1:60167",
+            "first_in_world_s": 4.96
+          }
+        },
+        {
+          "step": "F3_10s_stable",
+          "ok": true,
+          "sec": 10.04,
+          "detail": "10s stable, proto_errors=0"
+        },
+        {
+          "step": "F4_tp_sync",
+          "ok": true,
+          "sec": 3.06,
+          "detail": [
+            {
+              "target": [
+                300,
+                300
+              ],
+              "pos": [
+                300.5,
+                73.6,
+                300.5
+              ]
+            },
+            {
+              "target": [
+                450,
+                450
+              ],
+              "pos": [
+                450.5,
+                101.4,
+                450.5
+              ]
+            }
+          ]
+        },
+        {
+          "step": "F5_block_sync",
+          "ok": true,
+          "sec": 7.14,
+          "detail": {
+            "coords": [
+              452,
+              45,
+              450
+            ],
+            "setblock": "OK ret=1",
+            "getblock_on_guest": "OK block=35 meta=5"
+          }
+        },
+        {
+          "step": "F6_disconnect_reconnect",
+          "ok": true,
+          "sec": 8.66,
+          "detail": {
+            "disconnect_raw": "OK",
+            "reconnect_in_world_s": 2.59,
+            "total_s": 8.66
+          }
+        },
+        {
+          "step": "F7_health",
+          "ok": true,
+          "sec": 0.03,
+          "detail": {
+            "host_mixin": 0,
+            "guest_mixin": 0
+          }
+        }
+      ],
+      "ok": true,
+      "soak_s": 0,
+      "started": "2027-01-01T13:53:20.949113",
+      "use_port": 60167,
+      "health": {
+        "host": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        },
+        "guest": {
+          "MixinApplyError": 0,
+          "VerifyError": 0,
+          "ClassCircularityError": 0,
+          "NoClassDefFoundError": 0,
+          "[AschersLink] Transformer failed": 0,
+          "Took too long to log in": 0,
+          "ascherslink_transformer_errors": 0
+        }
+      },
+      "leftover_pids": [],
+      "finished": "2027-01-01T13:59:38.500146"
+    }
+  ],
+  "verdict": "J21_STABILITY_PASS",
+  "j21_functional_passed": 3,
+  "finished": "2027-01-01T13:59:38.503124"
+}
