@@ -44,7 +44,7 @@ public final class AschersLink {
 
     public static boolean isFccReady() { return fccReady; }
 
-    /** Called from NetworkManager.channelActive via ASM (works for both client and server managers). */
+    /** Called from LegacyNetwork.finishRegistration via Keel's NetworkTransformer channelActive hook (client and server managers). */
     public static void onChannelActive(Object ctxObj) {
         try {
             if (!(ctxObj instanceof ChannelHandlerContext)) return;
@@ -109,7 +109,7 @@ public final class AschersLink {
             lines.add(String.format(Locale.ROOT, "QUIC 状态：RTT %.1f ms（最低 %.1f ms），丢包 %.2f%%，MTU %d",
                     qs.rttMicros() / 1000.0, qs.minRttMicros() / 1000.0, qs.lossRate() * 100.0, qs.mtu()));
         } else {
-            lines.add("TCP 链路：TCP_NODELAY 已启用，超时保护 120 秒，收包预算 5000/帧");
+            lines.add("TCP 链路：TCP_NODELAY 已启用，超时保护 120 秒");
         }
 
         lines.add(fccLine());
