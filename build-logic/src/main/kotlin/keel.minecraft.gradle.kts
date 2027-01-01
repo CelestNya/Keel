@@ -138,6 +138,10 @@ dependencies {
         implementation(project(":java:core"))
         implementation(project(path = ":java:netty", configuration = "netty40Elements"))
         bundled(project(path = ":java:netty", configuration = "netty40Elements"))
+    } else if (game.launchWrapper) {
+        implementation(project(":java:core"))
+        implementation(project(path = ":java:netty", configuration = "netty17Elements"))
+        bundled(project(path = ":java:netty", configuration = "netty17Elements"))
     } else {
         implementation(project(":java:netty"))
         bundled(project(":java:netty"))

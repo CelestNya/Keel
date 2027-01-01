@@ -13,6 +13,20 @@ val fabric = name.endsWith("-fabric")
 val game = gameFor(name)
 val launchWrapper = game.launchWrapper
 val netty = requireNotNull(game.netty)
+// Netty 4.1's netty-all is an empty aggregate jar; use the concrete modules.
+val nettyModules = if (game.netty40) listOf("io.netty:netty-all:$netty.Final@jar") else listOf(
+    "io.netty:netty-buffer:$netty.Final",
+    "io.netty:netty-codec:$netty.Final",
+    "io.netty:netty-codec-http:$netty.Final",
+    "io.netty:netty-codec-http2:$netty.Final",
+    "io.netty:netty-codec-socks:$netty.Final",
+    "io.netty:netty-common:$netty.Final",
+    "io.netty:netty-handler:$netty.Final",
+    "io.netty:netty-handler-proxy:$netty.Final",
+    "io.netty:netty-resolver:$netty.Final",
+    "io.netty:netty-transport:$netty.Final",
+    "io.netty:netty-transport-native-unix-common:$netty.Final",
+)
 
 repositories {
     mavenCentral()
@@ -26,7 +40,7 @@ repositories {
 
 // The targets use production class names. No game classes or loader dependencies are bundled.
 dependencies {
-    compileOnly("io.netty:netty-all:$netty.Final@jar")
+    for (module in nettyModules) compileOnly(module)
     compileOnly("org.apache.logging.log4j:log4j-api:2.19.0@jar")
     if (!launchWrapper) compileOnly("com.mojang:brigadier:1.0.17@jar")
     if (!fabric) compileOnly("net.minecraftforge:forge:${property("deps.forge")}:universal@jar")
@@ -44,7 +58,7 @@ dependencies {
         testRuntimeOnly(libs.junit.launcher)
         testImplementation("net.minecraft:launchwrapper:1.12@jar")
         testImplementation("org.ow2.asm:asm-all:5.0.3@jar")
-        testImplementation("io.netty:netty-all:$netty.Final@jar")
+        for (module in nettyModules) testImplementation(module)
         val localSrgForTest = rootDir.parentFile.resolve("mc-libs/mc-1.7.10-srg.jar")
         if (localSrgForTest.isFile) testImplementation(files(localSrgForTest))
         testRuntimeOnly("org.apache.logging.log4j:log4j-api:2.19.0@jar")

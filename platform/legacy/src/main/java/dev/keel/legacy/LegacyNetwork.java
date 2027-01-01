@@ -152,13 +152,13 @@ public final class LegacyNetwork {
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
         int udpPort = settings.quicPort() == 0 ? local.getPort() : settings.quicPort();
         //? if netty40 {
-        EventLoopGroup loops = tcp.childGroup();
+        /*EventLoopGroup loops = tcp.childGroup();
         ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
         if (handler == null) return bound;
-        //?} else {
-        /*EventLoopGroup loops = tcp.config().childGroup();
+        *///?} else {
+        EventLoopGroup loops = tcp.config().childGroup();
         ChannelHandler handler = tcp.config().childHandler();
-        *///?}
+        //?}
         QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
                 new InetSocketAddress(local.getAddress(), udpPort), handler, LegacyNetwork::settings, metrics);
         // ModLauncher 8 loads event classes through the context loader. Netty may lazily
@@ -189,7 +189,7 @@ public final class LegacyNetwork {
         KeelConfig settings = clientSettings();
         if (settings == null) return tcp.connect(host, port);
         //? if netty40 {
-        dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
+        /*dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
                 dev.ascherslink.legacy.link.ConnectRegistry.decide(host, port);
         if (route.preferTcp) {
             ChannelFuture directTcp = tcp.connect(host, port);
@@ -201,9 +201,20 @@ public final class LegacyNetwork {
         ChannelFuture result = FallbackConnector.connect(tcp, host, port, settings, handler, route.udpAddress);
         result.addListener(done -> recordTransport(host, port, route, done));
         return result;
-        //?} else {
-        /*return FallbackConnector.connect(tcp, host, port, settings);
-        *///?}
+        *///?} else {
+        ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");
+        if (handler == null) return tcp.connect(host, port);
+        dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
+                dev.ascherslink.legacy.link.ConnectRegistry.decide(host, port);
+        if (route.preferTcp) {
+            ChannelFuture directTcp = tcp.connect(host, port);
+            directTcp.addListener(done -> recordTransport(host, port, route, done));
+            return directTcp;
+        }
+        ChannelFuture result = FallbackConnector.connect(tcp, host, port, settings, handler, route.udpAddress);
+        result.addListener(done -> recordTransport(host, port, route, done));
+        return result;
+        //?}
     }
 
     private static void recordTransport(InetAddress host, int port,
@@ -223,7 +234,6 @@ public final class LegacyNetwork {
         }
     }
 
-    //? if netty40 {
     private static final io.netty.util.AttributeKey<Runnable> REGISTRATION =
             dev.keel.netty.NettyTransport.key("keel:pending_registration");
 
@@ -246,7 +256,7 @@ public final class LegacyNetwork {
         dev.ascherslink.legacy.AschersLink.onChannelActive(ctx);
     }
 
-    // Netty 4.0.10 exposes setters only. Leave the bootstrap untouched if a mod replaces Netty.
+    // Leave the bootstrap untouched if a mod replaces Netty.
     private static ChannelHandler handler(Object bootstrap, Class<?> owner, String name) {
         try {
             java.lang.reflect.Field field = owner.getDeclaredField(name);
@@ -257,5 +267,4 @@ public final class LegacyNetwork {
             return null;
         }
     }
-    //?}
 }

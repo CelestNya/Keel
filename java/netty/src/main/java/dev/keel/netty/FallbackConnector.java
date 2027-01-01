@@ -8,6 +8,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.DefaultChannelPromise;
 import io.netty.channel.EventLoop;
 
@@ -29,6 +30,7 @@ public final class FallbackConnector extends DefaultChannelPromise {
     private boolean quicFailed;
     private boolean claimed;
     private int tcpGrace;
+    private ChannelHandler handler;
 
     private FallbackConnector(QuicChannel quic, EventLoop loop, Bootstrap bootstrap, InetSocketAddress remote) {
         super(quic, loop);
@@ -54,27 +56,38 @@ public final class FallbackConnector extends DefaultChannelPromise {
     }
 
     public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
-        return connect(tcp, host, port, settings, false, settings.quicEnabled());
+        return connect(tcp, host, port, settings, tcp.config().handler(), null, false, settings.quicEnabled());
+    }
+
+    /** Route-aware entry point used by platforms whose bootstrap handler is late-bound. */
+    public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
+                                        ChannelHandler handler, InetSocketAddress udpAddress) {
+        return connect(tcp, host, port, settings, handler, udpAddress, false, settings.quicEnabled());
     }
 
     /** Only platforms that can route replacement sockets opt in to TCP recovery. */
     public static ChannelFuture connectGame(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
-        return connect(tcp, host, port, settings, TcpGameChannel.enabled(settings), settings.quicEnabled());
+        return connect(tcp, host, port, settings, tcp.config().handler(), null,
+                TcpGameChannel.enabled(settings), settings.quicEnabled());
     }
 
     public static ChannelFuture connectTcp(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
-        return connect(tcp, host, port, settings, TcpGameChannel.enabled(settings), false);
+        return connect(tcp, host, port, settings, tcp.config().handler(), null,
+                TcpGameChannel.enabled(settings), false);
     }
 
     private static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
+                                         ChannelHandler handler, InetSocketAddress udpAddress,
                                          boolean resume, boolean useQuic) {
         if ((!useQuic && !resume) || !NativeLibrary.isAvailable()) {
             return tcp.connect(host, port);
         }
         EventLoop loop = tcp.config().group().next();
         int udpPort = settings.quicPort() == 0 ? port : settings.quicPort();
-        QuicChannel quic = QuicChannel.client(loop, new InetSocketAddress(host, udpPort), tcp.config().handler());
+        InetSocketAddress quicRemote = udpAddress != null ? udpAddress : new InetSocketAddress(host, udpPort);
+        QuicChannel quic = QuicChannel.client(loop, quicRemote, handler);
         FallbackConnector result = new FallbackConnector(quic, loop, tcp.clone(loop), new InetSocketAddress(host, port));
+        result.handler = handler;
         result.tcpGrace = resume ? settings.tcpResumeGraceSeconds() : 0;
         loop.execute(() -> result.start(loop, settings, useQuic));
         return result;
@@ -156,7 +169,7 @@ public final class FallbackConnector extends DefaultChannelPromise {
                             else tryFailure(new ClosedChannelException());
                             return;
                         }
-                        channel.pipeline().addLast(bootstrap.config().handler());
+                        channel.pipeline().addLast(handler);
                         ctx.pipeline().remove(this);
                         if (channel.isActive()) {
                             channel.pipeline().fireChannelActive();

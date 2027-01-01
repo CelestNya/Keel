@@ -79,7 +79,7 @@ private val fabricAndNeo = listOf("fabric", "neoforge")
 private val allLoaders = listOf("fabric", "forge", "neoforge")
 
 private val allGames = listOf(
-    Game("1.7.10", forge, 8, Terrain.ANVIL, netty = "4.0.10", launchWrapper = true, cpwFml = true),
+    Game("1.7.10", forge, 8, Terrain.ANVIL, netty = "4.1.93", launchWrapper = true, cpwFml = true),
     Game("1.12.2", forge, 8, Terrain.PALETTED, netty = "4.1.9", launchWrapper = true),
     Game("1.16.5", listOf("forge", "fabric"), 8, Terrain.HEIGHTMAPS, netty = "4.1.25"),
     Game("1.17", listOf("fabric"), 16, Terrain.BITSET_SECTIONS),

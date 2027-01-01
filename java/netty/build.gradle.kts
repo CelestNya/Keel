@@ -36,6 +36,25 @@ val netty40Jar by tasks.registering(Jar::class) {
 }
 configurations.consumable("netty40Elements") { outgoing.artifact(netty40Jar) }
 
+// 1.7.10 on Netty 4.1 shares the modern transport code but keeps the fixed entity ID
+// protocol semantics that its legacy tests and game packets require.
+val netty17 by sourceSets.creating
+tasks.named<JavaCompile>(netty17.compileJavaTaskName) {
+    source(fileTree("src/main/java") { exclude("**/NettyTransport.java") })
+    source(fileTree("src/netty17/java"))
+}
+dependencies {
+    add(netty17.implementationConfigurationName, project(":java:core"))
+    add(netty17.compileOnlyConfigurationName, libs.netty.transport)
+    add(netty17.compileOnlyConfigurationName, libs.netty.codec)
+    add(netty17.compileOnlyConfigurationName, libs.netty.handler)
+}
+val netty17Jar by tasks.registering(Jar::class) {
+    archiveClassifier = "netty17"
+    from(netty17.output)
+}
+configurations.consumable("netty17Elements") { outgoing.artifact(netty17Jar) }
+
 // Use Minecraft's actual libraries in separate test JVMs. Never add them to the mod jar.
 val legacyTest by sourceSets.creating
 configurations[legacyTest.implementationConfigurationName].extendsFrom(configurations.implementation.get())
