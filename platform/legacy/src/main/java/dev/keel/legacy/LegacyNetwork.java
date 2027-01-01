@@ -140,25 +140,28 @@ public final class LegacyNetwork {
     public static ChannelFuture bind(ServerBootstrap tcp, Object listener) {
         ServerMetrics metrics = metrics(listener);
         metrics.attach(tcp);
-        ChannelFuture bound = tcp.bind().syncUninterruptibly();
         KeelConfig settings = settings();
+        //? if netty40 {
+        /*EventLoopGroup loops = tcp.childGroup();
+        ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
+        *///?} else {
+        EventLoopGroup loops = tcp.config().childGroup();
+        ChannelHandler handler = tcp.config().childHandler();
+        //?}
+        // ServerBootstrapAcceptor captures childHandler at bind time: wrap before binding.
+        // QUIC keeps the original initializer; TCP gets the recovery-aware wrapper.
+        if (settings != null) dev.keel.netty.TcpGameChannel.listen(tcp, settings);
+        ChannelFuture bound = tcp.bind().syncUninterruptibly();
         // Forge TCP and Keel TCP accept on the same listener. Share one history so
         // deltas also work on the LaunchWrapper builds (1.7.10 / 1.12.2).
         if (settings != null && settings.tcpEnabled() && settings.chunkCacheEnabled() && settings.chunkDeltas()) {
             new TerrainHistory().attach(bound.channel());
         }
-        if (settings == null || !settings.quicEnabled() || !NativeLibrary.isAvailable()
-                || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
+        if (settings == null) return bound;
+        if (!settings.quicEnabled() || !NativeLibrary.isAvailable()
+                || handler == null || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
         int udpPort = settings.quicPort() == 0 ? local.getPort() : settings.quicPort();
-        //? if netty40 {
-        /*EventLoopGroup loops = tcp.childGroup();
-        ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
-        if (handler == null) return bound;
-        *///?} else {
-        EventLoopGroup loops = tcp.config().childGroup();
-        ChannelHandler handler = tcp.config().childHandler();
-        //?}
         QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
                 new InetSocketAddress(local.getAddress(), udpPort), handler, LegacyNetwork::settings, metrics);
         // ModLauncher 8 loads event classes through the context loader. Netty may lazily
@@ -207,11 +210,11 @@ public final class LegacyNetwork {
         dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
                 dev.ascherslink.legacy.link.ConnectRegistry.decide(host, port);
         if (route.preferTcp) {
-            ChannelFuture directTcp = tcp.connect(host, port);
+            ChannelFuture directTcp = FallbackConnector.connectTcp(tcp, host, port, settings, handler);
             directTcp.addListener(done -> recordTransport(host, port, route, done));
             return directTcp;
         }
-        ChannelFuture result = FallbackConnector.connect(tcp, host, port, settings, handler, route.udpAddress);
+        ChannelFuture result = FallbackConnector.connectGame(tcp, host, port, settings, handler, route.udpAddress);
         result.addListener(done -> recordTransport(host, port, route, done));
         return result;
         //?}

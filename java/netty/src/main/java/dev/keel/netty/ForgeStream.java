@@ -44,7 +44,8 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
 
     static void start(Channel channel, KeelConfig settings, boolean server, String after) {
         try {
-            NativeSession session = KeelSession.create(settings, server, false);
+            NativeSession session = KeelSession.create(settings, server, false,
+                    channel instanceof TcpGameChannel ? TcpGameChannel.CAPABILITY : 0);
             channel.closeFuture().addListener(done -> session.close());
             // Forge TCP shares the listener's terrain history, like Keel TCP does in
             // TcpLogin. Without it chunkCache.delta never emits patches on this stream.
@@ -105,6 +106,9 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 TcpCongestion.apply(ctx.channel(), congestion);
                 KeelSession.activate(ctx.channel(), session.capabilities());
                 KeelSession.installPacketHandlers(ctx.channel(), server, "keel_inner");
+                if (KeelSession.supports(ctx.channel(), TcpGameChannel.CAPABILITY)) {
+                    ((TcpGameChannel) ctx.channel()).negotiate("keel_inner");
+                }
                 ready = true;
                 KeelLog.info("Keel TCP Zstd " + (server ? "accepted from " : "connected to ") + ctx.channel().remoteAddress());
                 return;

@@ -35,9 +35,9 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.GuiScreen
     private ConfigOption editing;
     private boolean searching, confirm, selectAll, opening;
     //? if cpwfml {
-    /** 1.7.10 has no consumer for these: Keel TCP resume, Netty 4.1 gather batching, modern chunk scheduler. */
+    /** 1.7.10 has no consumer for the modern chunk scheduler (stage 5 enables flight deferral). */
     private static final java.util.EnumSet<ConfigOption> HIDDEN = java.util.EnumSet.of(
-            ConfigOption.TCP_GRACE, ConfigOption.BATCH, ConfigOption.FLIGHT);
+            ConfigOption.FLIGHT);
     //?}
 
     LegacyConfigScreen(Object game, Object font, LegacyPanel panel, Object host) throws ReflectiveOperationException {

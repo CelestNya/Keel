@@ -111,18 +111,25 @@ public final class TcpGameChannel extends AbstractChannel implements TcpStatus {
     }
 
     /** Runs inside the negotiated compression stream, including Minecraft's login ciphers. */
-    void negotiate() throws IOException {
+    void negotiate() throws IOException { negotiate("splitter"); }
+
+    /** {@code after} is the inner Minecraft packet splitter for the active pipeline. */
+    void negotiate(String after) throws IOException {
         try {
             identity = new TcpGameIdentity();
         } catch (java.security.GeneralSecurityException error) {
             throw new IOException(error);
         }
         history = new TcpGameHistory(tx);
-        pipeline().addAfter("splitter", "keel_tcp_pin", new SimpleChannelInboundHandler<ByteBuf>() {
+        pipeline().addAfter(after, "keel_tcp_pin", new SimpleChannelInboundHandler<ByteBuf>() {
             @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf msg) {
-                if (msg.readableBytes() != 37 || msg.readInt() != 0xfaffffff || msg.readByte() != 15) {
-                    throw new CorruptedFrameException("Missing TCP recovery fingerprint");
+                // Forge FML handshake packets may share the Zstd stream before the fingerprint.
+                if (msg.readableBytes() != 37 || msg.getInt(msg.readerIndex()) != 0xfaffffff
+                        || msg.getByte(msg.readerIndex() + 4) != 15) {
+                    ctx.fireChannelRead(msg.retain());
+                    return;
                 }
+                msg.skipBytes(5);
                 byte[] pin = new byte[32];
                 msg.readBytes(pin);
                 peer = pin;

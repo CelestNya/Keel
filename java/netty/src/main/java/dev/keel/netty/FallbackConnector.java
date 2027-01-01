@@ -65,6 +65,18 @@ public final class FallbackConnector extends DefaultChannelPromise {
         return connect(tcp, host, port, settings, handler, udpAddress, false, settings.quicEnabled());
     }
 
+    public static ChannelFuture connectGame(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
+                                            ChannelHandler handler, InetSocketAddress udpAddress) {
+        return connect(tcp, host, port, settings, handler, udpAddress,
+                TcpGameChannel.enabled(settings), settings.quicEnabled());
+    }
+
+    public static ChannelFuture connectTcp(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
+                                           ChannelHandler handler) {
+        return connect(tcp, host, port, settings, handler, null,
+                TcpGameChannel.enabled(settings), false);
+    }
+
     /** Only platforms that can route replacement sockets opt in to TCP recovery. */
     public static ChannelFuture connectGame(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
         return connect(tcp, host, port, settings, tcp.config().handler(), null,
