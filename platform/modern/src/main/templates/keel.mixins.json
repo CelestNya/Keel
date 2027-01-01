@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.keel.mc.mixin",
+  "mixins": [
+    "CommandsMixin",
+    "ConnectionAccessor",
+    "ConnectionEncryptionMixin",
+    "ConnectionPipelineMixin",
+    "PacketDecoderMixin",
+    "PacketEncoderMixin",
+    "PlayerListMixin",
+    "ServerListenerAccessor",
+    "ServerKeepAliveMixin",
+    "ServerLoginMixin",
+    "ServerConnectionListenerMixin"
+  ],
+  "client": ["ConnectionMixin", "GuiMixin", "KeyboardHandlerMixin", "KryptonFrameMixin", "OptionsMixin", "VoiceChatLanMixin"],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

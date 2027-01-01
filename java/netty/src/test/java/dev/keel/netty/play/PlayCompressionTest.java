@@ -1,5 +1,6 @@
 package dev.keel.netty.play;
 
+import dev.keel.netty.VarInts;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;

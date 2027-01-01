@@ -2,9 +2,10 @@ package dev.keel.netty;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.CorruptedFrameException;
+import io.netty.handler.codec.MessageToMessageEncoder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -79,6 +80,8 @@ class KryptonFramesTest {
             assertTrue(KryptonFrames.tryDecode(channel, in, out, Arrays.asList(mod, "packetfixer")::contains));
         }
         channel.pipeline().addLast("prepender", new MinecraftVarintPrepender());
+        assertFalse(KryptonFrames.tryDecode(channel, in, out, "krypton_fnp"::equals));
+        channel.pipeline().replace("prepender", "prepender", new one.pkg.kfnp.shared.network.pipeline.MinecraftVarintPrepender());
         assertTrue(KryptonFrames.tryDecode(channel, in, out, "krypton_fnp"::equals));
         assertFalse(KryptonFrames.tryDecode(channel, in, out, id -> false));
         in.clear().writeInt(0xffff7f00);
@@ -94,5 +97,10 @@ class KryptonFramesTest {
         assertEquals(0, in.readerIndex());
     }
 
-    private static final class MinecraftVarintPrepender extends ChannelOutboundHandlerAdapter {}
+    // A different mod may install an encoder with the same simple name.
+    private static final class MinecraftVarintPrepender extends MessageToMessageEncoder<ByteBuf> {
+        @Override protected void encode(ChannelHandlerContext ctx, ByteBuf msg, List<Object> out) {
+            throw new AssertionError("Unexpected write");
+        }
+    }
 }

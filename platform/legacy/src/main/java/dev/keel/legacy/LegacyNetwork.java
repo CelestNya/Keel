@@ -1,6 +1,8 @@
 package dev.keel.legacy;
 
 import dev.keel.core.config.KeelConfig;
+import dev.keel.core.config.ConfigStore;
+import dev.keel.core.config.ConfigService;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.log.LogLevel;
 import dev.keel.core.nativeio.NativeLibrary;
@@ -11,6 +13,7 @@ import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.chunk.TerrainHistory;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.QuicChannel;
+import dev.keel.netty.ServerMetrics;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
@@ -27,9 +30,9 @@ import java.nio.file.Path;
 
 /** Keep the game's channel initializers, FML handshake and login ciphers on both transports. */
 public final class LegacyNetwork {
-    private static volatile KeelConfig config;
+    private static volatile ConfigStore store;
     static Path terrain;
-    static ConnectionMetrics.TraceSettings traces;
+    static volatile ConnectionMetrics.TraceSettings traces;
     static final java.util.Set<Integer> ports = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private LegacyNetwork() {}
@@ -46,20 +49,34 @@ public final class LegacyNetwork {
                 default: log.trace(line, error); break;
             }
         }, log.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
-        KeelConfig settings = KeelConfig.LEGACY_DEFAULTS;
+        //? if cpwfml {
+        // Seed AschersLink tuned defaults before ConfigStore reads/writes the shared file.
+        dev.ascherslink.legacy.config.KeelDefaults.ensure(game.resolve("config/keel.properties"));
+        //?}
         try {
-            settings = KeelConfig.loadLegacy(game.resolve("config/keel.properties"));
-        } catch (IOException error) {
+            store = new ConfigStore(game.resolve("config/keel.properties"));
+        } catch (IOException | IllegalArgumentException error) {
             KeelLog.error("Could not read Keel configuration, using defaults", error);
         }
         NativeLibrary.load(game.resolve(".keel/natives"));
         terrain = game.resolve(".keel/terrain");
+        KeelConfig settings = settings();
         traces = new ConnectionMetrics.TraceSettings(game.resolve("keel/traces"), (long) settings.traceMaxMegabytes() << 20);
         ConnectionMetrics.setAutoTrace(settings.traceEnabled() ? traces : null);
-        config = settings;
     }
 
-    public static KeelConfig settings() { return config; }
+    public static KeelConfig settings() { return store == null ? KeelConfig.DEFAULTS : store.server(); }
+
+    public static KeelConfig clientSettings() { return store == null ? KeelConfig.DEFAULTS : store.saved(); }
+
+    static ConfigService service(Object server) {
+        return new ConfigService(store, () -> {
+            traces = new ConnectionMetrics.TraceSettings(traces.directory(), (long) settings().traceMaxMegabytes() << 20);
+            ConnectionMetrics.TraceSettings recording = settings().traceEnabled() ? traces : null;
+            ConnectionMetrics.setAutoTrace(recording);
+            if (server != null) metrics(server).setTrace(recording);
+        });
+    }
 
     //? if launchwrapper {
     public static io.netty.channel.ChannelPipeline installCipher(io.netty.channel.ChannelPipeline pipeline,
@@ -108,28 +125,45 @@ public final class LegacyNetwork {
         return KeelSession.active(loginChannel(login)) ? -1 : vanilla;
     }
 
-    public static ChannelFuture bind(ServerBootstrap tcp) {
+    // The command receives MinecraftServer while bind receives NetworkSystem.
+    // Weak keys let a closed integrated server and its listener disappear together.
+    private static final java.util.Map<Object, ServerMetrics> METRICS = new java.util.WeakHashMap<>();
+
+    static synchronized ServerMetrics metrics(Object owner) {
+        return METRICS.computeIfAbsent(owner, ignored -> new ServerMetrics());
+    }
+
+    public static synchronized void linkListener(Object listener, Object server) {
+        METRICS.put(listener, metrics(server));
+    }
+
+    public static ChannelFuture bind(ServerBootstrap tcp, Object listener) {
+        ServerMetrics metrics = metrics(listener);
+        metrics.attach(tcp);
+        KeelConfig settings = settings();
+        //? if netty40 {
+        /*EventLoopGroup loops = tcp.childGroup();
+        ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
+        *///?} else {
+        EventLoopGroup loops = tcp.config().childGroup();
+        ChannelHandler handler = tcp.config().childHandler();
+        //?}
+        // ServerBootstrapAcceptor captures childHandler at bind time: wrap before binding.
+        // QUIC keeps the original initializer; TCP gets the recovery-aware wrapper.
+        if (settings != null) dev.keel.netty.TcpGameChannel.listen(tcp, settings);
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
-        KeelConfig settings = config;
         // Forge TCP and Keel TCP accept on the same listener. Share one history so
         // deltas also work on the LaunchWrapper builds (1.7.10 / 1.12.2).
         if (settings != null && settings.tcpEnabled() && settings.chunkCacheEnabled() && settings.chunkDeltas()) {
             new TerrainHistory().attach(bound.channel());
         }
-        if (settings == null || !settings.quicEnabled() || !NativeLibrary.isAvailable()
-                || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
+        if (settings == null) return bound;
+        if (!settings.quicEnabled() || !NativeLibrary.isAvailable()
+                || handler == null || !(bound.channel().localAddress() instanceof InetSocketAddress)) return bound;
         InetSocketAddress local = (InetSocketAddress) bound.channel().localAddress();
         int udpPort = settings.quicPort() == 0 ? local.getPort() : settings.quicPort();
-        //? if netty40 {
-        EventLoopGroup loops = tcp.childGroup();
-        ChannelHandler handler = handler(tcp, ServerBootstrap.class, "childHandler");
-        if (handler == null) return bound;
-        //?} else {
-        /*EventLoopGroup loops = tcp.config().childGroup();
-        ChannelHandler handler = tcp.config().childHandler();
-        *///?}
         QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
-                new InetSocketAddress(local.getAddress(), udpPort), handler, settings);
+                new InetSocketAddress(local.getAddress(), udpPort), handler, LegacyNetwork::settings, metrics);
         // ModLauncher 8 loads event classes through the context loader. Netty may lazily
         // start its first worker from a JNI callback with a null context loader.
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
@@ -155,10 +189,10 @@ public final class LegacyNetwork {
     }
 
     public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port) {
-        KeelConfig settings = config;
+        KeelConfig settings = clientSettings();
         if (settings == null) return tcp.connect(host, port);
         //? if netty40 {
-        dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
+        /*dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
                 dev.ascherslink.legacy.link.ConnectRegistry.decide(host, port);
         if (route.preferTcp) {
             ChannelFuture directTcp = tcp.connect(host, port);
@@ -170,9 +204,20 @@ public final class LegacyNetwork {
         ChannelFuture result = FallbackConnector.connect(tcp, host, port, settings, handler, route.udpAddress);
         result.addListener(done -> recordTransport(host, port, route, done));
         return result;
-        //?} else {
-        /*return FallbackConnector.connect(tcp, host, port, settings);
-        *///?}
+        *///?} else {
+        ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");
+        if (handler == null) return tcp.connect(host, port);
+        dev.ascherslink.legacy.link.ConnectRegistry.RouteDecision route =
+                dev.ascherslink.legacy.link.ConnectRegistry.decide(host, port);
+        if (route.preferTcp) {
+            ChannelFuture directTcp = FallbackConnector.connectTcp(tcp, host, port, settings, handler);
+            directTcp.addListener(done -> recordTransport(host, port, route, done));
+            return directTcp;
+        }
+        ChannelFuture result = FallbackConnector.connectGame(tcp, host, port, settings, handler, route.udpAddress);
+        result.addListener(done -> recordTransport(host, port, route, done));
+        return result;
+        //?}
     }
 
     private static void recordTransport(InetAddress host, int port,
@@ -192,7 +237,6 @@ public final class LegacyNetwork {
         }
     }
 
-    //? if netty40 {
     private static final io.netty.util.AttributeKey<Runnable> REGISTRATION =
             dev.keel.netty.NettyTransport.key("keel:pending_registration");
 
@@ -215,7 +259,7 @@ public final class LegacyNetwork {
         dev.ascherslink.legacy.AschersLink.onChannelActive(ctx);
     }
 
-    // Netty 4.0.10 exposes setters only. Leave the bootstrap untouched if a mod replaces Netty.
+    // Leave the bootstrap untouched if a mod replaces Netty.
     private static ChannelHandler handler(Object bootstrap, Class<?> owner, String name) {
         try {
             java.lang.reflect.Field field = owner.getDeclaredField(name);
@@ -226,5 +270,4 @@ public final class LegacyNetwork {
             return null;
         }
     }
-    //?}
 }

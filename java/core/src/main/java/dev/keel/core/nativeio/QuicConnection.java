@@ -7,6 +7,9 @@ import java.nio.ByteBuffer;
 
 /** Owns one native connection reference. Callbacks may outlive close(). */
 public final class QuicConnection implements AutoCloseable {
+    // Writes are serialized on this connection. Statistics only borrow the shared
+    // native Arc, so they can run during compression. Close takes both locks in order.
+    private final Object statsLock = new Object();
     private long handle;
 
     QuicConnection(long handle) {
@@ -16,7 +19,8 @@ public final class QuicConnection implements AutoCloseable {
     public static QuicConnection connect(InetSocketAddress remote, String congestion, int timeoutMillis,
                                          int graceSeconds, QuicConnectionListener listener) throws NativeException {
         int code = CongestionControl.fromName(congestion).nativeCode();
-        return new QuicConnection(NativeBridge.quicConnect(remote.getAddress().getHostAddress(), remote.getPort(),
+        String host = NativeBridge.hostLiteral(remote.getAddress());
+        return new QuicConnection(NativeBridge.quicConnect(host, remote.getPort(),
                 "keel.invalid", code, timeoutMillis, graceSeconds, listener));
     }
 
@@ -35,24 +39,24 @@ public final class QuicConnection implements AutoCloseable {
     }
 
     /** Current transport statistics, or {@code null} before the handshake or after close. */
-    public synchronized QuicStats stats() throws NativeException {
-        if (handle == 0) {
-            return null;
+    public QuicStats stats() throws NativeException {
+        synchronized (statsLock) {
+            return handle == 0 ? null : QuicStats.read(handle);
         }
-        long[] values = new long[QuicStats.FIELDS];
-        return NativeBridge.quicStats(handle, values) ? new QuicStats(values) : null;
     }
 
     @Override
     public synchronized void close() throws NativeException {
-        if (handle != 0) {
-            long h = handle;
+        long h;
+        synchronized (statsLock) {
+            h = handle;
             handle = 0;
-            try {
-                NativeBridge.quicClose(h, 0, "");
-            } finally {
-                NativeBridge.quicFree(h);
-            }
+        }
+        if (h == 0) return;
+        try {
+            NativeBridge.quicClose(h, 0, "");
+        } finally {
+            NativeBridge.quicFree(h);
         }
     }
 }

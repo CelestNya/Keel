@@ -29,6 +29,9 @@ data class Game(
     // NeoForge 47 still uses Forge entrypoints, metadata and SRG mappings.
     fun platform(loader: String) = if (loader == "neoforge" && fml == 47) "forge" else loader
 
+    // NeoForge introduced its payload registry one release before Minecraft stream codecs.
+    fun payloadRegistry(loader: String) = platform(loader) == "neoforge" && (minecraft == "1.20.4" || api.packetTypes)
+
     // ServerTick Reforged relocates the addon. Forgified Fabric API keeps the Fabric package.
     fun fabricLogin(loader: String) = controller == "modern" && !loginOptions &&
         (loader == "fabric" || (loader == "forge" && minecraft == "1.19.2") ||
@@ -76,7 +79,7 @@ private val fabricAndNeo = listOf("fabric", "neoforge")
 private val allLoaders = listOf("fabric", "forge", "neoforge")
 
 private val allGames = listOf(
-    Game("1.7.10", forge, 8, Terrain.ANVIL, netty = "4.0.10", launchWrapper = true, cpwFml = true),
+    Game("1.7.10", forge, 8, Terrain.ANVIL, netty = "4.1.93", launchWrapper = true, cpwFml = true),
     Game("1.12.2", forge, 8, Terrain.PALETTED, netty = "4.1.9", launchWrapper = true),
     Game("1.16.5", listOf("forge", "fabric"), 8, Terrain.HEIGHTMAPS, netty = "4.1.25"),
     Game("1.17", listOf("fabric"), 16, Terrain.BITSET_SECTIONS),

@@ -1,12 +1,14 @@
 package dev.keel.mc.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.mc.KeelMod;
 import dev.keel.mc.chunk.TerrainSource;
 import dev.keel.mc.mixin.ConnectionAccessor;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.ServerMetrics;
 import dev.keel.netty.TrafficFormat;
 import dev.keel.netty.chunk.ChunkStats;
 import net.minecraft.commands.CommandSourceStack;
@@ -38,22 +40,34 @@ public final class KeelCommand {
     private KeelCommand() {
     }
 
+    private static LiteralArgumentBuilder<CommandSourceStack> diagnostic(String name) {
+        var command = Commands.literal(name);
+        //? if >=26.4 {
+        /*command.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS));
+        *///?} else if >=1.21.11 {
+        /*command.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS));
+        *///?} else {
+        command.requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS));
+        //?}
+        return command;
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("keel")
-                //? if >=26.4 {
-                /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
-                *///?} else if >=1.21.11 {
-                /*.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                *///?} else {
-                .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                //?}
-                .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
-                .then(Commands.literal("stats").executes(ctx -> stats(ctx.getSource())))
-                .then(Commands.literal("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))
-                .then(Commands.literal("chunks").executes(ctx -> report(ctx.getSource(), true, false)))
-                .then(Commands.literal("performance").executes(ctx -> report(ctx.getSource(), false, true)))
-                .then(Commands.literal("payloads").executes(ctx -> payloads(ctx.getSource())))
-                .then(Commands.literal("packets")
+                .then(Commands.literal("gui")
+                        // 26.4 serializes the command tree and only accepts permission predicates.
+                        // getPlayerOrException still checks the caller at execution time.
+                        //? if <26.4 {
+                        .requires(source -> source.getEntity() instanceof net.minecraft.server.level.ServerPlayer)
+                        //?}
+                        .executes(ctx -> dev.keel.mc.config.ConfigServer.open(ctx.getSource())))
+                .then(diagnostic("status").executes(ctx -> status(ctx.getSource())))
+                .then(diagnostic("stats").executes(ctx -> stats(ctx.getSource())))
+                .then(diagnostic("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))
+                .then(diagnostic("chunks").executes(ctx -> report(ctx.getSource(), true, false)))
+                .then(diagnostic("performance").executes(ctx -> report(ctx.getSource(), false, true)))
+                .then(diagnostic("payloads").executes(ctx -> payloads(ctx.getSource())))
+                .then(diagnostic("packets")
                         .executes(ctx -> packets(ctx.getSource(), true))
                         .then(Commands.literal("sent").executes(ctx -> packets(ctx.getSource(), true)))
                         .then(Commands.literal("received").executes(ctx -> packets(ctx.getSource(), false))))
@@ -191,8 +205,12 @@ public final class KeelCommand {
         return totals.size();
     }
 
+    private static ServerMetrics metrics(CommandSourceStack source) {
+        return ((TerrainSource) source.getServer().getConnection()).keel$metrics();
+    }
+
     private static int packets(CommandSourceStack source, boolean sent) {
-        Map<String, long[]> totals = ConnectionMetrics.aggregateWithClosed(connections(source).keySet(), true);
+        Map<String, long[]> totals = metrics(source).packets();
         int countIndex = sent ? 0 : 2;
         int bytesIndex = countIndex + 1;
         long allBytes = 0;
@@ -216,27 +234,24 @@ public final class KeelCommand {
 
     private static int traceStart(CommandSourceStack source) {
         ConnectionMetrics.TraceSettings settings = KeelMod.traceSettings();
-        ConnectionMetrics.setAutoTrace(settings);
-        Map<ConnectionMetrics, String> connections = connections(source);
-        connections.keySet().forEach(metrics -> metrics.startTrace(settings));
-        reply(source, "Keel: recording " + connections.size() + " connection(s) and all new ones to "
+        int count = metrics(source).setTrace(settings);
+        reply(source, "Keel: recording " + count + " connection(s) and all new ones to "
                 + settings.directory().toAbsolutePath());
-        return connections.size();
+        return count;
     }
 
     private static int traceStop(CommandSourceStack source) {
-        ConnectionMetrics.setAutoTrace(null);
-        Map<ConnectionMetrics, String> connections = connections(source);
-        connections.keySet().forEach(ConnectionMetrics::stopTrace);
+        int count = metrics(source).setTrace(null);
         reply(source, "Keel: trace recording stopped");
-        return connections.size();
+        return count;
     }
 
     private static int traceStatus(CommandSourceStack source) {
-        long recording = connections(source).keySet().stream().filter(ConnectionMetrics::tracing).count();
+        ServerMetrics metrics = metrics(source);
+        int recording = metrics.recordingCount();
         reply(source, "Keel: " + recording + " connection(s) recording, new connections "
-                + (ConnectionMetrics.autoTrace() == null ? "not recorded" : "recorded"));
-        return (int) recording;
+                + (metrics.recordingNewConnections() ? "recorded" : "not recorded"));
+        return recording;
     }
 
     /** Measured server-side connections, with the player name when known. */

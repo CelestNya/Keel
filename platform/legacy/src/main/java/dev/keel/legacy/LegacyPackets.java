@@ -34,6 +34,8 @@ public final class LegacyPackets {
                 case "S02PacketLoginSuccess": return "login_success_1_7";
                 case "SPacketLoginSuccess": case "SLoginSuccessPacket": case "class_2901": return "game_profile";
                 case "S01PacketJoinGame": case "SPacketJoinGame": case "SJoinGamePacket": case "class_2678": return "login";
+                case "SPacketPlayerPosLook": case "SPlayerPositionLookPacket": case "class_2708": return "player_position";
+                case "SPacketUpdateHealth": case "SUpdateHealthPacket": case "class_2749": return "set_health";
                 case "S07PacketRespawn": case "SPacketRespawn": case "SRespawnPacket": case "class_2724": return "respawn";
                 case "S21PacketChunkData": case "SPacketChunkData": case "SChunkDataPacket": case "class_2672": return "level_chunk_with_light";
                 case "S26PacketMapChunkBulk": return "bulk_chunk";
@@ -61,6 +63,7 @@ public final class LegacyPackets {
     };
 
     final ConnectionMetrics metrics;
+    final LegacyConfigChannel config = new LegacyConfigChannel();
     volatile ChunkStats chunks;
     volatile String player = "login";
     private String scope;
@@ -98,10 +101,15 @@ public final class LegacyPackets {
         //? if launchwrapper {
         if (state.negotiation != null) state.negotiate(channel, type, in.slice(index, length), false);
         //?}
+        if ("custom_payload".equals(type) && state.config.read(in.slice(index, length))) {
+            out.remove(out.size() - 1);
+            return;
+        }
         if (state.metrics.server()) {
             if ("hello".equals(type)) state.identity(channel, type, in.slice(index, length));
         } else if ("login".equals(type) || "respawn".equals(type)) {
             StreamTotals.client = state.metrics;
+            StreamTotals.clientChannel = channel;
             state.enter(channel, packet, in.slice(index, length), "login".equals(type));
         } else if ("custom_payload".equals(type)) {
             PayloadCache cache = PayloadCache.of(channel);
@@ -176,7 +184,7 @@ public final class LegacyPackets {
     private void enter(Channel channel, Object packet, ByteBuf data, boolean login) {
         if (!metrics.optimized()) return;
         chunks = metrics.chunkStats();
-        KeelConfig config = LegacyNetwork.settings();
+        KeelConfig config = LegacyNetwork.clientSettings();
         if (login && scope != null) {
             PayloadCache cache = PayloadCache.of(channel);
             if (cache != null) cache.start(channel, LegacyNetwork.terrain, scope, config.publicChannels());

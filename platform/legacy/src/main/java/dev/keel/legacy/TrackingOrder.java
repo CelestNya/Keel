@@ -23,7 +23,8 @@ public final class TrackingOrder {
     private static final String HANDLER = "field_71135_a", MANAGER = "field_147371_a", CHANNEL = "field_150746_k";
     private static final String X = "field_77276_a", Z = "field_77275_b", YAW = "field_70177_z";
     //?}
-    private static boolean warned;
+    private static boolean warnedTracking;
+    private static boolean warnedKeepAlive;
     private final ChunkPriority priority;
     private final List<Entry> additions = new ArrayList<>();
     private Method track;
@@ -54,9 +55,9 @@ public final class TrackingOrder {
         priority = new ChunkPriority((int) Math.floor(px) >> 4, (int) Math.floor(pz) >> 4, -Math.sin(yaw), Math.cos(yaw));
     }
 
-    private static void warn(Exception error) {
-        if (!warned) KeelLog.warn("Leaving Minecraft chunk tracking order unchanged: " + error);
-        warned = true;
+    private static void warnTracking(Exception error) {
+        if (!warnedTracking) KeelLog.warn("Leaving Minecraft chunk tracking order unchanged: " + error);
+        warnedTracking = true;
     }
 
     private static Channel channel(Object handler) throws ReflectiveOperationException {
@@ -75,7 +76,8 @@ public final class TrackingOrder {
                 return Math.max(30000L, vanilla);
             }
         } catch (ReflectiveOperationException unavailable) {
-            warn(unavailable);
+            if (!warnedKeepAlive) KeelLog.warn("Keeping the vanilla keepalive deadline: " + unavailable);
+            warnedKeepAlive = true;
         }
         return vanilla;
     }
@@ -86,7 +88,7 @@ public final class TrackingOrder {
             Object handler = LegacyNetwork.field(player, HANDLER);
             return handler != null && KeelSession.active(channel(handler)) ? new TrackingOrder(player) : null;
         } catch (ReflectiveOperationException error) {
-            warn(error);
+            warnTracking(error);
             return null;
         }
     }
@@ -105,10 +107,8 @@ public final class TrackingOrder {
         if (order == null) return;
         try {
             List<?> queue = (List<?>) LegacyNetwork.field(player, "field_71129_f");
-            Map<Object, Double> scores = new IdentityHashMap<>();
-            for (Object pos : queue) if (pos != null) scores.put(pos, order.score(pos));
-            queue.sort(Comparator.comparingDouble(pos -> scores.getOrDefault(pos, Double.MAX_VALUE)));
-        } catch (ReflectiveOperationException error) { warn(error); }
+            dev.ascherslink.legacy.hook.ChunkSchedule.bulk(player, queue);
+        } catch (ReflectiveOperationException error) { warnTracking(error); }
     }
 
     /** 1.12: queues are shared. Preserve the vanilla score of every non-Keel watcher. */
@@ -129,7 +129,7 @@ public final class TrackingOrder {
                 scores.put(entry, best);
             }
             queue.sort(Comparator.comparingDouble(scores::get));
-        } catch (ReflectiveOperationException error) { warn(error); }
+        } catch (ReflectiveOperationException error) { warnTracking(error); }
     }
 
     /** 1.16.5: intercept only this tracking call's newly visible positions. */
@@ -153,7 +153,7 @@ public final class TrackingOrder {
             additions.add(new Entry(pos, packets, score(pos)));
             return true;
         } catch (ReflectiveOperationException error) {
-            warn(error);
+            warnTracking(error);
             return false;
         }
     }

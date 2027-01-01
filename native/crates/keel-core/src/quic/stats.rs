@@ -27,6 +27,8 @@ pub struct ConnectionStats {
     pub udp_tx_bytes: u64,
     /// UDP payload bytes received.
     pub udp_rx_bytes: u64,
+    /// UDP datagrams in both directions, counting GSO segments separately.
+    pub udp_datagrams: u64,
     /// Largest UDP payload the path currently supports.
     pub mtu: u16,
 }
@@ -69,6 +71,7 @@ impl Paths {
             lost_bytes: old.lost_bytes + stats.path.lost_bytes,
             udp_tx_bytes: old.udp_tx_bytes + stats.udp_tx.bytes,
             udp_rx_bytes: old.udp_rx_bytes + stats.udp_rx.bytes,
+            udp_datagrams: old.udp_datagrams + stats.udp_tx.datagrams + stats.udp_rx.datagrams,
             mtu: stats.path.current_mtu,
             ..old
         })

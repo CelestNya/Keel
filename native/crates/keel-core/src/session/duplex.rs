@@ -121,15 +121,32 @@ impl Session {
     ///
     /// Fails on protocol violations or a rejected handshake.
     pub fn read(&mut self, input: &[u8]) -> Result<(), SessionError> {
+        self.read_inner(input, false).map(|_| ())
+    }
+
+    /// Reads a prefix, stopping between records so the caller can drain output.
+    /// Returns the consumed byte count. Drain all of `app` before resubmitting the
+    /// suffix. With undrained output the strict limits of [Self::read] apply.
+    ///
+    /// # Errors
+    ///
+    /// As for [Self::read].
+    pub fn read_chunk(&mut self, input: &[u8]) -> Result<usize, SessionError> {
+        self.read_inner(input, self.app.is_empty())
+    }
+
+    fn read_inner(&mut self, input: &[u8], streaming: bool) -> Result<usize, SessionError> {
         let result = match &mut self.state {
             State::Failed(_) => Err(SessionError::Failed),
-            State::Established { decoder, .. } => decoder.decode(input, self.app.writer()),
+            State::Established { decoder, .. } => decoder.feed(input, self.app.writer(), streaming),
             State::AwaitingClientHello(handshake) => match handshake.feed(input) {
-                Ok(None) => Ok(()),
+                Ok(None) => Ok(input.len()),
                 Ok(Some(accepted)) => {
                     self.wire.writer().extend_from_slice(&accepted.reply);
                     let mut decoder = accepted.decoder;
-                    let result = decoder.decode(&accepted.leftover, self.app.writer());
+                    let result = decoder
+                        .feed(&accepted.leftover, self.app.writer(), streaming)
+                        .map(|n| input.len() - (accepted.leftover.len() - n));
                     self.state = State::Established {
                         encoder: accepted.encoder,
                         decoder,
@@ -169,7 +186,7 @@ impl Session {
         }
     }
 
-    fn poison_on_error(&mut self, result: Result<(), SessionError>) -> Result<(), SessionError> {
+    fn poison_on_error<T>(&mut self, result: Result<T, SessionError>) -> Result<T, SessionError> {
         if result.is_err() {
             self.state = State::Failed(self.stats());
         }

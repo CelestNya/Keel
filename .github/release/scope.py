@@ -54,8 +54,6 @@ def impact(path, catalog, games=None):
             return relative, matching(controller=controller, script=relative)
         if relative.startswith("src/"):
             source = relative.split("/")[1]
-            if relative == "src/forge/resources/pack.mcmeta":
-                return "Forge and NeoForge pack metadata", matching(controller=controller) - matching(source="fabric")
             if source in ("fabric", "forge", "neoforge"):
                 return f"{controller} {source} sources", matching(controller=controller, source=source)
             if "/launchwrapper/" in relative:

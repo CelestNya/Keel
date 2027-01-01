@@ -17,7 +17,7 @@ public final class LoginInitializer extends ChannelInitializer<Channel> {
 
     @Override protected void initChannel(Channel channel) {
         channel.pipeline().addLast(minecraft);
-        if (!TcpLogin.enabled(channel, LegacyNetwork.settings())) return;
+        if (!TcpLogin.enabled(channel, LegacyNetwork.clientSettings())) return;
         channel.pipeline().addAfter("prepender", "keel_intention", new ChannelOutboundHandlerAdapter() {
             @Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
                 ctx.pipeline().remove(this);
@@ -25,7 +25,7 @@ public final class LoginInitializer extends ChannelInitializer<Channel> {
                     ByteBuf handshake = (ByteBuf) msg;
                     if (handshake.isReadable() && handshake.getByte(handshake.readerIndex()) == 0
                             && handshake.getByte(handshake.writerIndex() - 1) == 2) {
-                        TcpLogin.listen(ctx.channel(), LegacyNetwork.settings());
+                        TcpLogin.listen(ctx.channel(), LegacyNetwork.clientSettings());
                     }
                 }
                 ctx.write(msg, promise);

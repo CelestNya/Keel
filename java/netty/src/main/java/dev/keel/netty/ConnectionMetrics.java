@@ -56,6 +56,7 @@ public final class ConnectionMetrics {
 
     private final Channel channel;
     private final boolean server;
+    private final ServerMetrics owner;
     private final long openedMillis = System.currentTimeMillis();
     private final Map<String, PacketCounter> packets = new ConcurrentHashMap<>();
     private final Map<String, PacketCounter> payloads;
@@ -68,6 +69,7 @@ public final class ConnectionMetrics {
     private volatile long peakEncodeNanos;
     private final VanillaTraffic vanillaRx;
     private final VanillaTraffic vanillaTx;
+    private final NetworkTraffic network;
     private volatile long streamBytesSent;
     private volatile long streamBytesReceived;
     private int originalTileBytes;
@@ -87,9 +89,16 @@ public final class ConnectionMetrics {
     private ConnectionMetrics(Channel channel, boolean server, boolean compare) {
         this.channel = channel;
         this.server = server;
+        owner = server ? ServerMetrics.of(channel) : null;
         payloads = server ? new ConcurrentHashMap<>() : java.util.Collections.emptyMap();
-        vanillaRx = compare ? new VanillaTraffic() : null;
-        vanillaTx = compare ? new VanillaTraffic() : null;
+        network = server ? null : new NetworkTraffic(channel.remoteAddress());
+        vanillaRx = compare ? new VanillaTraffic(server ? null : network.vanillaRx) : null;
+        vanillaTx = compare ? new VanillaTraffic(server ? null : network.vanillaTx, server) : null;
+    }
+
+    /** Vanilla servers since 1.20.2 defer world updates until the end of a tick. */
+    public void enableVanillaTickBatches() {
+        if (network != null) network.vanillaRx.enableTickBatches();
     }
 
     /** Where traces are written and how large each file may grow. */
@@ -115,7 +124,7 @@ public final class ConnectionMetrics {
         return install(channel, server, false);
     }
 
-    /** Enable server-side estimates only on platforms that report server traffic. */
+    /** Enable server-side estimates for the operator traffic feed. */
     public static ConnectionMetrics install(Channel channel, boolean server, boolean serverTraffic) {
         ConnectionMetrics existing = channel.attr(KEY).get();
         if (existing != null) {
@@ -124,7 +133,7 @@ public final class ConnectionMetrics {
         ConnectionMetrics metrics = new ConnectionMetrics(channel, server, !server || serverTraffic);
         channel.attr(KEY).set(metrics);
         channel.pipeline().addFirst(HANDLER_NAME, metrics.new Handler());
-        TraceSettings auto = autoTrace;
+        TraceSettings auto = metrics.owner == null ? autoTrace : metrics.owner.opened(metrics);
         if (auto != null) {
             metrics.startTrace(auto);
         }
@@ -136,7 +145,7 @@ public final class ConnectionMetrics {
         return channel == null ? null : channel.attr(KEY).get();
     }
 
-    /** Records every connection measured from now on, or stops doing so for {@code null}. */
+    /** Startup default for clients and newly created servers. Commands use ServerMetrics. */
     public static void setAutoTrace(TraceSettings settings) {
         autoTrace = settings;
     }
@@ -148,6 +157,9 @@ public final class ConnectionMetrics {
 
     /** Called by the packet encoder hook after a packet was serialized. Event loop only. */
     public void packetSent(String type, ByteBuf buf, int index, int length) {
+        if (server && channel instanceof QuicChannel) {
+            ((QuicChannel) channel).outboundPacket(type, buf, index, length);
+        }
         packet(true, type, buf, index, length);
     }
 
@@ -250,19 +262,27 @@ public final class ConnectionMetrics {
             originalTileBytes = 0;
         }
         counter.record(sent, measured);
-        if (server && "custom_payload".equals(type)) {
-            String name = legacyPayloads ? PayloadChannel.legacyName(buf, index, length) : PayloadChannel.name(buf, index, length);
-            if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
-            payloads.computeIfAbsent(name, PacketCounter::new).record(sent, length);
+        boolean compare = vanillaRx != null && (!vanillaRx.compressed() || optimized());
+        String channelName = null;
+        if ("custom_payload".equals(type)) {
+            if (server || (compare && length >= VanillaTraffic.THRESHOLD && vanillaRx.compressed())) {
+                channelName = legacyPayloads ? PayloadChannel.legacyName(buf, index, length)
+                        : PayloadChannel.name(buf, index, length);
+            }
+            if (server) {
+                String name = channelName;
+                if (name == null || (payloads.size() >= 128 && !payloads.containsKey(name))) name = "<other>";
+                payloads.computeIfAbsent(name, PacketCounter::new).record(sent, length);
+            }
         } else if (firstChunkMillis < 0 && ("level_chunk_with_light".equals(type) || "bulk_chunk".equals(type))) {
             firstChunkMillis = System.currentTimeMillis() - openedMillis;
         }
-        if (vanillaRx != null && (!vanillaRx.compressed() || optimized())) {
+        if (compare) {
             if (sent == server && ("game_profile".equals(type) || "login_finished".equals(type))) {
                 vanillaRx.enableCompression(!server);
                 vanillaTx.enableCompression(server);
             }
-            (sent ? vanillaTx : vanillaRx).record(type, buf, index, measured);
+            (sent ? vanillaTx : vanillaRx).record(type, buf, index, measured, channelName);
         }
         if (trace != null) {
             try {
@@ -281,6 +301,7 @@ public final class ConnectionMetrics {
     public void startTrace(TraceSettings settings) {
         onEventLoop(() -> {
             closeTrace();
+            if (!channel.isActive()) return;
             try {
                 Files.createDirectories(settings.directory());
                 Path file = settings.directory().resolve(traceFileName());
@@ -305,10 +326,15 @@ public final class ConnectionMetrics {
         return tracing;
     }
 
+    /** True for connections accepted by the specified server instance. */
+    public boolean belongsTo(ServerMetrics scope) { return owner != null && owner == scope; }
+
     /** Whether this side accepted the connection. */
     public boolean server() {
         return server;
     }
+
+    NetworkTraffic network() { return network; }
 
     public boolean optimized() {
         return KeelSession.active(channel);
@@ -332,6 +358,10 @@ public final class ConnectionMetrics {
     /** The QUIC channel, or {@code null} for TCP connections. */
     public QuicChannel quic() {
         return channel instanceof QuicChannel ? (QuicChannel) channel : null;
+    }
+
+    TcpStatus tcpStatus() {
+        return channel instanceof TcpStatus ? (TcpStatus) channel : null;
     }
 
     /** QUIC transport statistics, or {@code null} for TCP or a closed connection. */
@@ -372,11 +402,13 @@ public final class ConnectionMetrics {
 
     /** Bytes sent on the reliable stream, including framing and the Keel hello. */
     public long streamBytesSent() {
+        if (channel instanceof TcpStatus) return ((TcpStatus) channel).sent();
         return quic() == null ? streamBytesSent : quic().wireBytesSent();
     }
 
     /** Bytes received on the reliable stream, including framing and the Keel hello. */
     public long streamBytesReceived() {
+        if (channel instanceof TcpStatus) return ((TcpStatus) channel).received();
         return quic() == null ? streamBytesReceived : quic().wireBytesReceived();
     }
 
@@ -398,7 +430,7 @@ public final class ConnectionMetrics {
         return totals;
     }
 
-    /** Like {@link #aggregate}, plus every connection of that side closed since startup. */
+    /** Like {@link #aggregate}, plus closed standalone connections without a server owner. */
     public static Map<String, long[]> aggregateWithClosed(Collection<ConnectionMetrics> connections, boolean server) {
         Map<String, long[]> totals = aggregate(connections);
         Map<String, long[]> closed = server ? CLOSED_SERVER : CLOSED_CLIENT;
@@ -413,7 +445,7 @@ public final class ConnectionMetrics {
         return totals;
     }
 
-    private void addTo(Map<String, long[]> totals) {
+    void addTo(Map<String, long[]> totals) {
         for (PacketCounter counter : packets.values()) {
             long[] sum = totals.computeIfAbsent(counter.type(), k -> new long[4]);
             sum[0] += counter.sentPackets();
@@ -473,7 +505,7 @@ public final class ConnectionMetrics {
     private final class Handler extends ChannelDuplexHandler {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-            if (quic() == null && msg instanceof ByteBuf) {
+            if (quic() == null && tcpStatus() == null && msg instanceof ByteBuf) {
                 streamBytesReceived += ((ByteBuf) msg).readableBytes();
             }
             super.channelRead(ctx, msg);
@@ -481,6 +513,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void channelReadComplete(ChannelHandlerContext ctx) throws Exception {
+            if (network != null && quic() == null && tcpStatus() == null) network.readComplete(streamBytesReceived);
             if (trace != null) {
                 try {
                     trace.readComplete();
@@ -493,7 +526,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-            if (quic() == null && msg instanceof ByteBuf) {
+            if (quic() == null && tcpStatus() == null && msg instanceof ByteBuf) {
                 streamBytesSent += ((ByteBuf) msg).readableBytes();
             }
             super.write(ctx, msg, promise);
@@ -501,6 +534,7 @@ public final class ConnectionMetrics {
 
         @Override
         public void flush(ChannelHandlerContext ctx) throws Exception {
+            if (network != null && quic() == null && tcpStatus() == null) network.flush(streamBytesSent);
             if (trace != null) {
                 try {
                     trace.flush();
@@ -514,9 +548,13 @@ public final class ConnectionMetrics {
         @Override
         public void channelInactive(ChannelHandlerContext ctx) throws Exception {
             closeTrace();
-            Map<String, long[]> closed = server ? CLOSED_SERVER : CLOSED_CLIENT;
-            synchronized (closed) {
-                addTo(closed);
+            if (owner != null) {
+                owner.closed(ConnectionMetrics.this);
+            } else {
+                Map<String, long[]> closed = server ? CLOSED_SERVER : CLOSED_CLIENT;
+                synchronized (closed) {
+                    addTo(closed);
+                }
             }
             super.channelInactive(ctx);
         }

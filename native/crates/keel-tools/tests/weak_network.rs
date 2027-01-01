@@ -361,6 +361,7 @@ async fn resumes_after_transport_loss_without_gaps_or_duplicates() {
         assert!(!after.recovering);
         assert_eq!(after.resumptions, generation);
         assert!(after.udp_tx_bytes > before.udp_tx_bytes);
+        assert!(after.udp_datagrams > before.udp_datagrams);
     }
     setup.client.close(0, "done");
     assert!(matches!(

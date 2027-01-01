@@ -22,12 +22,12 @@ abstract class ConnectionMixin {
             target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;",
             remap = false))
     private static ChannelFuture keel$connect(Bootstrap tcp, InetAddress address, int port) {
-        var config = KeelMod.config();
+        var config = KeelMod.clientConfig();
         //? if neofml && =1.21.1 {
         /*if (config.quicEnabled() && dev.keel.mc.neoforge.SableCompat.reservesPort(config.quicPort(), port)) {
-            return tcp.connect(address, port);
+            return FallbackConnector.connectTcp(tcp, address, port, config);
         }
         *///?}
-        return FallbackConnector.connect(tcp, address, port, config);
+        return FallbackConnector.connectGame(tcp, address, port, config);
     }
 }

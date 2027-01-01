@@ -34,10 +34,12 @@ public final class PacingHook {
     private PacingHook() {}
 
     public static int limit(int vanillaLimit, Object player) {
-        if (vanillaLimit <= 0 || !AsConfig.advancedBool("pacing.enabled", true)) {
-            return vanillaLimit;
-        }
+        if (vanillaLimit <= 0) return vanillaLimit;
         try {
+            ChunkSchedule.State schedule = ChunkSchedule.sample(player);
+            dev.keel.core.config.KeelConfig cfg = LegacyNetwork.settings();
+            ChunkSchedule.pressure(playerChannel(player), cfg);
+            if (!AsConfig.ownBool("pacing.enabled", true)) return vanillaLimit;
             long now = System.currentTimeMillis();
             State st;
             synchronized (STATES) {
@@ -50,8 +52,9 @@ public final class PacingHook {
                 }
                 st.updatedMs = now;
             }
-            int limit = compute(player, st, vanillaLimit, now);
+            int limit = compute(player, st, vanillaLimit, now, cfg, schedule);
             st.lastLimit = limit;
+            schedule.lastLimit = limit;
             lastBrakePermits = limit;
             sampledCalls++;
             return limit;
@@ -60,17 +63,20 @@ public final class PacingHook {
         }
     }
 
-    private static int compute(Object player, State st, int vanillaLimit, long now) {
+    private static int compute(Object player, State st, int vanillaLimit, long now,
+                               dev.keel.core.config.KeelConfig cfg,
+                               ChunkSchedule.State schedule) {
         int pingMs = ping(player);
         boolean interacting = false;
         long outboundBytes = -1;
         Channel channel = playerChannel(player);
+        int holdMillis = cfg != null ? cfg.interactionHoldMillis() : 500;
         if (channel != null) {
             ChannelOutboundBuffer buffer = channel.unsafe().outboundBuffer();
             if (buffer != null) outboundBytes = buffer.nioBufferSize();
             ConnectionMetrics metrics = ConnectionMetrics.of(channel);
             if (metrics != null) {
-                interacting = metrics.interacting(500);
+                interacting = cfg == null || cfg.interactionAware() ? metrics.interacting(holdMillis) : false;
                 // On QUIC, chunks drain into the Rust transport queue; Netty outboundBuffer alone is blind to it.
                 if (metrics.quicStats() != null) {
                     long qBytes = metrics.quicStats().queuedBytes();
@@ -96,13 +102,19 @@ public final class PacingHook {
         if (outboundBytes >= 256 * 1024) st.braked = true;
         else if (outboundBytes < 128 * 1024) st.braked = false;
 
-        double targetQueueMs = interacting ? 40.0 : 80.0;
+        double baseQueueMs = cfg != null ? cfg.targetQueueMillis() : 40.0;
+        double targetQueueMs = interacting ? baseQueueMs : baseQueueMs * 2.0;
         long rttMs = Math.max(1, pingMs);
         if (rttMs > 250) targetQueueMs *= 0.8;
 
         // Desired in-flight bytes ~ bandwidth * queueTargetMs, approximated via cwnd-independent drain estimate.
         double desiredBytes = st.drainRateBps * (targetQueueMs / 1000.0);
         double pressure = desiredBytes <= 0 ? 0 : outboundBytes / desiredBytes;
+        // Local ready->selected delay substitutes for the missing 1.20+ chunk batch ACK.
+        long localQueueUs = schedule.feedback.queueMean();
+        if (schedule.feedback.queueSamples() >= 4 && localQueueUs > (long) (targetQueueMs * 1000)) {
+            pressure = Math.max(pressure, (double) localQueueUs / (targetQueueMs * 1000.0));
+        }
 
         float targetBudget;
         if (st.braked && outboundBytes >= 192 * 1024) {

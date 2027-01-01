@@ -9,6 +9,7 @@ import io.netty.util.AttributeKey;
 
 /** Operations whose API or event ordering differs on Netty 4.0. */
 public final class NettyTransport {
+    static final boolean CAN_GATHER = true;
     public static final boolean FIXED_ENTITY_IDS = false;
     private NettyTransport() {}
 

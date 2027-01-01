@@ -350,6 +350,140 @@ fn compact_uplink_validates_history_masks_and_output_limits() {
     ));
 }
 
+#[test]
+fn compact_downlink_requires_both_peers_and_keeps_uplink_independent() {
+    let cap = CAPABILITY_COMPACT_DOWNLINK;
+    for (offer, support) in [(cap, 0), (0, cap), (cap, cap)] {
+        let (mut client, mut server) = connected(ZSTD, offer, support);
+        let payload = [2, 3, 1];
+        let raw = [4, 2, 2, 3, 1];
+        client.write(&payload).unwrap();
+        assert_eq!(client.wire().as_slice(), raw);
+        pump(&mut client, &mut server, 1).unwrap();
+        assert_eq!(server.app().take(), payload);
+        server.write(&payload).unwrap();
+        server.write(&payload).unwrap();
+        server.write(&[2, 3, 9]).unwrap();
+        if offer & support == 0 {
+            assert_eq!(&server.wire().as_slice()[..5], raw);
+            assert_eq!(server.wire().len(), 15);
+        } else {
+            // Literal, repeat, then one changed byte in slot zero.
+            assert_eq!(server.wire().as_slice(), [10, 2, 3, 1, 0, 4, 4, 9]);
+        }
+        pump(&mut server, &mut client, 1).unwrap();
+        assert_eq!(client.app().take(), [2, 3, 1, 2, 3, 1, 2, 3, 9]);
+    }
+}
+
+#[test]
+fn compact_downlink_preserves_codec_history_and_never_expands_a_batch() {
+    let cap = CAPABILITY_COMPACT_DOWNLINK;
+    for codec in [ZSTD, CodecParams::Identity] {
+        let (mut client, mut server) = connected(codec, cap, cap);
+        let (_, mut baseline) = connected(codec, 0, 0);
+        let mut seed = 17_u32;
+        for len in [
+            1, 4, 5, 16, 17, 24, 32, 33, 48, 49, 104, 105, 126, 127, 128, 16361, 16383, 65536,
+        ] {
+            let mut batch = vec![0; len];
+            for byte in &mut batch {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *byte = seed.to_be_bytes()[0];
+            }
+            for i in [0, 0, 1, 2, 2] {
+                batch[len - 1] = i;
+                baseline.write(&batch).unwrap();
+                server.write(&batch).unwrap();
+                assert!(server.wire().len() <= baseline.wire().take().len());
+                pump(&mut server, &mut client, if len <= 128 { 1 } else { 331 }).unwrap();
+                assert_eq!(client.app().take(), batch);
+            }
+        }
+        assert_eq!(client.stats().wire_bytes_in, server.stats().wire_bytes_out);
+    }
+}
+
+#[test]
+fn downlink_repeats_encoded_data_and_patches_only_when_smaller() {
+    let cap = CAPABILITY_COMPACT_DOWNLINK;
+    let (mut client, mut server) = connected(CodecParams::Identity, cap, cap);
+    let mut body = [7_u8; 48];
+    server.write(&body).unwrap();
+    assert_eq!(server.wire().as_slice()[0], 23 + 48);
+    pump(&mut server, &mut client, 1).unwrap();
+    assert_eq!(client.app().take(), body);
+    server.write(&body).unwrap();
+    assert_eq!(server.wire().as_slice(), [3]);
+    pump(&mut server, &mut client, 1).unwrap();
+    assert_eq!(client.app().take(), body);
+    body[47] = 8;
+    server.write(&body).unwrap();
+    assert_eq!(server.wire().as_slice(), [7, 0, 0, 0, 0, 0, 128, 8]);
+    pump(&mut server, &mut client, 1).unwrap();
+    assert_eq!(client.app().take(), body);
+    // Six mask bytes and 42 replacements would tie a full literal.
+    body[..42].fill(9);
+    server.write(&body).unwrap();
+    assert_eq!(server.wire().as_slice()[0], 23 + 48);
+    pump(&mut server, &mut client, 1).unwrap();
+    assert_eq!(client.app().take(), body);
+}
+
+#[test]
+fn compact_downlink_interleaves_both_zstd_streams_and_raw_repeats() {
+    let cap =
+        CAPABILITY_COMPACT_DOWNLINK | CAPABILITY_ADAPTIVE_COMPRESSION | CAPABILITY_COMPACT_UPLINK;
+    let (mut client, mut server) = connected(ZSTD, cap, cap);
+    assert_eq!(client.capabilities(), cap);
+    let terrain = vec![31; 8192];
+    for _ in 0..8 {
+        for (limited, data) in [
+            (true, terrain.as_slice()),
+            (false, &[1, 3]),
+            (false, &[42; 96]),
+        ] {
+            server.set_bandwidth_limited(limited);
+            server.write(data).unwrap();
+            pump(&mut server, &mut client, 1).unwrap();
+            assert_eq!(client.app().take(), data);
+        }
+        client.write(&[2, 6, 1]).unwrap();
+        pump(&mut client, &mut server, 1).unwrap();
+        assert_eq!(server.app().take(), [2, 6, 1]);
+    }
+}
+
+#[test]
+fn compact_downlink_rejects_invalid_references_and_bounds_inflation() {
+    let cap = CAPABILITY_COMPACT_DOWNLINK;
+    for bad in [
+        &[0][..],
+        &[6],
+        &[7],
+        &[10, 1, 2, 3, 4, 8],
+        &[10, 1, 2, 3, 4, 0],
+    ] {
+        let (mut client, _) = connected(ZSTD, cap, cap);
+        assert!(matches!(client.read(bad), Err(SessionError::Protocol(_))));
+        assert!(matches!(client.read(&[]), Err(SessionError::Failed)));
+    }
+    let (mut client, _) = connected(ZSTD, cap, cap);
+    let mut wire = Vec::new();
+    crate::protocol::varint::put(&mut wire, (8 << 20) + 24);
+    assert!(matches!(
+        client.read(&wire),
+        Err(SessionError::Protocol(ProtocolError::FrameTooLarge { .. }))
+    ));
+    let (mut client, _) = connected(CodecParams::Identity, cap, cap);
+    client.read(&[23 + 48]).unwrap();
+    client.read(&[1; 48]).unwrap();
+    assert!(matches!(
+        client.read(&vec![3; (16 << 20) / 48]),
+        Err(SessionError::Codec(CodecError::OutputLimit { .. }))
+    ));
+}
+
 fn data_body(session: &mut Session) -> &[u8] {
     let wire = session.wire().as_slice();
     let frame = frame::decode(wire, frame::DEFAULT_MAX_FRAME_LEN)
@@ -515,4 +649,66 @@ fn high_stream_rejects_empty_and_oversized_batches() {
         client.read(&wire),
         Err(SessionError::Codec(CodecError::OutputLimit { .. }))
     ));
+}
+
+#[test]
+fn streaming_reads_still_bound_undrained_output() {
+    let (mut client, mut server) = connected(ZSTD, 0, 0);
+    client.write(&vec![1; MAX_BATCH_LEN]).unwrap();
+    server.read_chunk(&client.wire().take()).unwrap();
+    client.write(&vec![2; 4 * MAX_BATCH_LEN]).unwrap();
+    assert!(matches!(
+        server.read_chunk(&client.wire().take()),
+        Err(SessionError::Codec(CodecError::OutputLimit { .. }))
+    ));
+}
+
+#[test]
+fn streaming_reads_yield_between_frames_without_losing_history_or_counting_twice() {
+    for capabilities in [0, CAPABILITY_COMPACT_DOWNLINK | CAPABILITY_COMPACT_UPLINK] {
+        let settings = SessionConfig {
+            capabilities,
+            ..config(ZSTD)
+        };
+        let mut client = Session::new(Role::Client, settings).unwrap();
+        let mut server = Session::new(Role::Server, settings).unwrap();
+        // Include the hello, then split a compressed body across the yield path.
+        stream_burst(&mut client, &mut server, 0);
+        stream_burst(&mut server, &mut client, 18);
+        stream_burst(&mut client, &mut server, 5);
+    }
+}
+
+fn stream_burst(sender: &mut Session, receiver: &mut Session, split: usize) {
+    for tag in 0..6 {
+        sender.write(&vec![tag; MAX_BATCH_LEN]).unwrap();
+    }
+    sender.write(b"tail").unwrap();
+    let wire = sender.wire().take();
+    assert_eq!(receiver.read_chunk(&wire[..split]).unwrap(), split);
+    let mut rest = &wire[split..];
+    let mut blocks = 0;
+    while !rest.is_empty() {
+        let n = receiver.read_chunk(rest).unwrap();
+        assert!(n > 0);
+        rest = &rest[n..];
+        let out = receiver.app().take();
+        assert!(out.len() <= 16 << 20);
+        let mut chunks = out.chunks_exact(MAX_BATCH_LEN);
+        for chunk in &mut chunks {
+            assert!(chunk.iter().all(|&b| b == blocks));
+            blocks += 1;
+        }
+        if rest.is_empty() {
+            assert_eq!(chunks.remainder(), b"tail");
+        } else {
+            assert!(chunks.remainder().is_empty());
+        }
+    }
+    assert_eq!(blocks, 6);
+    assert_eq!(
+        receiver.stats().wire_bytes_in,
+        sender.stats().wire_bytes_out
+    );
+    assert_eq!(receiver.stats().app_bytes_in, sender.stats().app_bytes_out);
 }

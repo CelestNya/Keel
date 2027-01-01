@@ -32,7 +32,7 @@ import java.util.Map;
 public final class AschersLinkTransformer implements IClassTransformer, Opcodes {
     private static final String SH = "dev/ascherslink/legacy/hook/ServerHooks";
     private static final String CH = "dev/ascherslink/legacy/hook/ConnectHooks";
-    private static final String AR = "dev/ascherslink/legacy/hook/AutoReconnect";
+    private static final String FH = "dev/ascherslink/legacy/hook/FrameHooks";
     private static final String PH = "dev/ascherslink/legacy/hook/PacingHook";
     private static final String LGH = "dev/ascherslink/legacy/gui/LanGuiHelper";
     private static final String SFH = "dev/ascherslink/legacy/gui/ServerFormHooks";
@@ -71,9 +71,10 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.entity.player.EntityPlayerMP":
             case "net.minecraft.network.NetworkManager$2":
             case "net.minecraft.network.NetworkSystem$1":
+            case "net.minecraft.util.MessageSerializer2":
+            case "net.minecraft.util.MessageDeserializer2":
             case "net.minecraft.command.ServerCommandManager":
             case "net.minecraft.client.multiplayer.GuiConnecting":
-            case "net.minecraft.client.gui.GuiDisconnected":
             case "net.minecraft.network.play.server.S21PacketChunkData":
             case "net.minecraft.network.play.server.S26PacketMapChunkBulk":
             case "net.minecraft.client.gui.GuiShareToLan":
@@ -95,9 +96,10 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.network.NetworkManager$2":
             case "net.minecraft.network.NetworkSystem$1":
                 hookChannelInit(cn); break;
+            case "net.minecraft.util.MessageSerializer2": hookFrameLength(cn, true); break;
+            case "net.minecraft.util.MessageDeserializer2": hookFrameLength(cn, false); break;
             case "net.minecraft.command.ServerCommandManager": hookCommandManager(cn); break;
             case "net.minecraft.client.multiplayer.GuiConnecting": hookGuiConnecting(cn); break;
-            case "net.minecraft.client.gui.GuiDisconnected": hookGuiDisconnected(cn); break;
             case "net.minecraft.network.play.server.S21PacketChunkData":
             case "net.minecraft.network.play.server.S26PacketMapChunkBulk":
                 hookChunkDeflater(cn); break;
@@ -191,18 +193,7 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             MethodNode m = (MethodNode) mo;
             if (!m.desc.equals("(Lio/netty/channel/Channel;)V")) continue;
             for (AbstractInsnNode n = m.instructions.getFirst(); n != null; n = n.getNext()) {
-                if (n instanceof MethodInsnNode) {
-                    MethodInsnNode mi = (MethodInsnNode) n;
-                    if (mi.owner.equals("io/netty/handler/timeout/ReadTimeoutHandler") && mi.name.equals("<init>")
-                            && mi.desc.equals("(I)V")) {
-                        for (AbstractInsnNode prev = mi.getPrevious(); prev != null; prev = prev.getPrevious()) {
-                            if (prev instanceof IntInsnNode) {
-                                ((IntInsnNode) prev).operand = 120;
-                                break;
-                            }
-                        }
-                    }
-                } else if (n instanceof FieldInsnNode) {
+                if (n instanceof FieldInsnNode) {
                     FieldInsnNode fi = (FieldInsnNode) n;
                     if (fi.getOpcode() == GETSTATIC && fi.owner.equals("io/netty/channel/ChannelOption")
                             && fi.name.equals("TCP_NODELAY")) {
@@ -219,6 +210,62 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
         }
     }
 
+    /**
+     * Vanilla 1.7.10 reads/writes a single length prefix with at most 3 VarInt bytes (~2 MiB frames).
+     * On plain fallback TCP connections widen this to 5 bytes (8 MiB cap, NetFix compatibility).
+     * Keel sessions keep their own framing; if a vanilla codec is still on such a pipeline it retains
+     * the 3-byte budget. Both directions also enforce the 8 MiB frame cap before allocating.
+     */
+    private static void hookFrameLength(ClassNode cn, boolean encoder) {
+        String desc = encoder
+                ? "(Lio/netty/channel/ChannelHandlerContext;Lio/netty/buffer/ByteBuf;Lio/netty/buffer/ByteBuf;)V"
+                : "(Lio/netty/channel/ChannelHandlerContext;Lio/netty/buffer/ByteBuf;Ljava/util/List;)V";
+        MethodNode m = AsmHooks.findMethod(cn, encoder ? "encode" : "decode", desc);
+        if (m == null) return;
+        if (!encoder) {
+            // Reject 5-byte prefixes whose 5th byte has bits above the low four before the
+            // vanilla VarInt accumulator can wrap them past the frame cap (decode slot 2 = ByteBuf).
+            AsmHooks.insertAtEntry(m, AsmHooks.ins(
+                    new VarInsnNode(ALOAD, 2),
+                    new MethodInsnNode(INVOKESTATIC, FH, "validateVarintPrefix",
+                            "(Lio/netty/buffer/ByteBuf;)V", false)));
+        }
+        // Every fixed 3-byte prefix literal in these two methods is either the array size, the
+        // serializer's width guard, or its error message; all become connection-aware.
+        java.util.List<AbstractInsnNode> widthSites = new java.util.ArrayList<>();
+        for (AbstractInsnNode n = m.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (n.getOpcode() == ICONST_3) widthSites.add(n);
+        }
+        for (AbstractInsnNode site : widthSites) {
+            m.instructions.insertBefore(site, AsmHooks.ins(
+                    new VarInsnNode(ALOAD, 1),
+                    new MethodInsnNode(INVOKESTATIC, FH, "maxLengthBytes",
+                            "(Lio/netty/channel/ChannelHandlerContext;)I", false)));
+            m.instructions.remove(site);
+        }
+        // Cap the measured payload (encoder) or parsed declared length (decoder) right after its
+        // local variable is stored, before any buffer allocation follows the length.
+        for (AbstractInsnNode n = m.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (!(n instanceof MethodInsnNode)) continue;
+            MethodInsnNode mi = (MethodInsnNode) n;
+            boolean measured = encoder
+                    ? mi.getOpcode() == INVOKEVIRTUAL && mi.owner.equals("io/netty/buffer/ByteBuf")
+                            && mi.name.equals("readableBytes") && mi.desc.equals("()I")
+                    : mi.getOpcode() == INVOKEVIRTUAL && mi.owner.equals("net/minecraft/network/PacketBuffer")
+                            && mi.name.equals("func_150792_a") && mi.desc.equals("()I");
+            if (!measured) continue;
+            AbstractInsnNode next = mi.getNext();
+            while (next != null && next.getOpcode() < 0) next = next.getNext();
+            if (next instanceof VarInsnNode && next.getOpcode() == ISTORE) {
+                int slot = ((VarInsnNode) next).var;
+                m.instructions.insert(next, AsmHooks.ins(
+                        new VarInsnNode(ILOAD, slot),
+                        new MethodInsnNode(INVOKESTATIC, FH, encoder ? "checkOutbound" : "checkInbound", "(I)V", false)));
+            }
+            break;
+        }
+    }
+
     private static void hookCommandManager(ClassNode cn) {
         MethodNode ctor = AsmHooks.findMethod(cn, "<init>", "()V");
         AsmHooks.insertAfterSuperInit(cn, ctor, AsmHooks.ins(
@@ -232,20 +279,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
         AsmHooks.insertAtEntry(m, AsmHooks.ins(
                 new VarInsnNode(ALOAD, 0), new VarInsnNode(ALOAD, 1), new VarInsnNode(ILOAD, 2),
                 new MethodInsnNode(INVOKESTATIC, CH, "onGuiConnecting", "(Ljava/lang/Object;Ljava/lang/String;I)V", false)));
-    }
-
-    private static void hookGuiDisconnected(ClassNode cn) {
-        for (Object mo : cn.methods) {
-            MethodNode m = (MethodNode) mo;
-            if (m.name.equals("<init>")) {
-                AsmHooks.insertAfterSuperInit(cn, m, AsmHooks.ins(
-                        new VarInsnNode(ALOAD, 0),
-                        new MethodInsnNode(INVOKESTATIC, AR, "onDisconnected", "(Ljava/lang/Object;)V", false)));
-            }
-        }
-        MethodNode action = AsmHooks.findMethod(cn, "func_146284_a", "(Lnet/minecraft/client/gui/GuiButton;)V");
-        AsmHooks.insertBeforeReturns(action, RETURN, () -> AsmHooks.ins(
-                new MethodInsnNode(INVOKESTATIC, AR, "markUserCancel", "()V", false)));
     }
 
     private static void hookChunkDeflater(ClassNode cn) {

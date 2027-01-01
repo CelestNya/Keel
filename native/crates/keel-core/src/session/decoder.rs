@@ -5,12 +5,19 @@ use crate::codec::Decompressor;
 use crate::protocol::frame::{self, DEFAULT_MAX_FRAME_LEN, FrameKind};
 use crate::protocol::{HelloStatus, PROTOCOL_VERSION, ProtocolError, ServerHello};
 
+const MAX_OUTPUT: usize = 16 << 20;
+
+enum Progress {
+    NeedInput(usize),
+    Drain(usize),
+}
+
 /// Decodes Keel frames back into Minecraft bytes.
 #[derive(Debug)]
 pub struct Decoder {
     state: State,
     high: Option<Decompressor>,
-    uplink: Option<Box<super::uplink::History>>,
+    compact: Option<Box<super::compact::History>>,
     max_peer_window_log: u8,
     capabilities: u32,
     pending: Vec<u8>,
@@ -51,12 +58,12 @@ impl Decoder {
         handshake_bytes: usize,
         capabilities: u32,
     ) -> Self {
-        let uplink = (matches!(state, State::Established(_))
+        let compact = (matches!(state, State::Established(_))
             && capabilities & super::CAPABILITY_COMPACT_UPLINK != 0)
             .then(Box::default);
         Self {
             state,
-            uplink,
+            compact,
             high: None,
             max_peer_window_log,
             capabilities,
@@ -75,26 +82,47 @@ impl Decoder {
     /// Fails on protocol violations, corrupt compressed data or a rejected handshake.
     /// The decoder is unusable afterwards.
     pub fn decode(&mut self, input: &[u8], out: &mut Vec<u8>) -> Result<(), SessionError> {
-        self.wire_bytes += input.len() as u64;
+        self.feed(input, out, false).map(|_| ())
+    }
+
+    /// In streaming mode leave complete, unprocessed input with the caller. Only
+    /// a split header or body needs to survive the lifetime of the input slice.
+    pub(super) fn feed(
+        &mut self,
+        input: &[u8],
+        out: &mut Vec<u8>,
+        streaming: bool,
+    ) -> Result<usize, SessionError> {
         let start = out.len();
-        let result = if self.pending.is_empty() {
-            // Fast path: parse straight from the caller's buffer, keep only the tail.
-            self.process(input, out)
-                .map(|consumed| self.pending.extend_from_slice(&input[consumed..]))
+        let mut pending = std::mem::take(&mut self.pending);
+        let previous = pending.len();
+        let src = if previous == 0 {
+            input
         } else {
-            self.pending.extend_from_slice(input);
-            let pending = std::mem::take(&mut self.pending);
-            self.process(&pending, out).map(|consumed| {
-                self.pending = pending;
-                self.pending.drain(..consumed);
-            })
+            pending.extend_from_slice(input);
+            &pending[..]
         };
+        let result = self.process(src, out, streaming);
         self.app_bytes += (out.len() - start) as u64;
-        if result.is_err() {
-            self.state = State::Failed;
-            self.pending = Vec::new();
-        }
-        result
+        let consumed = match result {
+            Ok(Progress::NeedInput(n)) => {
+                if previous == 0 {
+                    pending.extend_from_slice(&input[n..]);
+                } else {
+                    pending.drain(..n);
+                }
+                self.pending = pending;
+                input.len()
+            }
+            Ok(Progress::Drain(n)) => n - previous,
+            Err(error) => {
+                self.wire_bytes += input.len() as u64;
+                self.state = State::Failed;
+                return Err(error);
+            }
+        };
+        self.wire_bytes += consumed as u64;
+        Ok(consumed)
     }
 
     pub(super) fn ready(&self) -> bool {
@@ -118,7 +146,12 @@ impl Decoder {
     }
 
     /// Processes as much of `src` as possible and returns the number of bytes consumed.
-    fn process(&mut self, src: &[u8], out: &mut Vec<u8>) -> Result<usize, SessionError> {
+    fn process(
+        &mut self,
+        src: &[u8],
+        out: &mut Vec<u8>,
+        streaming: bool,
+    ) -> Result<Progress, SessionError> {
         let mut consumed = 0;
         loop {
             let rest = &src[consumed..];
@@ -126,10 +159,13 @@ impl Decoder {
                 State::Failed => return Err(SessionError::Failed),
                 State::AwaitingServerHello => {
                     let Some((hello, len)) = ServerHello::decode(rest)? else {
-                        return Ok(consumed);
+                        return Ok(Progress::NeedInput(consumed));
                     };
                     self.state = State::Established(self.accept_server_hello(&hello)?);
                     self.capabilities &= hello.capabilities;
+                    if self.capabilities & super::CAPABILITY_COMPACT_DOWNLINK != 0 {
+                        self.compact = Some(Box::new(super::compact::History::downlink()));
+                    }
                     if self.capabilities & CAPABILITY_ADAPTIVE_COMPRESSION != 0 {
                         let codec =
                             adaptive::high_codec(hello.codec).ok_or(ProtocolError::Malformed(
@@ -140,8 +176,13 @@ impl Decoder {
                     consumed += len;
                 }
                 State::Established(decompressor) => {
-                    let remaining = (16usize << 20).saturating_sub(out.len());
-                    if let Some(history) = &mut self.uplink {
+                    let remaining = MAX_OUTPUT.saturating_sub(out.len());
+                    // A decoder cannot rewind zstd or compact history. Reserve room
+                    // for a worst-case batch before touching the next record.
+                    if streaming && remaining < MAX_BATCH_LEN && !rest.is_empty() {
+                        return Ok(Progress::Drain(consumed));
+                    }
+                    if let Some(history) = &mut self.compact {
                         // Optimistic client writes may precede the switch marker.
                         if !history.started && rest.first() == Some(&0) {
                             history.started = true;
@@ -149,16 +190,22 @@ impl Decoder {
                             continue;
                         }
                         if history.started {
-                            let Some(n) = history.decode(rest, decompressor, out, remaining)?
+                            let Some(n) = history.decode(
+                                rest,
+                                decompressor,
+                                self.high.as_mut(),
+                                out,
+                                remaining,
+                            )?
                             else {
-                                return Ok(consumed);
+                                return Ok(Progress::NeedInput(consumed));
                             };
                             consumed += n;
                             continue;
                         }
                     }
                     let Some(frame) = frame::decode(rest, DEFAULT_MAX_FRAME_LEN)? else {
-                        return Ok(consumed);
+                        return Ok(Progress::NeedInput(consumed));
                     };
                     match frame.kind {
                         FrameKind::Raw => {
@@ -171,20 +218,13 @@ impl Decoder {
                             out.extend_from_slice(&rest[frame.body]);
                         }
                         FrameKind::Data => {
-                            let body = &rest[frame.body];
-                            let limit = MAX_BATCH_LEN.min(remaining);
-                            match (&mut self.high, body) {
-                                (Some(high), [adaptive::HIGH_STREAM, data @ ..]) => {
-                                    if data.is_empty() {
-                                        return Err(ProtocolError::Malformed(
-                                            "empty high stream batch",
-                                        )
-                                        .into());
-                                    }
-                                    high.decompress(data, out, limit.min(adaptive::MAX_HIGH_LEN))?;
-                                }
-                                _ => decompressor.decompress(body, out, limit)?,
-                            }
+                            decode_data(
+                                decompressor,
+                                self.high.as_mut(),
+                                &rest[frame.body],
+                                out,
+                                remaining,
+                            )?;
                         }
                     }
                     consumed += frame.consumed;
@@ -205,4 +245,24 @@ impl Decoder {
         }
         Ok(Decompressor::new(hello.codec, self.max_peer_window_log)?)
     }
+}
+
+pub(super) fn decode_data(
+    codec: &mut Decompressor,
+    high: Option<&mut Decompressor>,
+    body: &[u8],
+    out: &mut Vec<u8>,
+    remaining: usize,
+) -> Result<(), SessionError> {
+    let limit = MAX_BATCH_LEN.min(remaining);
+    match (high, body) {
+        (Some(high), [adaptive::HIGH_STREAM, data @ ..]) => {
+            if data.is_empty() {
+                return Err(ProtocolError::Malformed("empty high stream batch").into());
+            }
+            high.decompress(data, out, limit.min(adaptive::MAX_HIGH_LEN))?;
+        }
+        _ => codec.decompress(body, out, limit)?,
+    }
+    Ok(())
 }

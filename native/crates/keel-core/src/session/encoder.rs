@@ -1,6 +1,6 @@
 //! The sending half of a session.
 
-use super::{MAX_BATCH_LEN, SessionError, SessionStats, adaptive::Adaptive};
+use super::{MAX_BATCH_LEN, SessionError, SessionStats, adaptive::Adaptive, compact};
 use crate::codec::{CodecParams, Compressor};
 use crate::protocol::frame::{self, FrameKind};
 
@@ -9,7 +9,7 @@ use crate::protocol::frame::{self, FrameKind};
 pub struct Encoder {
     compressor: Compressor,
     adaptive: Option<Box<Adaptive>>,
-    uplink: Option<Box<super::uplink::History>>,
+    compact: Option<Box<compact::History>>,
     scratch: Vec<u8>,
     wire_bytes: u64,
     app_bytes: u64,
@@ -24,7 +24,7 @@ impl Encoder {
         Self {
             compressor,
             adaptive: high.map(|codec| Box::new(Adaptive::new(codec))),
-            uplink: None,
+            compact: None,
             scratch: Vec::new(),
             wire_bytes: handshake_bytes as u64,
             app_bytes: 0,
@@ -32,7 +32,11 @@ impl Encoder {
     }
 
     pub(super) fn enable_uplink(&mut self) {
-        self.uplink.get_or_insert_with(Box::default);
+        self.compact.get_or_insert_with(Box::default);
+    }
+
+    pub(super) fn enable_downlink(&mut self) {
+        self.compact = Some(Box::new(compact::History::downlink()));
     }
 
     /// Requests high compression for the next terrain write if negotiated by
@@ -56,11 +60,11 @@ impl Encoder {
         let start = out.len();
         let mut high = self.adaptive.as_mut().and_then(|a| a.select(payload.len()));
         for batch in payload.chunks(MAX_BATCH_LEN) {
-            if let Some(history) = &mut self.uplink {
-                history.encode(batch, &mut self.compressor, &mut self.scratch, out)?;
-                continue;
-            }
-            if batch.len() <= frame::RAW_LIMIT {
+            if let Some(history) = &mut self.compact {
+                if history.try_raw(batch, out) {
+                    continue;
+                }
+            } else if batch.len() <= frame::RAW_LIMIT {
                 frame::put_header(out, FrameKind::Raw, batch.len());
                 out.extend_from_slice(batch);
                 continue;
@@ -70,8 +74,12 @@ impl Encoder {
                 Some(adaptive) => adaptive.compress(batch, &mut self.scratch)?,
                 None => self.compressor.compress(batch, &mut self.scratch)?,
             }
-            frame::put_header(out, FrameKind::Data, self.scratch.len());
-            out.extend_from_slice(&self.scratch);
+            if let Some(history) = &mut self.compact {
+                history.encode_data(&self.scratch, out);
+            } else {
+                frame::put_header(out, FrameKind::Data, self.scratch.len());
+                out.extend_from_slice(&self.scratch);
+            }
         }
         self.app_bytes += payload.len() as u64;
         self.wire_bytes += (out.len() - start) as u64;
