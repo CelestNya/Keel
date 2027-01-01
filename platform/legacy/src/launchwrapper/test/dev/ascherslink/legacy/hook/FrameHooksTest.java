@@ -42,6 +42,39 @@ class FrameHooksTest {
         assertThrows(IllegalArgumentException.class, () -> FrameHooks.checkOutbound(FrameHooks.MAX_FRAME_BYTES + 1));
     }
 
+    @Test void varintPrefixAcceptsVanillaRangeAndRejectsFifthByteOverflow() {
+        int[][] valid = {
+                {0x7F},
+                {0x80, 0x7F},
+                {0x80, 0x80, 0x7F},
+                {0x80, 0x80, 0x80, 0x7F},
+                {0xFF, 0xFF, 0xFF, 0xFF, 0x0F}
+        };
+        for (int[] bytes : valid) {
+            io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.wrappedBuffer(toBytes(bytes));
+            int reader = buffer.readerIndex();
+            assertDoesNotThrow(() -> FrameHooks.validateVarintPrefix(buffer));
+            assertEquals(reader, buffer.readerIndex(), "validation must never consume bytes");
+        }
+        for (int fifth : new int[]{0x10, 0x7F}) {
+            io.netty.buffer.ByteBuf buffer = io.netty.buffer.Unpooled.wrappedBuffer(
+                    new byte[]{(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) fifth});
+            assertThrows(CorruptedFrameException.class, () -> FrameHooks.validateVarintPrefix(buffer));
+            assertEquals(0, buffer.readerIndex(), "a rejected prefix must not be consumed");
+        }
+        io.netty.buffer.ByteBuf partial = io.netty.buffer.Unpooled.wrappedBuffer(
+                new byte[]{(byte) 0x80, (byte) 0x80});
+        assertDoesNotThrow(() -> FrameHooks.validateVarintPrefix(partial));
+        assertDoesNotThrow(() -> FrameHooks.validateVarintPrefix(io.netty.buffer.Unpooled.EMPTY_BUFFER));
+        assertDoesNotThrow(() -> FrameHooks.validateVarintPrefix(null));
+    }
+
+    private static byte[] toBytes(int[] values) {
+        byte[] out = new byte[values.length];
+        for (int i = 0; i < values.length; i++) out[i] = (byte) values[i];
+        return out;
+    }
+
     private static void activateKeel(Channel channel) throws Exception {
         Class<?> session = Class.forName("dev.keel.netty.KeelSession");
         Method activate = session.getDeclaredMethod("activate", Channel.class, int.class);

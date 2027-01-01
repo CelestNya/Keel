@@ -51,12 +51,21 @@ class ReconnectTransformerTest {
         assertTrue(indexOf(real(action), Opcodes.INVOKESTATIC, AUTO, "markUserCancel") >= 0);
     }
 
-    @Test void playHandlerMarksJoinSuccess() throws Exception {
+    @Test void playHandlerMarksJoinSuccessAtJoinGame() throws Exception {
         ClassNode cn = transform("net.minecraft.client.network.NetHandlerPlayClient");
+        MethodNode join = find(cn, "func_147282_a",
+                "(Lnet/minecraft/network/play/server/S01PacketJoinGame;)V");
+        assertNotNull(join, "Join Game handler must exist");
+        List<AbstractInsnNode> code = real(join);
+        assertEquals(Opcodes.INVOKESTATIC, code.get(0).getOpcode());
+        MethodInsnNode call = (MethodInsnNode) code.get(0);
+        assertEquals(AUTO, call.owner);
+        assertEquals("markJoinSuccess", call.name);
         MethodNode ctor = find(cn, "<init>",
                 "(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/gui/GuiScreen;Lnet/minecraft/network/NetworkManager;)V");
         assertNotNull(ctor);
-        assertTrue(indexOf(real(ctor), Opcodes.INVOKESTATIC, AUTO, "markJoinSuccess") >= 0);
+        assertEquals(-1, indexOf(real(ctor), Opcodes.INVOKESTATIC, AUTO, "markJoinSuccess"),
+                "constructing the play handler at login success must not end the reconnect episode");
     }
 
     private static ClassNode transform(String name) throws IOException {

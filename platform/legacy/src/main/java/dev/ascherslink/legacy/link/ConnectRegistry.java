@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,6 +41,13 @@ public final class ConnectRegistry {
     }
 
     private static final Map<String, Entry> ROUTES = new ConcurrentHashMap<>();
+    /**
+     * Per-attempt route: beginConnect runs on the GUI thread right before GuiConnecting spawns
+     * its worker thread, so the worker inherits exactly this attempt's entry. An overlapping
+     * second beginConnect overwrites ROUTES for the main address but must never re-point the
+     * earlier worker at its endpoint or outcome.
+     */
+    private static final InheritableThreadLocal<Entry> ATTEMPT = new InheritableThreadLocal<>();
     private static volatile Properties memory = new Properties();
     private static volatile boolean memoryLoaded;
 
@@ -101,7 +109,9 @@ public final class ConnectRegistry {
             }
         }
         // Resolve asynchronously outside Netty loop already (caller is GuiConnecting thread).
-        ROUTES.put(mainKey, new Entry(mainKey, effectiveText, udpAddress, System.currentTimeMillis() + TTL_MILLIS));
+        Entry fresh = new Entry(mainKey, effectiveText, udpAddress, System.currentTimeMillis() + TTL_MILLIS);
+        ATTEMPT.set(fresh);
+        ROUTES.put(mainKey, fresh);
     }
 
     private static String stripIpv6Brackets(String h) {
@@ -111,6 +121,9 @@ public final class ConnectRegistry {
     /** Consulted inside LegacyNetwork.connect (called on GuiConnecting$1 thread for game joins). */
     public static RouteDecision decide(java.net.InetAddress address, int port) {
         if (address == null) return new RouteDecision("", null, null, false);
+        long now = System.currentTimeMillis();
+        Entry attempt = ATTEMPT.get();
+        if (attempt != null && attempt.expireAt >= now) return decision(attempt, now);
         String mainKey = UdpTargets.mainKey(address.getHostName(), port);
         Entry entry = ROUTES.get(mainKey);
         if (entry == null) {
@@ -118,26 +131,31 @@ public final class ConnectRegistry {
             entry = ROUTES.get(mainKey);
         }
         if (entry != null) mainKey = entry.mainKey;
-        long now = System.currentTimeMillis();
         if (entry == null || entry.expireAt < now) return new RouteDecision(mainKey, null, null, false);
-        boolean preferTcp = isTcpPreferred(memoryKey(mainKey, entry.udpText));
-        return new RouteDecision(mainKey, entry.udpAddress, entry.udpText, preferTcp);
+        return decision(entry, now);
     }
 
-    public static void recordOutcome(String mainKey, String udpText, boolean quicSuccess) {
+    private static RouteDecision decision(Entry entry, long now) {
+        boolean preferTcp = isTcpPreferred(memoryKey(entry.mainKey, entry.udpText));
+        return new RouteDecision(entry.mainKey, entry.udpAddress, entry.udpText, preferTcp);
+    }
+
+    /** Called from the worker after the connection attempt resolves; synchronized so concurrent
+     * completions cannot overwrite each other's read-modify-persist of the shared memory. */
+    public static synchronized void recordOutcome(String mainKey, String udpText, boolean quicSuccess) {
         if (mainKey == null || mainKey.isEmpty()) return;
         loadMemory();
-        String hMain = keyHash(memoryKey(mainKey, udpText));
+        String key = memoryKey(mainKey, udpText);
         Properties next = copyMemory();
         boolean dirty = false;
         if (quicSuccess) {
-            CONSECUTIVE_FAILS.remove(hMain);
-            if (next.remove("tcpOnlyUntil." + hMain) != null) dirty = true;
+            CONSECUTIVE_FAILS.remove(key);
+            if (next.remove("tcpOnlyUntil." + key) != null) dirty = true;
         } else {
-            int fMain = CONSECUTIVE_FAILS.merge(hMain, 1, Integer::sum);
-            if (fMain >= TCP_MEMORY_FAIL_THRESHOLD) {
-                CONSECUTIVE_FAILS.remove(hMain);
-                next.setProperty("tcpOnlyUntil." + hMain,
+            int fails = CONSECUTIVE_FAILS.merge(key, 1, Integer::sum);
+            if (fails >= TCP_MEMORY_FAIL_THRESHOLD) {
+                CONSECUTIVE_FAILS.remove(key);
+                next.setProperty("tcpOnlyUntil." + key,
                         Long.toString(System.currentTimeMillis() + TCP_MEMORY_MILLIS));
                 dirty = true;
             }
@@ -148,16 +166,35 @@ public final class ConnectRegistry {
     /**
      * Link memory is scoped to the pair (main address, optional UDP acceleration endpoint), so a
      * fallback observed for one server or one explicit endpoint never demotes QUIC elsewhere.
+     * The endpoint part is the canonical parsed spelling (lowercase host, explicit port) so
+     * equivalent spellings of the same socket share one persisted preference.
      */
     private static String memoryKey(String mainKey, String udpText) {
         if (udpText == null) return mainKey;
         String trimmed = udpText.trim();
-        return trimmed.isEmpty() ? mainKey : mainKey + "|" + trimmed;
+        if (trimmed.isEmpty()) return mainKey;
+        int colon = mainKey.lastIndexOf(':');
+        int defaultPort = colon > 0 ? defaultPort(mainKey.substring(colon + 1)) : 25565;
+        try {
+            UdpTargets.Parsed p = UdpTargets.parse(trimmed, "", defaultPort);
+            if (p != null) return mainKey + "|" + p.host.toLowerCase(Locale.ROOT) + ":" + p.port;
+        } catch (IllegalArgumentException invalid) {
+            // beginConnect never stores unparseable endpoint text; keep the raw spelling.
+        }
+        return mainKey + "|" + trimmed.toLowerCase(Locale.ROOT);
+    }
+
+    private static int defaultPort(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException bad) {
+            return 25565;
+        }
     }
 
     private static boolean isTcpPreferred(String key) {
         loadMemory();
-        String raw = memory.getProperty("tcpOnlyUntil." + keyHash(key));
+        String raw = memory.getProperty("tcpOnlyUntil." + key);
         if (raw == null) return false;
         try {
             return Long.parseLong(raw) > System.currentTimeMillis();
@@ -184,10 +221,6 @@ public final class ConnectRegistry {
             }
         }
         return n;
-    }
-
-    private static String keyHash(String s) {
-        return Integer.toHexString(s.hashCode());
     }
 
     private static synchronized void loadMemory() {

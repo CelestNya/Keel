@@ -198,18 +198,7 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             MethodNode m = (MethodNode) mo;
             if (!m.desc.equals("(Lio/netty/channel/Channel;)V")) continue;
             for (AbstractInsnNode n = m.instructions.getFirst(); n != null; n = n.getNext()) {
-                if (n instanceof MethodInsnNode) {
-                    MethodInsnNode mi = (MethodInsnNode) n;
-                    if (mi.owner.equals("io/netty/handler/timeout/ReadTimeoutHandler") && mi.name.equals("<init>")
-                            && mi.desc.equals("(I)V")) {
-                        for (AbstractInsnNode prev = mi.getPrevious(); prev != null; prev = prev.getPrevious()) {
-                            if (prev instanceof IntInsnNode) {
-                                ((IntInsnNode) prev).operand = 120;
-                                break;
-                            }
-                        }
-                    }
-                } else if (n instanceof FieldInsnNode) {
+                if (n instanceof FieldInsnNode) {
                     FieldInsnNode fi = (FieldInsnNode) n;
                     if (fi.getOpcode() == GETSTATIC && fi.owner.equals("io/netty/channel/ChannelOption")
                             && fi.name.equals("TCP_NODELAY")) {
@@ -238,6 +227,14 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
                 : "(Lio/netty/channel/ChannelHandlerContext;Lio/netty/buffer/ByteBuf;Ljava/util/List;)V";
         MethodNode m = AsmHooks.findMethod(cn, encoder ? "encode" : "decode", desc);
         if (m == null) return;
+        if (!encoder) {
+            // Reject 5-byte prefixes whose 5th byte has bits above the low four before the
+            // vanilla VarInt accumulator can wrap them past the frame cap (decode slot 2 = ByteBuf).
+            AsmHooks.insertAtEntry(m, AsmHooks.ins(
+                    new VarInsnNode(ALOAD, 2),
+                    new MethodInsnNode(INVOKESTATIC, FH, "validateVarintPrefix",
+                            "(Lio/netty/buffer/ByteBuf;)V", false)));
+        }
         // Every fixed 3-byte prefix literal in these two methods is either the array size, the
         // serializer's width guard, or its error message; all become connection-aware.
         java.util.List<AbstractInsnNode> widthSites = new java.util.ArrayList<>();
@@ -289,11 +286,15 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
                 new MethodInsnNode(INVOKESTATIC, CH, "onGuiConnecting", "(Ljava/lang/Object;Ljava/lang/String;I)V", false)));
     }
 
-    /** Entering the PLAY handler means the connection succeeded; end the auto-reconnect episode. */
+    /**
+     * Vanilla hands the player to the world when the Join Game packet is handled, not when
+     * NetHandlerPlayClient is constructed (login success). Ending the retry episode at login
+     * success lets a login-then-drop loop reset the stage each round and evade the 3-attempt cap.
+     */
     private static void hookPlayClient(ClassNode cn) {
-        MethodNode ctor = AsmHooks.findMethod(cn, "<init>",
-                "(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/gui/GuiScreen;Lnet/minecraft/network/NetworkManager;)V");
-        AsmHooks.insertBeforeReturns(ctor, RETURN, () -> AsmHooks.ins(
+        MethodNode join = AsmHooks.findMethod(cn, "func_147282_a",
+                "(Lnet/minecraft/network/play/server/S01PacketJoinGame;)V");
+        AsmHooks.insertAtEntry(join, AsmHooks.ins(
                 new MethodInsnNode(INVOKESTATIC, AR, "markJoinSuccess", "()V", false)));
     }
 

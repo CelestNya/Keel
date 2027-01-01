@@ -1,6 +1,7 @@
 package dev.ascherslink.legacy.hook;
 
 import dev.keel.netty.KeelSession;
+import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.CorruptedFrameException;
@@ -38,6 +39,30 @@ public final class FrameHooks {
     public static void checkInbound(int length) {
         if (length < 0 || length > MAX_FRAME_BYTES) {
             throw new CorruptedFrameException("Invalid packet length: " + length);
+        }
+    }
+
+    /**
+     * Called at decoder entry with the raw inbound buffer, before any byte is consumed.
+     * A 5-byte VarInt prefix whose final byte carries bits above the low four wraps inside
+     * PacketBuffer.readVarInt's int accumulator, so a hostile peer can turn the declared
+     * length into 0 (or any small value) and slip it past the 8 MiB cap, desyncing the
+     * frame decoder. Vanilla only ever emits a 5th byte of 0x00-0x0F for int values, so
+     * rejecting anything wider matches vanilla semantics. Absolute reads: never consumes.
+     */
+    public static void validateVarintPrefix(ByteBuf in) {
+        if (in == null || in.readableBytes() <= 0) return;
+        int readerIndex = in.readerIndex();
+        int max = Math.min(EXTENDED_PREFIX_BYTES, in.readableBytes());
+        for (int i = 0; i < max; i++) {
+            int b = in.getByte(readerIndex + i);
+            if ((b & 0x80) == 0) {
+                if (i == EXTENDED_PREFIX_BYTES - 1 && (b & 0xF0) != 0) {
+                    throw new CorruptedFrameException(
+                            "length prefix: 5th VarInt byte carries bits beyond the 32-bit range");
+                }
+                return;
+            }
         }
     }
 
