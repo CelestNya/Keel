@@ -55,3 +55,9 @@
 - 真实 GL 驱动下的纹理生命周期、画面表现和异常清理验证。
 
 以上仅由后续独立批准与执行的实机验收覆盖；本记录不代表这些项目已通过。
+
+## 当前状态对齐（2027-01-02 01:49，以 docs/INDEX.md 与主线 311eb65 为准）
+
+- 本分支 `fix/mainline-jdk21-review` HEAD `07e8782`（F1–F6 代码已通过主线 `6f257c9` 并入；本分支仅余本审查记录文档 57 行未合）。
+- 主线 `ascherslink-1.7.10` 已前进至 `311eb65`（`6f257c9` JDK21、`0dc16b7` PR #1、`4315e10`/`57e2ed3` 上游 `fa00330`、`93c2f70`/`c20674e`/`3bfa390` Netty 4.1.93 与四 feat）；splash 代码已在主线，本分支无未合并代码冲突面。
+- 上文「Java 8 Forge 实机验证未做」属历史事实；交付栈为 JDK21 + lwjgl3ify + Netty 4.1.93（见 `D:\Projects\aschers-requiem\docs\INDEX.md`）。
