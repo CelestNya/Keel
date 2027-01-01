@@ -26,6 +26,9 @@ repositories {
         content { includeGroup("net.minecraftforge"); includeGroup("de.oceanlabs.mcp"); includeGroup("org.spongepowered") }
         metadataSources { artifact() }
     }
+    if (gameVersion.payloadRegistry("neoforge") && fork) maven("https://maven.neoforged.net/releases/") {
+        content { includeModule("net.neoforged", "bus") }
+    }
     if (fork) maven("https://maven.neoforged.net/releases/") {
         content { includeGroup("net.neoforged.fancymodloader"); includeGroup("net.neoforged") }
         // Earlier NeoForge releases publish a POM and a universal classifier without a plain JAR.
@@ -45,6 +48,7 @@ dependencies {
         compileOnly("net.neoforged.fancymodloader:loader:$fml@jar")
         if (neo) {
             compileOnly("net.neoforged:neoforge:${property("deps.neoforge")}:universal@jar")
+            if (gameVersion.payloadRegistry("neoforge")) compileOnly("net.neoforged:bus:8.0.5@jar")
             // The @Mod annotation references Dist from the loader's merge tool API.
             compileOnly("net.neoforged:mergetool:2.0.0:api@jar")
         }

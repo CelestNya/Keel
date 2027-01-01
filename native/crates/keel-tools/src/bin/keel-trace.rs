@@ -158,13 +158,13 @@ fn bench(trace: &Trace, options: &BenchOptions) -> Result<(), String> {
     }
     for (sent, label) in [(false, "received"), (true, "sent")] {
         let mut direction = schemes.clone();
-        if sent != trace.server {
-            for &level in &options.levels {
-                direction.push(Scheme::CompactUplink {
-                    level,
-                    window_log: options.window_log,
-                });
-            }
+        for &level in &options.levels {
+            let window_log = options.window_log;
+            direction.push(if sent == trace.server {
+                Scheme::CompactDownlink { level, window_log }
+            } else {
+                Scheme::CompactUplink { level, window_log }
+            });
         }
         let results = bench::compare(trace, sent, &direction).map_err(|e| e.to_string())?;
         if results.first().is_none_or(|r| r.packets == 0) {
@@ -197,7 +197,7 @@ fn print_result(result: &BenchResult, raw: u64, vanilla: u64) {
     println!(
         "  {:<52} {:>10} {:>7.1}% {:>9.1}% {:>10}",
         result.scheme.to_string(),
-        size(result.output_bytes as f64),
+        result.output_bytes,
         100.0 * result.output_bytes as f64 / raw.max(1) as f64,
         100.0 * result.output_bytes as f64 / vanilla.max(1) as f64,
         speed

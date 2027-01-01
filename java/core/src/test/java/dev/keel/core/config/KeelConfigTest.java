@@ -12,41 +12,36 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KeelConfigTest {
-    @Test void legacyStreamDefaultsApplyOnlyToMissingSettings(@TempDir Path directory) throws Exception {
+    @Test void missingSettingsUseDefaultsAndExplicitSettingsSurvive(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
-        KeelConfig legacy = KeelConfig.loadLegacy(file);
-        assertTrue(legacy.serverTrafficSupported());
-        assertTrue(legacy.streamOnly().serverTrafficSupported());
-        assertTrue(KeelConfig.load(file).serverTrafficSupported());
-        assertEquals(3, legacy.compressionLevel());
-        assertEquals(22, legacy.compressionWindowLog());
-        assertTrue(legacy.chunkCacheEnabled() && legacy.playCompression());
-        assertEquals(22, KeelConfig.load(file).compressionWindowLog());
-        Files.write(file, java.util.Arrays.asList("compression.level=3", "chunkCache.enabled=false"));
-        assertEquals(3, KeelConfig.loadLegacy(file).compressionLevel());
-        assertEquals(22, KeelConfig.loadLegacy(file).compressionWindowLog());
-        assertFalse(KeelConfig.loadLegacy(file).chunkCacheEnabled());
-        assertEquals(22, KeelConfig.load(file).compressionWindowLog());
-        assertFalse(KeelConfig.load(file).chunkCacheEnabled());
+        KeelConfig defaults = KeelConfig.load(file);
+        assertEquals(3, defaults.compressionLevel());
+        assertEquals(22, defaults.compressionWindowLog());
+        assertTrue(defaults.chunkCacheEnabled() && defaults.playCompression());
+        Files.write(file, java.util.Arrays.asList("compression.level=6", "chunkCache.enabled=false"));
+        KeelConfig partial = KeelConfig.load(file);
+        assertEquals(6, partial.compressionLevel());
+        assertEquals(22, partial.compressionWindowLog());
+        assertFalse(partial.chunkCacheEnabled());
         Files.write(file, java.util.Arrays.asList("compression.level=6", "compression.windowLog=20"));
-        KeelConfig preserved = KeelConfig.loadLegacy(file);
+        KeelConfig preserved = KeelConfig.load(file);
         assertEquals(6, preserved.compressionLevel());
         assertEquals(20, preserved.compressionWindowLog());
     }
 
-    @Test void streamOnlyKeepsTransportSettingsWithoutAdvertisingModernCodecs(@TempDir Path directory) throws Exception {
+    @Test void trimsSettingsWithoutEnablingMalformedFlags(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
-        Files.write(file, java.util.Arrays.asList("compression.adaptive=true", "quic.port=30123",
-                "compression.level=5", "tcp.enabled=false", "payloadCache.channels=example:tags"));
-        KeelConfig source = KeelConfig.load(file);
-        KeelConfig legacy = source.streamOnly();
-        assertTrue(source.playCompression() && source.chunkCacheEnabled());
-        assertFalse(legacy.playCompression() || legacy.chunkCacheEnabled() || legacy.chunkDeltas());
-        assertFalse(legacy.regionalOffers() || legacy.adaptiveCompression() || legacy.heightmaps());
-        assertFalse(legacy.tcpEnabled());
-        assertEquals(30123, legacy.quicPort());
-        assertEquals(5, legacy.compressionLevel());
-        assertTrue(KeelConfig.load(file).chunkCacheEnabled());
+        Files.write(file, java.util.Arrays.asList("quic.enabled=TrUe  ", "tcp.enabled=FALSE\t",
+                "quic.congestion=cubic ", "quic.batchSmallWrites=true ",
+                "compression.adaptive=TRUE ", "trace.enabled=1", "chunkCache.persistent=no"));
+        KeelConfig settings = KeelConfig.load(file);
+        assertTrue(settings.quicEnabled());
+        assertFalse(settings.tcpEnabled());
+        assertEquals("cubic", settings.congestion());
+        assertTrue(settings.batchSmallWrites());
+        assertTrue(settings.adaptiveCompression());
+        assertFalse(settings.traceEnabled());
+        assertFalse(settings.persistentChunks());
     }
 
     @Test void publicChannelsAreExplicitAndNewTransformsRespectMasterSwitches(@TempDir Path directory) throws Exception {
@@ -67,7 +62,7 @@ class KeelConfigTest {
         Path file = directory.resolve("keel.properties");
         Files.write(file, java.util.Arrays.asList("payloadCache.channels=legacy:Public|Tags,legacy:*,legacy:Bad Name,legacy:Public|Tags",
                 "compression.play=false", "chunkCache.enabled=false"));
-        KeelConfig settings = KeelConfig.loadLegacy(file);
+        KeelConfig settings = KeelConfig.load(file);
         assertEquals(java.util.Collections.singleton("legacy:Public|Tags"), settings.publicChannels());
         assertFalse(settings.playCompression());
         assertFalse(settings.persistentChunks());
@@ -96,7 +91,7 @@ class KeelConfigTest {
     void newAndMissingSettingsUseBbrAndExplicitChoicesSurvive(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
         assertEquals("bbr", KeelConfig.load(file).congestion());
-        assertTrue(Files.readAllLines(file).contains("quic.congestion=bbr"));
+        assertTrue(Files.readAllLines(file).contains("network.congestion=bbr"));
         Files.write(file, new byte[0]);
         assertEquals("bbr", KeelConfig.load(file).congestion());
         for (String name : new String[]{"cubic", "BBR", "newreno"}) {
@@ -105,6 +100,15 @@ class KeelConfigTest {
             assertEquals(name, KeelConfig.load(file).congestion());
             assertEquals(line, Files.readAllLines(file).get(0));
         }
+    }
+
+    @Test
+    void serverSmallWriteBatchingCanBeDisabled(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("keel.properties");
+        assertTrue(KeelConfig.load(file).batchSmallWrites());
+        assertTrue(Files.readAllLines(file).contains("quic.batchSmallWrites=true"));
+        Files.write(file, java.util.Collections.singletonList("quic.batchSmallWrites=false"));
+        assertFalse(KeelConfig.load(file).batchSmallWrites());
     }
 
     @Test

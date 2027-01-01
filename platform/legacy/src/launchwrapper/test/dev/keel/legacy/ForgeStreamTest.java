@@ -162,8 +162,8 @@ class ForgeStreamTest {
     }
 
     private static int register(EmbeddedChannel server, EmbeddedChannel client) {
-        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.DEFAULTS);
+        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.DEFAULTS);
         ByteBuf offer = register(true), reply = register(false);
         int original = offer.readableBytes() + reply.readableBytes();
         try {
@@ -220,8 +220,8 @@ class ForgeStreamTest {
 
     @Test void incompatibleWindowsKeepVanillaCompression() {
         EmbeddedChannel server = side(), client = side();
-        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.LEGACY_DEFAULTS);
-        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.LEGACY_DEFAULTS);
+        ForgeUpgrade a = ForgeUpgrade.start(server, true, KeelConfig.DEFAULTS);
+        ForgeUpgrade b = ForgeUpgrade.start(client, false, KeelConfig.DEFAULTS);
         ByteBuf offer = register(true), reply = register(false);
         try {
             a.payload(server, offer, true);
@@ -266,6 +266,23 @@ class ForgeStreamTest {
                     receive(client, expected);
                 }
             }
+        } finally {
+            client.finish();
+            server.finish();
+        }
+    }
+
+    @Test void largePacketCrossesInnerAndOuterForgeFrames() {
+        EmbeddedChannel server = side(), client = side();
+        try {
+            register(server, client);
+            transfer(client, server);
+            byte[] packet = new byte[(2 << 20) + 19];
+            packet[0] = 1;
+            packet[packet.length - 1] = 42;
+            server.writeOutbound(Unpooled.wrappedBuffer(packet));
+            transfer(server, client);
+            receive(client, packet);
         } finally {
             client.finish();
             server.finish();
@@ -437,7 +454,7 @@ class ForgeStreamTest {
             ServerBootstrap tcp = new ServerBootstrap().group(loops).channel(NioServerSocketChannel.class)
                     .localAddress(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
                     .childHandler(new ChannelInboundHandlerAdapter());
-            Channel bound = LegacyNetwork.bind(tcp).sync().channel();
+            Channel bound = LegacyNetwork.bind(tcp, new Object()).sync().channel();
             try {
                 assertNotNull(TerrainHistory.of(bound),
                         "the launchwrapper listener must expose a terrain history for Forge TCP");

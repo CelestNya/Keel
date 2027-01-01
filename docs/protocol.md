@@ -3,8 +3,9 @@
 Keel carries one ordered byte stream over QUIC (ALPN `keel/1`) or an
 upgraded Minecraft TCP connection. Forge TCP on protocols 5 and 340
 uses a [separate negotiation](#forge-tcp-terrain) within Minecraft framing.
-See [version and transport support](support.md). Stream framing lives in `keel-core/src/protocol`
-and transport handoff in `keel-core/src/quic/recovery`.
+See [version and transport support](support.md). Stream framing lives in `keel-core/src/protocol`.
+QUIC handoff lives in `keel-core/src/quic/recovery` and [TCP recovery](#tcp-recovery)
+in the Netty module.
 
 All integers are big-endian unless noted otherwise. `VarInt` uses Minecraft's
 encoding (unsigned LEB128, at most 5 bytes).
@@ -75,13 +76,32 @@ then Keel frames containing ordinary length-prefixed packets. Do not send
 the vanilla compression threshold or install zlib on this path. Login ciphers
 stay outside the Keel codec throughout. After switching, malformed records
 close the connection; never reinterpret them as vanilla data. No QUIC
-preface, recovery, adaptive level or UDP metrics apply to TCP.
+preface, adaptive level or UDP metrics apply to TCP.
 
 Protocols 778 and 779 announce compression separately from applying the login options.
 An active Keel session suppresses both the threshold and the compression flag.
 The encryption flag follows Minecraft's normal exchange: the client enables
 inbound encryption, sends the options acknowledgement, then enables outbound
 encryption. A declining peer retains Minecraft's normal compression settings.
+
+### TCP recovery
+
+With bit 19 negotiated, each direction starts the inner framed stream with
+a 37-byte body containing VarInt `-6` followed by the 32-byte SHA-256
+fingerprint of a fresh DER certificate for this login. The endpoints
+retain the corresponding private keys locally. The usual Minecraft
+encryption settings apply to this exchange.
+
+A new socket starts with `00 4b 52 31` and the server fingerprint for
+listener-local routing. Both sides must complete TLS 1.3 with the exact
+peer certificate pinned during login. Inside TLS, the client sends a
+positive, increasing attempt number and its received byte count. The
+server echoes that number and sends its own received byte count. Each
+value is an eight-byte big-endian nonnegative integer. Cursors count the
+original TCP byte stream from byte zero, including login and any Minecraft
+encryption, excluding the replacement preface, TLS and cursor exchange.
+Each peer replays from the requested offset and then continues the stream
+inside TLS. Invalid offsets and stale attempts cannot replace a live socket.
 
 ## Handshake
 
@@ -173,10 +193,16 @@ codec       := algorithm:u8 | level:i8 | window_log:u8
   Bit 13 (`0x2000`) permits [sparse updates](#sparse-updates) with bits 1 and 6.
   Bit 14 permits single Anvil columns with bits 0 and 11. Bit 15 extends
   bit 13 with large and variable-size updates. Bit 16 adds protocol 5
-  tile gzip records with bit 15.
+  tile gzip records with bit 15. Bit 17 (`0x20000`) enables
+  [compact downlink batches](#compact-uplink).
+  Bit 18 (`0x40000`) enables [clientbound packet fragments](#clientbound-packet-fragments).
+  Bit 19 (`0x80000`) enables [TCP recovery](#tcp-recovery) on Minecraft 1.17 and later.
   Ignore unknown bits and `ext`.
 
 ## Frames
+
+The following layout applies to ordinary frames. Each direction can independently
+use [compact framing](#compact-uplink) after negotiation.
 
 ```
 Frame := length:VarInt | kind:u8 | body[length - 1]
@@ -192,9 +218,11 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
 
 ### Batches and compression
 
-- A batch contains vanilla-framed stream bytes. On Netty 4.1, Keel combines adjacent
-  flushes within the same event-loop turn or inbound read, up to 32 requests.
-  Netty 4.0 drains one buffer at a time. A flush may produce several batches.
+- A batch contains length-prefixed Minecraft stream bytes. Netty 4.1 and later
+  can consolidate up to 32 flush requests in one event-loop turn or inbound
+  read. QUIC servers can also [group small updates](architecture.md#quic-data-path)
+  across turns. Netty 4.0 drains one buffer at a time. A flush may produce
+  several batches.
 - Batches of at most 16 bytes use RAW. They bypass both zstd contexts, leaving
   the compression history for subsequent DATA frames unchanged.
 - The uncompressed size of a batch is limited to 4 MiB; encoders split larger writes.
@@ -203,35 +231,69 @@ Frame := length:VarInt | kind:u8 | body[length - 1]
   Every batch ends with
   a flush (`ZSTD_e_flush`), so the receiver can decode it immediately while later
   batches can still reference earlier data. Frames therefore have to be decoded
-  strictly in order. The decoder rejects more than 16 MiB of buffered output
-  across batches, including multiple frames delivered by one transport read.
+  strictly in order. The decoder buffers at most 16 MiB of output across batches.
+  Streaming readers drain output at frame boundaries before attempting a batch
+  that may exceed the remaining space. They then resume with the unread input
+  from the same transport read. Paused readers still enforce the buffer limit.
+
+### Clientbound packet fragments
+
+With bit 18 agreed, a server splits a serialized packet of 2 MiB through
+8 MiB inclusive into consecutive records before the vanilla length prepender.
+An escaped multi-byte play ID may add one byte beyond 8 MiB. The total then
+includes the leading escape byte, which the play decoder validates and removes.
+Each record fits a three-byte length. On Forge TCP these are inner packets.
+The client reassembles them immediately after splitting lengths and before
+interpreting any play, terrain or traffic record.
+
+```
+Fragment := id:VarInt(-5) | total:u32 | offset:u32 | bytes
+```
+
+The ID is `fb ff ff ff 0f`. The two integers are big-endian. Offsets start at
+zero and increase by 1 MiB. Each fragment carries exactly the smaller of
+1 MiB and the remaining length. Reject any change in total size, missing or
+repeated offset, interleaved packet or invalid length. Discard incomplete
+data on disconnect. Other sizes, serverbound packets and connections without
+bit 18 retain their existing framing.
 
 ### Compact uplink
 
-On QUIC and streaming Keel TCP, a client with bit 12 in both hellos may send
-a single zero byte at an ordinary frame boundary **after** validating the
-server hello. This switches the remaining client-to-server stream to the
-format below. Previously queued optimistic writes still use ordinary frames.
-Zero is an invalid ordinary frame length in all other cases. The server never
-switches its outgoing direction. Recovery continues at the existing byte offset
-with the same histories and no second switch.
+QUIC and streaming Keel TCP negotiate compact framing separately for each
+direction. Each direction owns four initially empty history slots.
 
-Each compact batch starts with an unsigned VarInt. Four initially empty slots
-hold the latest short batch in each size class. Slots 0–3 cover lengths 1–4,
-5–16, 17–32 and 33–48 respectively, including Minecraft length prefixes.
+- **Uplink (bit 12).** After validating the server hello, the client can
+  send a single zero byte at an ordinary frame boundary. Subsequent uploads
+  use compact framing. Optimistic writes queued before the switch still use
+  ordinary frames. Zero is otherwise an invalid ordinary frame length.
+- **Downlink (bit 17).** The first server batch after the accepted hello
+  already uses compact framing. There is no switch marker.
 
-| Code | Body and effect |
-|---|---|
-| 0–3 | Repeat the indicated slot without a body. |
-| 4–7 | Patch slot `code - 4` without changing its length. |
-| 8–55 | Read `code - 7` literal bytes and replace the corresponding slot. |
-| ≥56 | Read `code - 55` encoded bytes using the original client codec. Leave all slots unchanged. |
+Recovery resumes at the existing byte offset with both histories intact.
+Each compact batch starts with an unsigned VarInt code. A zero code inside
+the compact stream repeats slot 0.
+
+| Code | Uplink | Downlink |
+|---|---|---|
+| 0–3 | Repeat slot `code` without a body. | Same operation on the downlink slot. |
+| 4–7 | Patch slot `code - 4` at its current length. | Same operation on the downlink slot. |
+| 8–23 | Store and emit `code - 7` literal bytes. | Same operation on the downlink slot. |
+| 24–55 | Store and emit `code - 7` literal bytes. | Read `code - 23` encoded bytes and decode them. |
+| ≥56 | Read `code - 55` encoded bytes and decode them. | Read `code - 23` encoded bytes and decode them. |
+
+Uplink slots 0–3 hold literal batches of 1–4, 5–16, 17–32 and 33–48 bytes,
+including Minecraft length prefixes. Encoded uploads leave the slots unchanged.
+
+Downlink slots 0 and 1 hold literal batches of 1–4 and 5–16 bytes. Slots 2
+and 3 hold **encoded** bodies of 1–16 and 17–48 bytes respectively. Longer
+encoded bodies leave the slots unchanged. Decode the reconstructed body
+even on a repeat or patch of slot 2 or 3 so that the codec history advances.
 
 For a patch of an N-byte slot, read `ceil(N / 8)` mask bytes. Bit 0 of byte
 0 refers to offset 0. Read one replacement byte per set bit in ascending
 offset order. Reject missing slots, empty masks, bits beyond the slot and
 patch bodies of N bytes or more. Apply changes only after the entire body
-arrives. Emit the complete reconstructed batch immediately. Short batches
+arrives. Emit the complete reconstructed batch immediately. Literal batches
 leave Zstd history untouched. Encoded bodies are limited to 8 MiB, decoded
 batches to 4 MiB and total buffered output to 16 MiB across all record types.
 

@@ -2,12 +2,12 @@ package dev.keel.legacy;
 
 import dev.keel.core.log.KeelLog;
 import dev.keel.netty.ConnectionMetrics;
+import dev.keel.netty.KeelSession;
 import dev.keel.netty.NettyTransport;
 import dev.keel.netty.QuicChannel;
 import dev.keel.netty.TrafficFormat;
 import dev.keel.netty.chunk.ChunkCache;
 import dev.keel.netty.chunk.ChunkStats;
-import dev.keel.netty.play.PlayCompression;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.util.AttributeKey;
@@ -19,6 +19,7 @@ public final class StreamTotals {
     private static final AttributeKey<LegacyPackets> KEY = NettyTransport.key("keel:legacy_packets");
     static final java.util.Set<LegacyPackets> servers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     static volatile ConnectionMetrics client;
+    static volatile Channel clientChannel;
 
     private StreamTotals() {}
 
@@ -32,17 +33,17 @@ public final class StreamTotals {
         LegacyPackets packets = new LegacyPackets(metrics);
         //? if launchwrapper {
         metrics.legacyPayloads();
-        packets.negotiation = dev.keel.netty.ForgeUpgrade.start(channel, server, LegacyNetwork.settings());
+        packets.negotiation = dev.keel.netty.ForgeUpgrade.start(channel, server,
+                server ? LegacyNetwork.settings() : LegacyNetwork.clientSettings());
         //?}
         channel.attr(KEY).set(packets);
         if (server) servers.add(packets);
         ChunkCache.format(channel, LegacyPackets.TERRAIN);
-        ChunkCache.install(channel, server, "splitter");
-        PlayCompression.install(channel, server, "splitter");
-        dev.keel.netty.TrafficFeed.install(channel, server);
+        KeelSession.installPacketHandlers(channel, server, "splitter");
         channel.closeFuture().addListener(done -> {
             servers.remove(packets);
             if (client == metrics) client = null;
+            if (clientChannel == channel) clientChannel = null;
             report(metrics.transport(), metrics.streamBytesSent(), metrics.streamBytesReceived());
             ChunkStats chunks = packets.chunks;
             if (chunks != null && chunks.packets() > 0) {

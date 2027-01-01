@@ -1,10 +1,9 @@
 package dev.keel.netty;
 
+import dev.keel.core.config.CongestionControl;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
 import dev.keel.core.nativeio.NativeSession;
-import dev.keel.netty.chunk.ChunkCache;
-import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -21,26 +20,32 @@ import java.nio.channels.ClosedChannelException;
 /** Keel frames contain the ordinary length-prefixed stream, inside the vanilla ciphers. */
 final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
     private final NativeSession session;
+    private final CongestionControl congestion;
     private boolean ready;
 
-    private TcpStream(NativeSession session) {
+    private TcpStream(NativeSession session, CongestionControl congestion) {
+        this.congestion = congestion;
         this.session = session;
     }
 
-    static void install(Channel channel, NativeSession session, boolean server) throws NativeException {
-        TcpStream stream = new TcpStream(session);
+    static void install(Channel channel, NativeSession session, boolean server,
+                        CongestionControl congestion) throws java.io.IOException {
+        TcpStream stream = new TcpStream(session, congestion);
         channel.pipeline().addBefore("splitter", "keel_decode", stream);
         channel.pipeline().addBefore("prepender", "keel_encode", new Encoder(channel, session));
         channel.pipeline().addAfter("keel_encode", "keel_flush", new FlushConsolidationHandler(32, true));
         if (server) stream.activate(channel, true);
     }
 
-    private void activate(Channel channel, boolean server) throws NativeException {
+    private void activate(Channel channel, boolean server) throws java.io.IOException {
+        if (channel instanceof TcpGameChannel) ((TcpGameChannel) channel).congestion(congestion);
+        else TcpCongestion.apply(channel, congestion);
         KeelSession.activate(channel, session.capabilities());
-        ChunkCache.install(channel, server, "splitter");
-        PlayCompression.install(channel, server, "splitter");
-        TrafficFeed.install(channel, server);
+        KeelSession.installPacketHandlers(channel, server, "splitter");
         ready = true;
+        if (KeelSession.supports(channel, TcpGameChannel.CAPABILITY)) {
+            ((TcpGameChannel) channel).negotiate();
+        }
         KeelLog.info("Keel TCP " + (server ? "accepted from " : "connected to ") + channel.remoteAddress());
     }
 
@@ -59,24 +64,30 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) throws Exception {
+        ByteBuf direct = contiguous(data);
         try {
-            long started = System.nanoTime();
-            int size = read(session, data);
-            ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
-            if (metrics != null) metrics.decoded(System.nanoTime() - started);
-            if (!ready && session.peerAccepted()) activate(ctx.channel(), false);
-            if (size == 0) return;
-            ByteBuf plain = ctx.alloc().directBuffer(size);
-            try {
-                plain.writerIndex(session.drainApp(plain.nioBuffer(0, size), 0, size));
-            } catch (Exception error) {
-                plain.release();
-                throw error;
-            }
-            ctx.fireChannelRead(plain);
+            ByteBuffer input = direct.nioBuffer();
+            do {
+                long started = System.nanoTime();
+                int size = session.readChunk(input);
+                ConnectionMetrics metrics = ConnectionMetrics.of(ctx.channel());
+                if (metrics != null) metrics.decoded(System.nanoTime() - started);
+                if (!ready && session.peerAccepted()) activate(ctx.channel(), false);
+                if (size == 0) return;
+                ByteBuf plain = ctx.alloc().directBuffer(size);
+                try {
+                    plain.writerIndex(session.drainApp(plain.nioBuffer(0, size), 0, size));
+                } catch (Exception error) {
+                    plain.release();
+                    throw error;
+                }
+                ctx.fireChannelRead(plain);
+            } while (input.hasRemaining() && ctx.channel().isOpen());
         } catch (Exception error) {
             ctx.close();
             throw error;
+        } finally {
+            direct.release();
         }
     }
 

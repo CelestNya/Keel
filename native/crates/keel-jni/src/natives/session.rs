@@ -103,6 +103,28 @@ pub(super) extern "system" fn read(
     })
 }
 
+/// A negative result leaves that many input bytes with the caller. The common
+/// case returns the output count without a second JNI call.
+pub(super) extern "system" fn read_chunk(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    src: JByteBuffer<'_>,
+    offset: jint,
+    length: jint,
+) -> jint {
+    guard(&mut env, |env| {
+        // SAFETY: Java confines sessions to their channel's event loop.
+        let session = unsafe { session(handle)? };
+        let input = direct_slice(env, &src, offset, length)?;
+        let n = session.read_chunk(input)?;
+        if n < input.len() {
+            return Ok(-to_jint(input.len() - n));
+        }
+        Ok(to_jint(session.app().len()))
+    })
+}
+
 pub(super) extern "system" fn capabilities(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

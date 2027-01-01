@@ -10,8 +10,8 @@ Vanilla TCP remains available if a library is absent or cannot load.
 `:native:packNatives` groups the staged binaries by CPU in `natives/keel/<cpu>.xz`.
 Sharing an 8 MiB LZMA2 dictionary across related binaries saves space compared
 with independent ZIP entries. The x86_64 and ARM64 groups also use BCJ filters.
-The jar includes a private copy of XZ for Java; no system XZ executable is needed.
-This affects distribution only, not network compression or the wire protocol.
+The JAR includes a private copy of XZ for Java. No system XZ executable is
+needed. The wire protocol and network compression stay unchanged.
 
 `index.properties` maps each classifier to its uncompressed byte offset, size
 and SHA-256. On a cold start the loader streams past any earlier entries in
@@ -22,7 +22,9 @@ across releases that contain the same native binary.
 
 ## Runtime requirements
 
-Each Minecraft version and loader combination has one release jar with all 12 targets:
+Each published JAR covers one Minecraft version and loader and includes all
+12 native targets. A [local development build](../CONTRIBUTING.md#development-setup)
+includes only the host platform by default.
 
 | Classifiers | Build target |
 |---|---|
@@ -43,10 +45,11 @@ launcher must supply a writable, executable private directory and allow JNI.
 This does not add Bedrock support or bypass Android platform restrictions.
 
 The JNI binaries do not supply Java, Fabric, LWJGL or graphics drivers.
-The 1.7.10, 1.12.2 and 1.16.5 builds target Java 8. Minecraft 1.20.1–1.20.4 needs
-Java 17, 1.20.5–1.21.11 needs Java 21 and 26.1–26.4.1 needs Java 25. All targets require
-a 64-bit JVM. Native tests on macOS ARM64 and Rosetta x86_64 are not device
-tests on other systems.
+All builds require a 64-bit JVM. Use Java 8 for 1.7.10, 1.12.2 and 1.16.5,
+Java 16 for 1.17–1.17.1, Java 17 for 1.18–1.20.4, Java 21 for
+1.20.5–1.21.11 and Java 25 for 26.1–26.4.1. See the
+[loader requirements](support.md#loader-versions) for exact combinations.
+Native tests on macOS ARM64 and Rosetta x86_64 cover those environments only.
 
 ## Cross-compiling on macOS
 

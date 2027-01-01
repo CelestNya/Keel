@@ -1,5 +1,7 @@
 package keel
 
+import com.electronwill.nightconfig.core.UnmodifiableConfig
+import com.electronwill.nightconfig.toml.TomlParser
 import groovy.json.JsonSlurper
 import java.io.File
 import java.util.jar.JarFile
@@ -18,6 +20,13 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
 
     val modern = game.controller == "modern"
     val platform = game.platform(loader)
+    val screen = if (modern) "dev.keel.mc.client.ConfigScreen" else "dev.keel.legacy.LegacyConfigScreen"
+    for (type in listOf(screen, "dev.keel.core.config.ConfigEditor", "dev.keel.netty.ConfigCodec")) {
+        check(hasClass(type)) { "Missing settings editor class $type in $file" }
+    }
+    check(jar.entries().asSequence().none { it.name.startsWith("net/minecraft/") || it.name.startsWith("com/mojang/") }) {
+        "Game descriptors leaked into $file"
+    }
     if (modern && platform != "fabric") {
         val pack = json("pack.mcmeta")["pack"] as Map<*, *>
         val expected = requireNotNull(game.packFormat)
@@ -45,22 +54,23 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
         }
         else -> {
             val neo = platform == "neoforge"
-            val toml = read(if (neo && game.api.neoForgeToml) "META-INF/neoforge.mods.toml" else "META-INF/mods.toml")
-            for ((property, path) in mapOf("logoFile" to "keel-logo.png", "catalogueImageIcon" to "keel-icon.png",
-                    "catalogueBackground" to "keel-banner.png")) {
-                check("$property=\"$path\"" in toml && jar.getEntry(path) != null) { "Missing $property in $file" }
+            val path = if (neo && game.api.neoForgeToml) "META-INF/neoforge.mods.toml" else "META-INF/mods.toml"
+            val toml = TomlParser().parse(read(path))
+            val mod = toml.get<List<UnmodifiableConfig>>("mods").single { it.get<String>("modId") == "keel" }
+            fun asset(name: String, expected: String?) {
+                check(expected == name && jar.getEntry(name) != null) { "Missing or incorrect $name in $file" }
             }
+            asset("keel-logo.png", mod.get("logoFile"))
+            asset("keel-icon.png", toml.get("modproperties.keel.catalogueImageIcon"))
+            asset("keel-banner.png", toml.get("modproperties.keel.catalogueBackground"))
             jar.getInputStream(jar.getEntry("keel-banner.png")).use {
                 val image = javax.imageio.ImageIO.read(it)
                 check(image.width == 512 && image.height == 256) { "Invalid Catalogue banner size in $file" }
             }
-            val minecraft = toml.split("[[dependencies.keel]]").drop(1).single {
-                it.lineSequence().any { line -> line.trim() == "modId=\"minecraft\"" }
-            }
-            expectVersion(minecraft.lineSequence().map { it.trim() }.single { it.startsWith("versionRange=") }
-                .substringAfter('=').removeSurrounding("\""), "[${game.minecraft}]")
-            if (neo) toml.lineSequence().filter { it.startsWith("config=") }
-                .map { it.substringAfter('=').removeSurrounding("\"") }.toList()
+            val minecraft = toml.get<List<UnmodifiableConfig>>("dependencies.keel")
+                .single { it.get<String>("modId") == "minecraft" }
+            expectVersion(minecraft.get<String>("versionRange"), "[${game.minecraft}]")
+            if (neo) toml.get<List<UnmodifiableConfig>>("mixins").map { it.get<String>("config") }
             else listOf(jar.manifest.mainAttributes.getValue("MixinConfigs"))
         }
     }
@@ -95,6 +105,13 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
             }
             check(hasClass("dev.keel.mc.metrics.LegacyPacketNames") == !game.api.packetTypes) {
                 "Incorrect packet name lookup in $file"
+            }
+            val registry = game.payloadRegistry(loader)
+            check(hasClass("dev.keel.mc.config.NeoConfigNetwork") == registry &&
+                "LocalSettingsMixin" in mixins && ("ConfigServerMixin" in mixins) == !registry &&
+                ("ConfigClientMixin" in mixins) == !registry &&
+                ("ConfigCodecMixin" in mixins) == (!registry && game.api.configuration)) {
+                "Incorrect settings transport in $file"
             }
             check(("FabricLoginMixin" in mixins) == game.fabricLogin(loader)) { "Incorrect login mixin in $file" }
         }

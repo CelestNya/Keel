@@ -3,6 +3,7 @@ package dev.keel.netty.chunk;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.KeelSession;
 import dev.keel.netty.NettyTransport;
+import dev.keel.netty.VarInts;
 import dev.keel.netty.chunk.storage.TerrainRange;
 import dev.keel.netty.chunk.storage.TerrainStore;
 import io.netty.buffer.ByteBuf;
@@ -147,12 +148,7 @@ public final class ChunkCache {
         byte[] ids = TerrainManifest.identifiers(entries);
         int length = 5 + ids.length;
         ByteBuf frame = ctx.alloc().buffer(length + 3);
-        int value = length;
-        while (value >= 128) {
-            frame.writeByte(value | 128);
-            value >>>= 7;
-        }
-        frame.writeByte(value);
+        VarInts.write(frame, length);
         frame.writeInt(-1).writeByte(15);
         frame.writeBytes(ids);
         stats.manifest(length);

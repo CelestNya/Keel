@@ -60,12 +60,11 @@ dependencies {
 if (launchWrapper) {
     sourceSets.test { java.srcDir(project.parent!!.file("src/launchwrapper/test")) }
     tasks.test { useJUnitPlatform() }
-} else {
-    // Mixin requires the exact component type for array arguments. These names are
-    // compile-time descriptors only; the loader supplies the interfaces at runtime.
-    val descriptors = sourceSets.create("descriptors")
-    dependencies { compileOnly(descriptors.output) }
 }
+
+// Match the production screen and packet descriptors without shipping any game classes.
+val descriptors = sourceSets.create("descriptors")
+dependencies { compileOnly(descriptors.output) }
 
 // FML reads these annotations before it has loaded the mod metadata.
 val legacyVersions = tasks.register<Sync>("legacyVersions") {

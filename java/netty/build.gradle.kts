@@ -22,7 +22,8 @@ dependencies {
 val netty40 by sourceSets.creating
 tasks.named<JavaCompile>(netty40.compileJavaTaskName) {
     source(fileTree("src/main/java") {
-        exclude("**/NettyTransport.java", "**/FallbackConnector.java", "**/TcpLogin.java", "**/TcpStream.java")
+        exclude("**/NettyTransport.java", "**/FallbackConnector.java", "**/TcpLogin.java", "**/TcpStream.java",
+            "**/TcpGame*.java")
     })
 }
 dependencies {

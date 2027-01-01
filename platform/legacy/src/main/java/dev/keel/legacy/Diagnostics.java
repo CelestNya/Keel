@@ -4,6 +4,7 @@ import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.QuicStats;
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.PacketCounter;
+import dev.keel.netty.ServerMetrics;
 import dev.keel.netty.TrafficFormat;
 import dev.keel.netty.chunk.ChunkStats;
 import dev.keel.netty.play.PayloadCache;
@@ -25,35 +26,35 @@ public final class Diagnostics {
     private Diagnostics() {}
 
     public static int run(String cmd, String arg, Object server, Consumer<String> reply) {
-        List<LegacyPackets> live = new ArrayList<>(StreamTotals.servers);
-        List<ConnectionMetrics> metrics = new ArrayList<>();
-        for (LegacyPackets p : live) metrics.add(p.metrics);
+        ServerMetrics owner = LegacyNetwork.metrics(server);
+        List<LegacyPackets> live = new ArrayList<>();
+        for (LegacyPackets packets : StreamTotals.servers) {
+            if (packets.metrics.belongsTo(owner)) live.add(packets);
+        }
         if (cmd.equals("trace")) {
+            String count;
             if (arg.equals("start") || arg.equals("stop")) {
-                boolean start = arg.equals("start");
-                ConnectionMetrics.setAutoTrace(start ? LegacyNetwork.traces : null);
-                for (ConnectionMetrics m : metrics) {
-                    if (start) m.startTrace(LegacyNetwork.traces);
-                    else m.stopTrace();
-                }
+                int changed = owner.setTrace(arg.equals("start") ? LegacyNetwork.traces : null);
+                count = "change queued for " + changed;
+            } else {
+                count = owner.recordingCount() + " recording";
             }
-            String count = arg.equals("start") || arg.equals("stop") ? "change queued for " + metrics.size()
-                    : metrics.stream().filter(ConnectionMetrics::tracing).count() + " recording";
-            reply.accept("Keel trace: " + (ConnectionMetrics.autoTrace() == null ? "off" : "on")
+            reply.accept("Keel trace: " + (owner.recordingNewConnections() ? "on" : "off")
                     + " | " + count + " | " + LegacyNetwork.traces.directory());
         } else if (cmd.equals("status")) {
             int quic = 0, tcp = 0;
-            for (ConnectionMetrics m : metrics) {
+            for (LegacyPackets packets : live) {
+                ConnectionMetrics m = packets.metrics;
                 if (m.quic() != null) quic++;
                 else if (m.optimized()) tcp++;
             }
             reply.accept("Keel " + NativeLibrary.classifier() + " | native: " + (NativeLibrary.isAvailable() ? "loaded" : "unavailable")
                     + " | QUIC UDP: " + (LegacyNetwork.settings().quicEnabled() ? LegacyNetwork.ports : "disabled") + " | Keel TCP: "
                     + (NativeLibrary.isAvailable() && LegacyNetwork.settings().tcpEnabled() ? "enabled" : "disabled"));
-            reply.accept("Remote connections: QUIC " + quic + " | Keel TCP " + tcp + " | Vanilla TCP " + (metrics.size() - quic - tcp));
+            reply.accept("Remote connections: QUIC " + quic + " | Keel TCP " + tcp + " | Vanilla TCP " + (live.size() - quic - tcp));
         } else if (cmd.equals("packets") || cmd.equals("payloads")) {
             boolean payloads = cmd.equals("payloads");
-            Map<String, long[]> totals = payloads ? new HashMap<>() : ConnectionMetrics.aggregateWithClosed(metrics, true);
+            Map<String, long[]> totals = payloads ? new HashMap<>() : owner.packets();
             if (payloads) for (LegacyPackets p : live) {
                 PayloadCache cache = p.metrics.payloadCache();
                 if (cache != null) reply.accept(p.player + " | " + cache.hits() + " payload references, "

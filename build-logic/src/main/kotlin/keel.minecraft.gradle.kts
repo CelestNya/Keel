@@ -1,4 +1,7 @@
+import groovy.json.JsonOutput
 import keel.gameFor
+import keel.mixinConfig
+import keel.resourcePack
 import keel.verifyModJar
 
 // Shared packaging for Stonecutter projects named <minecraft>-<loader>.
@@ -30,6 +33,12 @@ base.archivesName = modId
 // Stonecutter supplies src/main. Only add the selected loader's entrypoint and resources.
 sourceSets.main {
     java.srcDir(loaderSources.dir("java"))
+    if (game.controller == "modern") {
+        if (game.payloadRegistry(loader)) {
+            java.exclude("**/Config*Mixin.java")
+        } else java.exclude("**/NeoConfigNetwork.java")
+        if (!game.api.configuration) java.exclude("**/ConfigCodecMixin.java")
+    }
     if (platform != "fabric") java.exclude("**/ClientLanguageMixin.java")
     if (!game.fabricLogin(loader)) java.exclude("**/FabricLoginMixin.java", "**/LoginGate.java")
     if (game.api.packetTypes) java.exclude("**/LegacyPacketNames.java")
@@ -62,25 +71,32 @@ val metadata = mutableMapOf(
     "minecraft" to property("deps.minecraft_range"),
     "loader" to property("deps.loader_range"),
     "java" to javaVersion,
-    "mixinJava" to mixinJava,
-    "mixinPlugin" to if (platform == "forge" && game.fml != null && (game.shadeExtras || game.fml in 49..59))
-        "\"plugin\": \"dev.keel.mc.mixin.MixinExtrasPlugin\"," else "",
-    "fabricLoginMixin" to if (game.fabricLogin(loader)) "\"FabricLoginMixin\"," else "",
-    "chunkMixins" to if (trackingOrder) "\"TrackingOrderMixin\"" else "\"ChunkMapMixin\", \"PlayerChunkSenderMixin\"",
 )
 
 game.fml?.let { metadata["fml"] = it }
-game.packFormat?.let {
-    metadata["packFormat"] = when {
-        it < 65 -> "\"pack_format\": $it"
-        it < 82 -> "\"pack_format\": $it, \"supported_formats\": [$it, $it]"
-        else -> "\"min_format\": $it, \"max_format\": $it"
-    }
-}
 if (platform == "neoforge") {
     val major = (findProperty("deps.fml") as? String)?.substringBefore('.') ?: "4"
     metadata["neoFml"] = major
     metadata["neoRequired"] = if (major == "1") "mandatory=true" else "type=\"required\""
+}
+
+if (game.controller == "modern") {
+    val template = project.parent!!.layout.projectDirectory.file("src/main/templates/keel.mixins.json")
+    val generateMetadata = tasks.register("generateModMetadata") {
+        val output = layout.buildDirectory.dir("generated/modMetadata")
+        val pack = if (platform == "fabric") null else resourcePack(requireNotNull(game.packFormat))
+        val mixins = mixinConfig(template.asFile, game, loader, mixinJava)
+        inputs.property("mixins", mixins)
+        inputs.property("pack", pack.orEmpty())
+        outputs.dir(output)
+        doLast {
+            val dir = output.get().asFile
+            dir.mkdirs()
+            dir.resolve("keel.mixins.json").writeText(mixins)
+            if (pack != null) dir.resolve("pack.mcmeta").writeText(pack)
+        }
+    }
+    tasks.processResources { from(generateMetadata) }
 }
 
 tasks.processResources {
@@ -92,11 +108,12 @@ tasks.processResources {
         from(rootProject.file("platform/catalogue")) { include("keel-logo.png", "keel-banner.png") }
     }
     if (loader == "fabric") from(rootProject.tasks.named("generateHudLabels")) { into("dev/keel/hud") }
-    if (platform == "neoforge" && game.controller == "modern") {
-        from(project.parent!!.layout.projectDirectory.file("src/forge/resources/pack.mcmeta"))
-    }
     inputs.properties(metadata)
-    filesMatching(listOf("fabric.mod.json", "mcmod.info", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "pack.mcmeta", "*.mixins.json")) {
+    filesMatching(listOf("fabric.mod.json", "mcmod.info", "keel.fabric.mixins.json", "keel.neoforge.mixins.json")) {
+        // These placeholders are inside JSON strings, including URLs and version ranges.
+        expand(metadata.mapValues { JsonOutput.toJson(it.value.toString()).removeSurrounding("\"") })
+    }
+    filesMatching(listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml")) {
         expand(metadata)
     }
     if (platform == "neoforge" && !game.api.neoForgeToml) rename("neoforge.mods.toml", "mods.toml")

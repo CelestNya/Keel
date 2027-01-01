@@ -3,12 +3,18 @@ package dev.keel.core.nativeio;
 /** An immutable snapshot of one QUIC connection's transport statistics. */
 public final class QuicStats {
     /** Number of values written by {@code NativeBridge.quicStats}. */
-    static final int FIELDS = 13;
+    private static final int FIELDS = 14;
 
     private final long[] values;
 
-    QuicStats(long[] values) {
-        this.values = values.clone();
+    private QuicStats(long[] values) {
+        this.values = values;
+    }
+
+    /** The caller holds the statistics lock against connection close. Only this snapshot owns the filled array. */
+    static QuicStats read(long handle) throws NativeException {
+        long[] values = new long[FIELDS];
+        return NativeBridge.quicStats(handle, values) ? new QuicStats(values) : null;
     }
 
     /** Smoothed round-trip time in microseconds. */
@@ -73,6 +79,9 @@ public final class QuicStats {
 
     /** Bytes charged to native writes not yet fully handed to Quinn. */
     public long queuedBytes() { return values[12]; }
+
+    /** UDP datagrams sent and received, including earlier paths after recovery. */
+    public long udpDatagrams() { return values[13]; }
 
     /** Fraction of sent packets that were declared lost, between 0 and 1. */
     public double lossRate() {

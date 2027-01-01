@@ -1,10 +1,8 @@
 package dev.keel.mc.mixin;
 
-import dev.keel.mc.KeelMod;
 import dev.keel.netty.ConnectionMetrics;
-import dev.keel.netty.TrafficFeed;
+import dev.keel.netty.KeelSession;
 import dev.keel.netty.chunk.ChunkCache;
-import dev.keel.netty.play.PlayCompression;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
@@ -27,13 +25,14 @@ abstract class ConnectionPipelineMixin {
     private void keel$install(ChannelHandlerContext ctx, CallbackInfo ci) {
         if (!isMemoryConnection()) {
             boolean server = getReceiving() == PacketFlow.SERVERBOUND;
-            ConnectionMetrics.install(ctx.channel(), server, KeelMod.config().serverTrafficSupported());
+            ConnectionMetrics metrics = ConnectionMetrics.install(ctx.channel(), server, true);
+            //? if configuration {
+            metrics.enableVanillaTickBatches();
+            //?}
             //? if <1.18 {
             /*ChunkCache.format(ctx.channel(), ChunkCache.Format.BITSET_SECTIONS);
             *///?}
-            ChunkCache.install(ctx.channel(), server, "splitter");
-            PlayCompression.install(ctx.channel(), server, "splitter");
-            TrafficFeed.install(ctx.channel(), server);
+            KeelSession.installPacketHandlers(ctx.channel(), server, "splitter");
         }
     }
 }

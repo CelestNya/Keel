@@ -24,7 +24,7 @@ public class BundleSmoke {
             ByteBuffer wire = ByteBuffer.allocateDirect(size);
             ByteBuffer result = ByteBuffer.allocateDirect(data.capacity());
             if (listener.port() == 0 || client.drainWire(wire, 0, size) != size
-                    || server.read(wire, 0, size) != data.capacity()
+                    || server.readChunk(wire) != data.capacity() || wire.hasRemaining()
                     || server.drainApp(result, 0, result.capacity()) != result.capacity() || !data.equals(result)) {
                 throw new AssertionError("JNI round trip failed");
             }

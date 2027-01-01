@@ -4,6 +4,7 @@ import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.NativeSession;
 import dev.keel.netty.chunk.ChunkCache;
+import dev.keel.netty.play.PlayCompression;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -52,7 +53,7 @@ class TcpLoginTest {
         server.finishAndReleaseAll();
     }
 
-    private static void encrypt(EmbeddedChannel channel) throws Exception {
+    static void encrypt(io.netty.channel.Channel channel) throws Exception {
         Cipher decrypt = Cipher.getInstance("AES/CFB8/NoPadding");
         Cipher encrypt = Cipher.getInstance("AES/CFB8/NoPadding");
         SecretKeySpec key = new SecretKeySpec(new byte[16], "AES");
@@ -158,6 +159,8 @@ class TcpLoginTest {
         assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_CHUNK_CACHE | NativeSession.CAPABILITY_PLAY));
         assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_COMPACT_UPLINK));
         assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_COMPACT_UPLINK));
+        assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
+        assertTrue(KeelSession.supports(server, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
         assertNotNull(ChunkCache.stats(client));
         assertEquals("Keel TCP", ConnectionMetrics.of(client).transport());
         assertNull(ConnectionMetrics.of(client).quicStats());
@@ -178,6 +181,106 @@ class TcpLoginTest {
         } finally {
             packet.release();
         }
+    }
+
+    @Test void coalescedLoginBurstKeepsVanillaFrameLengthsAndPacketOrder() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        assertFalse(client.writeInbound(wireAfterQuery()));
+        assertFalse(server.writeInbound(wire(client)));
+        // The protobuf test prepender accepts four bytes. Enforce Minecraft's limit here.
+        server.pipeline().addAfter("prepender", "check_length", new MessageToMessageEncoder<ByteBuf>() {
+            @Override protected void encode(ChannelHandlerContext ctx, ByteBuf packet, List<Object> out) {
+                assertTrue(packet.readableBytes() < (1 << 21));
+                out.add(packet.retain());
+            }
+        });
+        int[] sizes = {(1 << 21) - 1, 1 << 21, (3 << 20) + 17, 8 << 20, 1 << 20, 5};
+        for (int size : sizes) {
+            server.writeOutbound(Unpooled.buffer(size).writeByte(1).writeZero(size - 5).writeInt(size));
+        }
+        ByteBuf combined = wire(server);
+        assertTrue(combined.readableBytes() < 65536);
+        assertTrue(client.writeInbound(combined));
+        for (int size : sizes) {
+            ByteBuf packet = client.readInbound();
+            try {
+                assertEquals(size, packet.readableBytes());
+                assertEquals(1, packet.readByte());
+                assertEquals(size, packet.getInt(packet.writerIndex() - 4));
+            } finally {
+                packet.release();
+            }
+        }
+        assertTrue(ConnectionMetrics.of(client).decodeBatches() >= 2);
+        assertNull(client.readInbound());
+    }
+
+    @Test void playEscapeDoesNotReduceTheMaximumModdedPacketSize() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        assertFalse(client.writeInbound(wireAfterQuery()));
+        assertFalse(server.writeInbound(wire(client)));
+        int size = 8 << 20;
+        ByteBuf packet = Unpooled.buffer(size + 1).writeShort(0x8101).writeZero(size - 3).writeByte(42);
+        PlayCompression.encode(server, "modded", packet);
+        assertEquals(size + 1, packet.readableBytes());
+        server.writeOutbound(packet);
+        assertTrue(client.writeInbound(wire(server)));
+        ByteBuf received = client.readInbound();
+        try {
+            assertEquals(size, received.readableBytes());
+            assertEquals(0x8101, received.readUnsignedShort());
+            assertEquals(42, received.getByte(received.writerIndex() - 1));
+        } finally {
+            received.release();
+        }
+    }
+
+    @Test void fragmentsRejectInvalidLengthsOffsetsAndInterleaving() {
+        for (int fault = 0; fault < 4; fault++) {
+            EmbeddedChannel channel = channel(false);
+            try {
+                KeelSession.activate(channel, NativeSession.CAPABILITY_PACKET_FRAGMENTS);
+                KeelSession.installPacketHandlers(channel, false, "splitter");
+                ChannelHandlerContext splitter = channel.pipeline().context("splitter");
+                if (fault >= 2) {
+                    splitter.fireChannelRead(fragment(2 << 20, 0, 1 << 20));
+                    assertNull(channel.readInbound());
+                }
+                ByteBuf invalid = fault == 0 ? fragment((8 << 20) + 1, 0, 1 << 20)
+                        : fault == 1 ? fragment(2 << 20, 0, 100)
+                        : fault == 2 ? fragment(2 << 20, 0, 1 << 20)
+                        : Unpooled.buffer().writeByte(42);
+                splitter.fireChannelRead(invalid);
+                assertThrows(CorruptedFrameException.class, channel::checkException);
+                assertFalse(channel.isOpen());
+                assertNull(channel.readInbound());
+            } finally {
+                channel.finishAndReleaseAll();
+            }
+        }
+    }
+
+    private static ByteBuf fragment(int length, int offset, int size) {
+        return Unpooled.buffer(13 + size).writeInt(0xfbffffff).writeByte(15)
+                .writeInt(length).writeInt(offset).writeZero(size);
+    }
+
+    @Test void olderClientKeepsOriginalPacketFraming() {
+        TcpLogin.listen(client, KeelConfig.DEFAULTS);
+        assertFalse(client.writeInbound(wireAfterQuery()));
+        ByteBuf answer = wire(client);
+        // Six bytes of login envelope, then magic, version and capability bitmap.
+        int pos = answer.readerIndex() + 12;
+        answer.setInt(pos, answer.getInt(pos) & ~NativeSession.CAPABILITY_PACKET_FRAGMENTS);
+        assertFalse(server.writeInbound(answer));
+        assertFalse(client.writeInbound(wire(server)));
+        for (EmbeddedChannel side : new EmbeddedChannel[]{client, server}) {
+            assertTrue(KeelSession.active(side));
+            assertNull(side.pipeline().get("keel_fragments"));
+        }
+        server.writeOutbound(Unpooled.wrappedBuffer(new byte[]{1, 2}));
+        assertTrue(client.writeInbound(wire(server)));
+        assertPacket(client, new byte[]{1, 2});
     }
 
     @Test void operatorTrafficUsesTheNegotiatedEncryptedStream() throws Exception {

@@ -64,9 +64,7 @@ final class ChunkDecoder extends MessageToMessageDecoder<ByteBuf> {
             return;
         }
         try {
-            long started = System.nanoTime();
             out.add(restore(ctx, in));
-            stats.transformed(System.nanoTime() - started);
         } catch (RuntimeException error) {
             failed = true;
             ctx.close();
