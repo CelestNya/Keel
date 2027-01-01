@@ -20,17 +20,24 @@ before starting TCP when `connect.tcpDelayMillis` expires. If upgrading from
 a transport-only test build, check `chunkCache.enabled` and `compression.play`.
 See [Java 8 diagnostics](measurement.md#java-8-builds).
 
-## In-game settings on Minecraft 1.21.1
+## In-game settings
 
-Run `/keel gui` to edit your client settings. No operator permission is needed.
+Run `/keel gui` on any supported version to edit your client settings. No operator permission is needed.
 If the server does not advertise this command, the client opens its own editor.
 In a local world the host edits the shared client and LAN file. Guests can only
 edit their own file, even when the host enables commands.
 
 On a dedicated server with the editor installed on both ends, operators with
 permission level 2 or higher also get a server tab. Server packet recording
-controls require level 4. Other Minecraft versions and the server console
-still use the properties file.
+controls require level 4. The server console has no GUI.
+
+On 1.7.10, 1.12.2 and 1.16.5, type the full command even if chat does not
+suggest it. The client opens the local page immediately and requests the
+server page over the play connection. Use the arrow buttons to turn pages.
+Click a number to replace it, then type the new value. On newer versions,
+scroll the list and use the sliders for small ranges. All versions use the same
+configuration keys. A setting only affects features supported by that
+[game protocol](support.md#game-protocols).
 
 Filter by category or search by name or property key. Hover over a setting
 for its description and default. Reset a single row or all matching settings.

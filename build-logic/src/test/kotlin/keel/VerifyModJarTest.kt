@@ -46,6 +46,9 @@ class VerifyModJarTest {
                 catalogueImageIcon = 'keel-icon.png'
                 catalogueBackground = 'keel-banner.png'
             """.trimIndent().toByteArray())
+            jar.putNextEntry(JarEntry("dev/keel/legacy/LegacyConfigScreen.class"))
+            jar.putNextEntry(JarEntry("dev/keel/core/config/ConfigEditor.class"))
+            jar.putNextEntry(JarEntry("dev/keel/netty/ConfigCodec.class"))
             jar.putNextEntry(JarEntry("keel.legacy.mixins.json"))
             jar.write("{}".toByteArray())
             jar.putNextEntry(JarEntry("keel-logo.png"))

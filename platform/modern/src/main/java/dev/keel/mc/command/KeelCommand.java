@@ -42,8 +42,11 @@ public final class KeelCommand {
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnostic(String name) {
         var command = Commands.literal(name);
-        //? if =1.21.1 {
-        // Only this version exposes a public sibling of the operator commands.
+        //? if >=26.4 {
+        /*command.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS));
+        *///?} else if >=1.21.11 {
+        /*command.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS));
+        *///?} else {
         command.requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS));
         //?}
         return command;
@@ -51,16 +54,13 @@ public final class KeelCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("keel")
-                //? if =1.21.1 {
-                .then(Commands.literal("gui").requires(source -> source.getPlayer() != null)
-                        .executes(ctx -> dev.keel.mc.config.ConfigService.open(ctx.getSource())))
-                //?} else if >=26.4 {
-                /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
-                *///?} else if >=1.21.11 {
-                /*.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                *///?} else {
-                /*.requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                *///?}
+                .then(Commands.literal("gui")
+                        // 26.4 serializes the command tree and only accepts permission predicates.
+                        // getPlayerOrException still checks the caller at execution time.
+                        //? if <26.4 {
+                        .requires(source -> source.getEntity() instanceof net.minecraft.server.level.ServerPlayer)
+                        //?}
+                        .executes(ctx -> dev.keel.mc.config.ConfigServer.open(ctx.getSource())))
                 .then(diagnostic("status").executes(ctx -> status(ctx.getSource())))
                 .then(diagnostic("stats").executes(ctx -> stats(ctx.getSource())))
                 .then(diagnostic("diagnose").executes(ctx -> report(ctx.getSource(), true, true)))

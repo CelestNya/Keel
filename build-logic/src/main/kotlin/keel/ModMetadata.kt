@@ -17,14 +17,12 @@ fun mixinConfig(template: File, game: Game, loader: String, java: Int): String {
             add("PlayerChunkSenderMixin")
         } else add("TrackingOrderMixin")
         if (game.fabricLogin(loader)) add("FabricLoginMixin")
-        if (game.minecraft == "1.21.1") {
-            val client = (config["client"] as List<*>) + "LocalSettingsMixin"
-            if (loader != "neoforge") {
-                add("ConfigCodecMixin")
-                add("ConfigServerMixin")
-            }
-            config["client"] = if (loader == "neoforge") client else client + "ConfigClientMixin"
-        }
+        val client = (config["client"] as List<*>) + "LocalSettingsMixin"
+        if (!game.payloadRegistry(loader)) {
+            if (game.api.configuration) add("ConfigCodecMixin")
+            add("ConfigServerMixin")
+            config["client"] = client + "ConfigClientMixin"
+        } else config["client"] = client
         addAll(common)
     }
     return JsonOutput.prettyPrint(JsonOutput.toJson(config))

@@ -20,6 +20,25 @@ loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
+## In-game settings
+
+`ConfigOption` defines the editable schema. Add a key there, wire its runtime
+value in `KeelConfig` and add its label and help to the shared language files.
+The screens enumerate the visible schema. They do not keep per-version option
+lists. See [settings](configuration.md#in-game-settings) for user behavior.
+
+- `ConfigEditor` owns a draft, filter, scope, validation and save state.
+  `ConfigService` projects snapshots and applies access rules. `ConfigStore`
+  commits one validated revision and preserves restart-only runtime values.
+- `ConfigCodec` encodes the same `keel:config_v1` records on Netty 4.0 and 4.1+.
+  Keep enum ordinals append-only. A loader adapter handles the custom payload
+  envelope. The server looks up the connection's current OP entry for each
+  edit. Remote messages cannot write client preferences.
+- `ConfigScreen` and `ConfigWidgets` bind that model to the mapped Minecraft
+  controls. `LegacyConfigScreen` adapts production names and paged controls
+  for Java 8. Its compile-only screen descriptors stay out of the mod JAR.
+  Bind new game APIs at these boundaries, keeping editor rules in Java 8.
+
 ## Java 8 targets
 
 On Forge 1.7.10 the remote initializer normally publishes a network manager

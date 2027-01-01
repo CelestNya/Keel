@@ -4,6 +4,8 @@
 
 ### Added
 
+- Open `/keel gui` on every supported version to search, edit and reset settings. Operators can also edit dedicated server settings when both sides have Keel.
+
 - The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. Personal savings include protocol overhead. The HUD recognizes same-PC connections on Windows, including those using a LAN address.
 - The traffic HUD uses shadowed text without background panels and separates current rates from session totals.
 

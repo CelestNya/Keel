@@ -4,6 +4,6 @@
   "package": "dev.keel.legacy.mixin",
   "compatibilityLevel": "JAVA_8",
   "mixins": ["ConnectionMixin", "ListenerMixin", "PlayerListMixin", "LoginMixin", "EncoderMixin", "DecoderMixin", "CommandsMixin", "TrackingMixin", "KeepAliveMixin"],
-  "client": ["ConnectMixin", "OptionsMixin", "HudMixin", "KeyboardMixin", "KryptonFrameMixin"],
+  "client": ["ChatMixin", "ConnectMixin", "OptionsMixin", "HudMixin", "KeyboardMixin", "KryptonFrameMixin"],
   "injectors": { "defaultRequire": 1 }
 }

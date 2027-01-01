@@ -8,7 +8,7 @@ plugins {
 val binaryPatches = gameFor(name).binaryPatches
 
 // ModDev exposes the patched game to main compilation only. The codec tests use the mapped buffer types.
-if (gameFor(name).minecraft == "1.21.1") tasks.compileTestJava { classpath += sourceSets.main.get().compileClasspath }
+tasks.compileTestJava { classpath += sourceSets.main.get().compileClasspath }
 tasks.test { classpath += sourceSets.main.get().compileClasspath }
 
 // ModDev's Mojang repository filter predates the new 26.4 LWJGL modules.

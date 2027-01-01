@@ -1,6 +1,8 @@
 package dev.keel.legacy;
 
 import dev.keel.core.config.KeelConfig;
+import dev.keel.core.config.ConfigStore;
+import dev.keel.core.config.ConfigService;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.log.LogLevel;
 import dev.keel.core.nativeio.NativeLibrary;
@@ -28,9 +30,9 @@ import java.nio.file.Path;
 
 /** Keep the game's channel initializers, FML handshake and login ciphers on both transports. */
 public final class LegacyNetwork {
-    private static volatile KeelConfig config;
+    private static volatile ConfigStore store;
     static Path terrain;
-    static ConnectionMetrics.TraceSettings traces;
+    static volatile ConnectionMetrics.TraceSettings traces;
     static final java.util.Set<Integer> ports = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private LegacyNetwork() {}
@@ -47,20 +49,30 @@ public final class LegacyNetwork {
                 default: log.trace(line, error); break;
             }
         }, log.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
-        KeelConfig settings = KeelConfig.DEFAULTS;
         try {
-            settings = KeelConfig.load(game.resolve("config/keel.properties"));
-        } catch (IOException error) {
+            store = new ConfigStore(game.resolve("config/keel.properties"));
+        } catch (IOException | IllegalArgumentException error) {
             KeelLog.error("Could not read Keel configuration, using defaults", error);
         }
         NativeLibrary.load(game.resolve(".keel/natives"));
         terrain = game.resolve(".keel/terrain");
+        KeelConfig settings = settings();
         traces = new ConnectionMetrics.TraceSettings(game.resolve("keel/traces"), (long) settings.traceMaxMegabytes() << 20);
         ConnectionMetrics.setAutoTrace(settings.traceEnabled() ? traces : null);
-        config = settings;
     }
 
-    public static KeelConfig settings() { return config; }
+    public static KeelConfig settings() { return store == null ? KeelConfig.DEFAULTS : store.server(); }
+
+    public static KeelConfig clientSettings() { return store == null ? KeelConfig.DEFAULTS : store.saved(); }
+
+    static ConfigService service(Object server) {
+        return new ConfigService(store, () -> {
+            traces = new ConnectionMetrics.TraceSettings(traces.directory(), (long) settings().traceMaxMegabytes() << 20);
+            ConnectionMetrics.TraceSettings recording = settings().traceEnabled() ? traces : null;
+            ConnectionMetrics.setAutoTrace(recording);
+            if (server != null) metrics(server).setTrace(recording);
+        });
+    }
 
     //? if launchwrapper {
     /*public static io.netty.channel.ChannelPipeline installCipher(io.netty.channel.ChannelPipeline pipeline,
@@ -125,7 +137,7 @@ public final class LegacyNetwork {
         ServerMetrics metrics = metrics(listener);
         metrics.attach(tcp);
         ChannelFuture bound = tcp.bind().syncUninterruptibly();
-        KeelConfig settings = config;
+        KeelConfig settings = settings();
         // Forge TCP and Keel TCP accept on the same listener. Share one history so
         // deltas also work on the LaunchWrapper builds (1.7.10 / 1.12.2).
         if (settings != null && settings.tcpEnabled() && settings.chunkCacheEnabled() && settings.chunkDeltas()) {
@@ -144,7 +156,7 @@ public final class LegacyNetwork {
         ChannelHandler handler = tcp.config().childHandler();
         //?}
         QuicServer.Acceptor acceptor = QuicChannel.acceptor(loops,
-                new InetSocketAddress(local.getAddress(), udpPort), handler, settings, metrics);
+                new InetSocketAddress(local.getAddress(), udpPort), handler, LegacyNetwork::settings, metrics);
         // ModLauncher 8 loads event classes through the context loader. Netty may lazily
         // start its first worker from a JNI callback with a null context loader.
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
@@ -170,7 +182,7 @@ public final class LegacyNetwork {
     }
 
     public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port) {
-        KeelConfig settings = config;
+        KeelConfig settings = clientSettings();
         if (settings == null) return tcp.connect(host, port);
         //? if netty40 {
         /*ChannelHandler handler = handler(tcp, io.netty.bootstrap.AbstractBootstrap.class, "handler");

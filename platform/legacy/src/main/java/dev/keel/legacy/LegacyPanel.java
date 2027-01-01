@@ -115,7 +115,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         }
     }
 
-    private int pixels(String text) {
+    int pixels(String text) {
         try {
             return (int) measure.invoke(measuredFont, text);
         } catch (ReflectiveOperationException e) {
@@ -123,12 +123,14 @@ final class LegacyPanel implements TrafficTable.Labels {
         }
     }
 
+    void font(Object font) { measuredFont = font; }
+
     void measure(Object font, TrafficTable table) {
         measuredFont = font;
         table.measure(this::pixels);
     }
 
-    private void rectangle(Object stack, int x, int y, int right, int bottom, int color) throws Throwable {
+    void rectangle(Object stack, int x, int y, int right, int bottom, int color) throws Throwable {
         //? if launchwrapper {
         /*fill.invokeExact(x, y, right, bottom, color);
         *///?} else {
@@ -136,7 +138,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         //?}
     }
 
-    private void text(Object stack, Object font, String value, int x, int y, int color) throws Throwable {
+    void text(Object stack, Object font, String value, int x, int y, int color) throws Throwable {
         //? if launchwrapper {
         /*draw.invoke(font, value, x, y, color);
         *///?} else {

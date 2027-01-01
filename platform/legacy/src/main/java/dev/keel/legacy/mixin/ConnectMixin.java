@@ -19,7 +19,7 @@ abstract class ConnectMixin {
     @Redirect(method = {"func_181124_a", "method_10753"}, at = @At(value = "INVOKE",
             target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;"))
     private static ChannelFuture keel$connect(Bootstrap tcp, InetAddress host, int port) {
-        if (LegacyNetwork.settings() != null && LegacyNetwork.settings().tcpEnabled()) {
+        if (LegacyNetwork.clientSettings() != null && LegacyNetwork.clientSettings().tcpEnabled()) {
             tcp.handler(new LoginInitializer(tcp.config().handler()));
         }
         return LegacyNetwork.connect(tcp, host, port);

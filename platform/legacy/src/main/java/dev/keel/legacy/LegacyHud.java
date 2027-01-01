@@ -13,6 +13,14 @@ import java.lang.reflect.Method;
 public final class LegacyHud {
     private static LegacyHud instance;
     private static boolean failed;
+    private static boolean requested;
+
+    /** Chat closes its own screen after sending, so defer opening until the next frame. */
+    public static boolean command(String message) {
+        if (instance == null || !"/keel gui".equals(message.trim())) return false;
+        requested = true;
+        return true;
+    }
     private final Object game, options, combo;
     private final Field font;
     private final Method key, singleplayer;
@@ -158,6 +166,18 @@ public final class LegacyHud {
     }
 
     private void update(Object stack, ConnectionMetrics m) throws ReflectiveOperationException {
+        if (requested) {
+            requested = false;
+            if (screen.get(game) == null) {
+                if (panel == null) panel = new LegacyPanel(options);
+                //? if fabric {
+                /*Object host = game.getClass().getMethod("method_1576").invoke(game);
+                *///?} else {
+                Object host = game.getClass().getMethod("func_71401_C").invoke(game);
+                //?}
+                new LegacyConfigScreen(game, font.get(game), panel, host).open();
+            }
+        }
         if (hidden.getBoolean(options)) {
             if (m != null) m.serverTraffic(false);
             return;

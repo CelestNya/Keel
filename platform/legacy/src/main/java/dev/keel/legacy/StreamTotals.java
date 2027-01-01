@@ -19,6 +19,7 @@ public final class StreamTotals {
     private static final AttributeKey<LegacyPackets> KEY = NettyTransport.key("keel:legacy_packets");
     static final java.util.Set<LegacyPackets> servers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     static volatile ConnectionMetrics client;
+    static volatile Channel clientChannel;
 
     private StreamTotals() {}
 
@@ -32,7 +33,8 @@ public final class StreamTotals {
         LegacyPackets packets = new LegacyPackets(metrics);
         //? if launchwrapper {
         /*metrics.legacyPayloads();
-        packets.negotiation = dev.keel.netty.ForgeUpgrade.start(channel, server, LegacyNetwork.settings());
+        packets.negotiation = dev.keel.netty.ForgeUpgrade.start(channel, server,
+                server ? LegacyNetwork.settings() : LegacyNetwork.clientSettings());
         *///?}
         channel.attr(KEY).set(packets);
         if (server) servers.add(packets);
@@ -41,6 +43,7 @@ public final class StreamTotals {
         channel.closeFuture().addListener(done -> {
             servers.remove(packets);
             if (client == metrics) client = null;
+            if (clientChannel == channel) clientChannel = null;
             report(metrics.transport(), metrics.streamBytesSent(), metrics.streamBytesReceived());
             ChunkStats chunks = packets.chunks;
             if (chunks != null && chunks.packets() > 0) {

@@ -20,6 +20,13 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
 
     val modern = game.controller == "modern"
     val platform = game.platform(loader)
+    val screen = if (modern) "dev.keel.mc.client.ConfigScreen" else "dev.keel.legacy.LegacyConfigScreen"
+    for (type in listOf(screen, "dev.keel.core.config.ConfigEditor", "dev.keel.netty.ConfigCodec")) {
+        check(hasClass(type)) { "Missing settings editor class $type in $file" }
+    }
+    check(jar.entries().asSequence().none { it.name.startsWith("net/minecraft/") || it.name.startsWith("com/mojang/") }) {
+        "Game descriptors leaked into $file"
+    }
     if (modern && platform != "fabric") {
         val pack = json("pack.mcmeta")["pack"] as Map<*, *>
         val expected = requireNotNull(game.packFormat)
@@ -98,6 +105,13 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
             }
             check(hasClass("dev.keel.mc.metrics.LegacyPacketNames") == !game.api.packetTypes) {
                 "Incorrect packet name lookup in $file"
+            }
+            val registry = game.payloadRegistry(loader)
+            check(hasClass("dev.keel.mc.config.NeoConfigNetwork") == registry &&
+                "LocalSettingsMixin" in mixins && ("ConfigServerMixin" in mixins) == !registry &&
+                ("ConfigClientMixin" in mixins) == !registry &&
+                ("ConfigCodecMixin" in mixins) == (!registry && game.api.configuration)) {
+                "Incorrect settings transport in $file"
             }
             check(("FabricLoginMixin" in mixins) == game.fabricLogin(loader)) { "Incorrect login mixin in $file" }
         }

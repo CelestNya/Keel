@@ -63,6 +63,7 @@ public final class LegacyPackets {
     };
 
     final ConnectionMetrics metrics;
+    final LegacyConfigChannel config = new LegacyConfigChannel();
     volatile ChunkStats chunks;
     volatile String player = "login";
     private String scope;
@@ -100,10 +101,15 @@ public final class LegacyPackets {
         //? if launchwrapper {
         /*if (state.negotiation != null) state.negotiate(channel, type, in.slice(index, length), false);
         *///?}
+        if ("custom_payload".equals(type) && state.config.read(in.slice(index, length))) {
+            out.remove(out.size() - 1);
+            return;
+        }
         if (state.metrics.server()) {
             if ("hello".equals(type)) state.identity(channel, type, in.slice(index, length));
         } else if ("login".equals(type) || "respawn".equals(type)) {
             StreamTotals.client = state.metrics;
+            StreamTotals.clientChannel = channel;
             state.enter(channel, packet, in.slice(index, length), "login".equals(type));
         } else if ("custom_payload".equals(type)) {
             PayloadCache cache = PayloadCache.of(channel);
@@ -178,7 +184,7 @@ public final class LegacyPackets {
     private void enter(Channel channel, Object packet, ByteBuf data, boolean login) {
         if (!metrics.optimized()) return;
         chunks = metrics.chunkStats();
-        KeelConfig config = LegacyNetwork.settings();
+        KeelConfig config = LegacyNetwork.clientSettings();
         if (login && scope != null) {
             PayloadCache cache = PayloadCache.of(channel);
             if (cache != null) cache.start(channel, LegacyNetwork.terrain, scope, config.publicChannels());

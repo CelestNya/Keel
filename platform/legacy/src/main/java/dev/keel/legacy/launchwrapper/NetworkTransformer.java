@@ -35,19 +35,36 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
         boolean decoder = "net.minecraft.util.MessageDeserializer".equals(mapped) || "net.minecraft.network.NettyPacketDecoder".equals(mapped);
         boolean commands = "net.minecraft.command.ServerCommandManager".equals(mapped);
         boolean gui = "net.minecraft.client.renderer.EntityRenderer".equals(mapped);
+        boolean chat = "net.minecraft.client.entity.EntityClientPlayerMP".equals(mapped)
+                || "net.minecraft.client.entity.EntityPlayerSP".equals(mapped);
         boolean keyboard = "net.minecraft.client.Minecraft".equals(mapped);
         boolean options = "net.minecraft.client.settings.GameSettings".equals(mapped);
         boolean bulk = "net.minecraft.server.management.PlayerManager".equals(mapped);
         boolean shared = "net.minecraft.server.management.PlayerChunkMap".equals(mapped);
         boolean keepAlive = "net.minecraft.network.NetHandlerPlayServer".equals(mapped);
         if (bytes == null || !(server || remote || client || login || encoder || decoder || commands || gui || options
-                || bulk || shared || keepAlive || keyboard)) return bytes;
+                || bulk || shared || keepAlive || keyboard || chat)) return bytes;
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(ASM5, writer) {
             @Override public MethodVisitor visitMethod(int access, String method, String desc,
                                                        String signature, String[] exceptions) {
                 MethodVisitor original = super.visitMethod(access, method, desc, signature, exceptions);
+                if (chat && method.equals("func_71165_d") && desc.equals("(Ljava/lang/String;)V")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitCode() {
+                            super.visitCode();
+                            org.objectweb.asm.Label forward = new org.objectweb.asm.Label();
+                            super.visitVarInsn(ALOAD, 1);
+                            super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "command",
+                                    "(Ljava/lang/String;)Z", false);
+                            super.visitJumpInsn(IFEQ, forward);
+                            super.visitInsn(RETURN);
+                            super.visitLabel(forward);
+                            super.visitFrame(F_NEW, 2, new Object[]{reader.getClassName(), "java/lang/String"}, 0, null);
+                        }
+                    };
+                }
                 //? if cpwfml {
                 /*if (remote && method.equals("initChannel") && desc.equals("(Lio/netty/channel/Channel;)V")) {
                     return new MethodVisitor(ASM5, original) {

@@ -79,7 +79,7 @@ Both estimates exclude link-layer headers and tunnel encapsulation.
 
 ### Commands
 
-On 1.21.1, all players can open [settings](configuration.md#in-game-settings-on-minecraft-1211) with `/keel gui`.
+All players can open [settings](configuration.md#in-game-settings) with `/keel gui`.
 Server diagnostic commands require permission level 2. All `/keel trace` subcommands,
 including `status`, require level 4.
 
