@@ -5,21 +5,24 @@
 ### Added
 
 - Open `/keel gui` on every supported version to search, edit and reset settings. Operators can also edit dedicated server settings when both sides have Keel.
-
+- Keel TCP on Minecraft 1.17 and later can resume the same game session after a short network interruption. Both endpoints must support recovery. Set `tcp.resumeGraceSeconds=0` to disable it.
 - The traffic HUD now estimates protocol overhead and total bandwidth for vanilla TCP, Keel TCP and QUIC. Personal savings include protocol overhead. The HUD recognizes same-PC connections on Windows, including those using a LAN address.
 - The traffic HUD uses shadowed text without background panels and separates current rates from session totals.
 
 ### Changed
 
-- Keel no longer adds network statistics to the F3 debug screen. Press F3 + K to check your connection in the traffic HUD.
+- Keel no longer adds network statistics to the F3 debug screen. Press F3 + K once for a compact traffic summary, twice for the detailed HUD and a third time to hide it.
 
 ### Performance
 
+- Reduced CPU work when estimating large mod sync packets during login and repeat joins.
+- Servers reuse vanilla size estimates for identical chunk packets when players load the same terrain.
 - Small, repetitive server updates use less bandwidth over QUIC and Keel TCP.
 - On Netty 4.1 and later, QUIC servers group small updates to reduce overhead. Player interactions and knockback take priority. Hosts can disable batching with `quic.batchSmallWrites=false`.
 
 ### Fixed
 
+- Fixed inflated vanilla traffic and savings estimates when joining large modpacks. The traffic HUD also samples more chunks during initial terrain loading.
 - Boolean settings and `quic.congestion` now ignore surrounding whitespace. Invalid boolean values log a warning and remain disabled.
 - Fixed a misleading chunk tracking warning when older versions could not adjust the keepalive timeout.
 - Fixed QUIC disconnects when joining large modpacks such as All the Mods 9.
@@ -27,10 +30,6 @@
 - Fixed QUIC login failures with Krypton, Krypton Reno and Krypton FNP.
 - Fixed `VarInt too big` disconnects when loading terrain with Krypton or its ports, including setups with Packet Fixer.
 - Restored Keel TCP compression with Forgified Fabric API on NeoForge 1.21.1. Keel also skips QUIC probes when Sable uses the game's UDP port.
-
-### Developer Tools
-
-- `keel-trace bench` now compares byte counts for compact and standard server updates.
 
 ## 0.1.0 — 2026-12-30
 

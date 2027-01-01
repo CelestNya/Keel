@@ -43,7 +43,10 @@ public enum ConfigOption {
 
     CHANNELS(PAYLOAD, BOTH, RESTART, "payloadCache.channels", Kind.LIST, "", 0, 8191),
     TRACE(RECORDING, BOTH, LIVE, "trace.enabled", false),
-    TRACE_LIMIT(RECORDING, BOTH, LIVE, "trace.maxMegabytes", 512, 1, 65536);
+    TRACE_LIMIT(RECORDING, BOTH, LIVE, "trace.maxMegabytes", 512, 1, 65536),
+
+    // Append new options to preserve config_v1 wire IDs. The editor groups them for display.
+    TCP_GRACE(NETWORK, BOTH, RESTART, "tcp.resumeGraceSeconds", 15, 0, 15);
 
     public enum Group { NETWORK, COMPRESSION, TERRAIN, SCHEDULING, PAYLOAD, RECORDING }
     public enum Side { CLIENT, SERVER, BOTH }

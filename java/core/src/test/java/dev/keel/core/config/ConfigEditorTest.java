@@ -32,16 +32,35 @@ class ConfigEditorTest {
         assertFalse(guest.tabs());
         assertFalse(guest.select(SERVER));
         assertFalse(guest.select(BOTH));
-        assertEquals(20, guest.matches().size());
+        assertEquals(21, guest.matches().size());
         assertTrue(server.open(1).values.isEmpty());
         assertFalse(server.open(2).values.containsKey(TRACE));
         assertFalse(server.open(3).values.containsKey(TRACE_LIMIT));
-        assertEquals(24, server.open(4).values.size());
+        assertEquals(25, server.open(4).values.size());
         ConfigEditor host = open(local, true, server.open(4));
         assertFalse(host.tabs());
         assertEquals(BOTH, host.scope());
         assertEquals(ConfigOption.values().length, host.matches().size());
         assertEquals(CLIENT, open(local, false, null).scope());
+    }
+
+    @Test void tcpRecoveryKeepsExistingWireIdsAndUsesTheListenerSnapshot() throws IOException {
+        ConfigStore store = new ConfigStore(directory.resolve("server"));
+        ConfigService server = new ConfigService(store, () -> fail("Unexpected trace change"));
+        ConfigEditor editor = open(service("client"), false, server.open(4));
+        assertEquals(26, TRACE_LIMIT.ordinal());
+        assertEquals(27, TCP_GRACE.ordinal());
+        assertTrue(editor.matches().indexOf(TCP_GRACE) < editor.matches().indexOf(LEVEL));
+        editor.filter("network", "tcp.resumeGraceSeconds");
+        assertEquals(Collections.singletonList(TCP_GRACE), editor.matches());
+        editor.edit(TCP_GRACE, "16");
+        assertFalse(editor.canSave());
+        editor.edit(TCP_GRACE, "0");
+        editor.submit(message -> editor.receive(server.receive(message, 4)));
+        assertEquals(0, store.saved().tcpResumeGraceSeconds());
+        assertEquals(15, store.server().tcpResumeGraceSeconds());
+        assertTrue(editor.pending(TCP_GRACE));
+        assertEquals(0, KeelConfig.load(directory.resolve("server")).tcpResumeGraceSeconds());
     }
 
     @Test void filtersAndResetKeepHiddenEditsAndValidateTheWholeDraft() throws IOException {

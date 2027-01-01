@@ -34,6 +34,11 @@ public final class NativeLibrary {
     private static volatile Throwable failure;
     private static volatile boolean loaded;
 
+    /** Fresh in-memory TLS identity for a single TCP login. DER certificate followed by PKCS#8. */
+    public static byte[] tcpIdentity() throws NativeException {
+        return NativeBridge.tcpIdentity();
+    }
+
     private NativeLibrary() {
     }
 

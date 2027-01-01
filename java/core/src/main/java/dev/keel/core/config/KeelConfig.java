@@ -24,6 +24,7 @@ public final class KeelConfig {
 
     private final boolean quicEnabled;
     private final boolean tcpEnabled;
+    private final int tcpResumeGraceSeconds;
     private final int quicPort;
     private final String congestion;
     private final int resumeGraceSeconds;
@@ -58,6 +59,7 @@ public final class KeelConfig {
         }
         quicEnabled = Boolean.parseBoolean(value(ConfigOption.QUIC));
         tcpEnabled = Boolean.parseBoolean(value(ConfigOption.TCP));
+        tcpResumeGraceSeconds = Integer.parseInt(value(ConfigOption.TCP_GRACE));
         quicPort = Integer.parseInt(value(ConfigOption.PORT));
         congestion = value(ConfigOption.CONGESTION);
         resumeGraceSeconds = Integer.parseInt(value(ConfigOption.GRACE));
@@ -124,6 +126,8 @@ public final class KeelConfig {
     public boolean tcpEnabled() {
         return tcpEnabled;
     }
+
+    public int tcpResumeGraceSeconds() { return tcpResumeGraceSeconds; }
 
     /** UDP port for QUIC; {@code 0} means the same port as the TCP listener. */
     public int quicPort() {

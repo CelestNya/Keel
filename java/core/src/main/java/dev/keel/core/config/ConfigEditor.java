@@ -7,6 +7,7 @@ import dev.keel.core.config.ConfigOption.Side;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -107,6 +108,7 @@ public final class ConfigEditor {
             if (needle.isEmpty() || (text(key.key) + " " + key.key + " " + text(name))
                     .toLowerCase(Locale.ROOT).contains(needle)) matches.add(key);
         }
+        matches.sort(Comparator.comparing(key -> key.group));
     }
 
     public void edit(ConfigOption key, String value) {

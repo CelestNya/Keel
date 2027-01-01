@@ -28,6 +28,7 @@ public final class FallbackConnector extends DefaultChannelPromise {
     private Throwable tcpFailure;
     private boolean quicFailed;
     private boolean claimed;
+    private int tcpGrace;
 
     private FallbackConnector(QuicChannel quic, EventLoop loop, Bootstrap bootstrap, InetSocketAddress remote) {
         super(quic, loop);
@@ -53,23 +54,44 @@ public final class FallbackConnector extends DefaultChannelPromise {
     }
 
     public static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
-        if (!settings.quicEnabled() || !NativeLibrary.isAvailable()) {
+        return connect(tcp, host, port, settings, false, settings.quicEnabled());
+    }
+
+    /** Only platforms that can route replacement sockets opt in to TCP recovery. */
+    public static ChannelFuture connectGame(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
+        return connect(tcp, host, port, settings, TcpGameChannel.enabled(settings), settings.quicEnabled());
+    }
+
+    public static ChannelFuture connectTcp(Bootstrap tcp, InetAddress host, int port, KeelConfig settings) {
+        return connect(tcp, host, port, settings, TcpGameChannel.enabled(settings), false);
+    }
+
+    private static ChannelFuture connect(Bootstrap tcp, InetAddress host, int port, KeelConfig settings,
+                                         boolean resume, boolean useQuic) {
+        if ((!useQuic && !resume) || !NativeLibrary.isAvailable()) {
             return tcp.connect(host, port);
         }
         EventLoop loop = tcp.config().group().next();
         int udpPort = settings.quicPort() == 0 ? port : settings.quicPort();
         QuicChannel quic = QuicChannel.client(loop, new InetSocketAddress(host, udpPort), tcp.config().handler());
         FallbackConnector result = new FallbackConnector(quic, loop, tcp.clone(loop), new InetSocketAddress(host, port));
-        loop.execute(() -> result.start(loop, settings));
+        result.tcpGrace = resume ? settings.tcpResumeGraceSeconds() : 0;
+        loop.execute(() -> result.start(loop, settings, useQuic));
         return result;
     }
 
-    private void start(EventLoop loop, KeelConfig settings) {
+    private void start(EventLoop loop, KeelConfig settings, boolean useQuic) {
         if (isCancelled()) {
             loop.register(quic).addListener(done -> quic.close());
             return;
         }
         delay = loop.schedule(this::startTcp, settings.tcpDelayMillis(), TimeUnit.MILLISECONDS);
+        if (!useQuic) {
+            loop.register(quic).addListener(done -> quic.close());
+            quicFailed = true;
+            startTcp();
+            return;
+        }
         quic.start(settings, () -> claim(quic)).addListener(attempt -> {
             if (isDone() || selected != quic) {
                 return;
@@ -127,6 +149,13 @@ public final class FallbackConnector extends DefaultChannelPromise {
                         return;
                     }
                     try {
+                        if (tcpGrace > 0) {
+                            ctx.pipeline().remove(this);
+                            selected = TcpGameChannel.client(channel, bootstrap, tcpGrace);
+                            if (selected.isActive()) trySuccess();
+                            else tryFailure(new ClosedChannelException());
+                            return;
+                        }
                         channel.pipeline().addLast(bootstrap.config().handler());
                         ctx.pipeline().remove(this);
                         if (channel.isActive()) {
@@ -136,6 +165,7 @@ public final class FallbackConnector extends DefaultChannelPromise {
                             tryFailure(new ClosedChannelException());
                         }
                     } catch (RuntimeException e) {
+                        channel.close();
                         tryFailure(e);
                     }
                 }

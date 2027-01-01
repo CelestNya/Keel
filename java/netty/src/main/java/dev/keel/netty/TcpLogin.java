@@ -120,7 +120,8 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
             send(channel, channel.alloc().buffer(6).writeByte(5).writeByte(2).writeMedium(TRANSACTION).writeByte(0));
             return;
         }
-        NativeSession session = KeelSession.create(config, server, false);
+        NativeSession session = KeelSession.create(config, server, false,
+                channel instanceof TcpGameChannel ? TcpGameChannel.CAPABILITY : 0);
         channel.closeFuture().addListener(ignored -> session.close());
         try {
             if (server) {

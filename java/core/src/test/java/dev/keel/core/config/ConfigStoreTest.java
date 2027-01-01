@@ -24,7 +24,7 @@ class ConfigStoreTest {
         ConfigStore store = new ConfigStore(file);
         Properties properties = new Properties();
         try (java.io.InputStream in = Files.newInputStream(file)) { properties.load(in); }
-        assertEquals(27, properties.size());
+        assertEquals(28, properties.size());
         assertEquals(properties.size(), ConfigOption.values().length);
         Map<ConfigOption, String> edits = new EnumMap<>(ConfigOption.class);
         for (ConfigOption option : ConfigOption.values()) {

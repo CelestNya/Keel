@@ -39,12 +39,11 @@ public final class TrafficOverlay {
 
     static final TrafficMonitor MONITOR = new TrafficMonitor();
     private static final TrafficLabels FALLBACK = new TrafficLabels();
-    private static boolean visible;
     private Language language;
     private ServerTraffic.Snapshot server;
 
     public static void toggle() {
-        visible = !visible;
+        MONITOR.cycleMode();
     }
 
     public static boolean screenOpen(Minecraft game) {
@@ -85,8 +84,9 @@ public final class TrafficOverlay {
         hidden |= game.getDebugOverlay().showDebugScreen();
         //?}
         TrafficTable table = MONITOR.table();
-        boolean viewing = visible && !hidden;
-        var snapshot = metrics == null ? null : TrafficFeed.view(channel, viewing);
+        boolean viewing = MONITOR.mode() != TrafficMonitor.Mode.OFF && !hidden;
+        var snapshot = metrics == null ? null : TrafficFeed.view(channel,
+                viewing && MONITOR.mode() == TrafficMonitor.Mode.DETAILED);
         if (viewing && connection.isMemoryConnection()) {
             var integrated = game.getSingleplayerServer();
             if (integrated != null && integrated.getPlayerList() instanceof ServerTraffic.Source source) {
@@ -97,7 +97,7 @@ public final class TrafficOverlay {
             server = snapshot;
             table.clear();
         }
-        if (hidden || !visible) return;
+        if (!viewing) return;
         Font font = game.font;
         if (table.size() == 0 || language != Language.getInstance()) {
             language = Language.getInstance();

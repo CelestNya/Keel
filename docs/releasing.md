@@ -4,8 +4,20 @@
 pushed. Manual runs always simulate. A tag push also simulates unless the
 repository variable `KEEL_PUBLISH` is exactly `true`. The separate
 [Cross-platform jars](../.github/workflows/bundles.yml) workflow remains
-available for builds without publication. Normal CI builds and tests the
-full Minecraft matrix on pushes to main and on pull requests.
+available for builds without publication.
+
+On pull requests and pushes to main, [CI](../.github/workflows/ci.yml)
+checks documentation-only changes with `git diff --check` and the automation
+tests. Changes confined to version properties or loader-specific sources
+build the affected Minecraft targets, the shared Java modules and their
+tests. Gradle's source sets determine which loaders to include. Shared
+code, build logic, the mod icon and unknown changes trigger a full build.
+Both build modes run the Rust checks on Linux, Windows and macOS.
+
+For a two-parent merge, CI can reuse a successful PR build when the base,
+PR commit and tested file tree all match. Changes under `.github/` always
+run fresh checks. Run CI manually for a full build at any time. A full
+build also runs every Monday at 04:23 UTC.
 
 ## Choose the release scope
 
@@ -36,7 +48,7 @@ to prevent an unexpected full release.
 
 ## Review the recommendation
 
-The CI summary shows likely affected targets for the PR or push. Release
+When CI runs Gradle, its summary shows likely release targets for the PR or push. Release
 runs compare HEAD with the nearest matching version tag reachable from
 its first parent. Locally, use Python 3.11 or later from the repository root.
 

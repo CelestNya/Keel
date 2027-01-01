@@ -2,7 +2,11 @@ package dev.keel.netty;
 
 import io.netty.buffer.ByteBuf;
 
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
@@ -17,13 +21,67 @@ import java.util.zip.Deflater;
 
 /** Estimates one direction of a vanilla stream with the default 256-byte compression threshold. */
 final class VanillaTraffic {
+    static final int THRESHOLD = 256;
+    private static final int FAST_SYNC_BYTES = 64 << 10;
+    private static final int LARGE_PAYLOAD = 8192;
+    private static final int MAX_PAYLOAD_RATIOS = 128;
     private static final Semaphore COPY_BUDGET = new Semaphore(4 << 20);
-    private static final Executor WORKER = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(128), task -> {
-                Thread thread = new Thread(task, "Keel vanilla traffic sampler");
-                thread.setDaemon(true);
-                return thread;
-            });
+    // A login burst must not take all the queue slots or copies needed by ordinary play.
+    private static final Semaphore PAYLOAD_BUDGET = new Semaphore(16 << 20);
+    private static final Executor WORKER = sampler("Keel vanilla traffic sampler", 512);
+    private static final Executor PAYLOAD_WORKER = sampler("Keel vanilla payload sampler", 256);
+
+    private static Executor sampler(String name, int capacity) {
+        FrameSizes sizes = new FrameSizes(capacity);
+        return new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(128),
+                task -> new SamplerThread(task, name, sizes));
+    }
+
+    /** Each single-threaded worker owns a separate cache for one compression level. */
+    private static final class FrameSizes {
+        private final int capacity;
+        FrameSizes(int capacity) { this.capacity = capacity; }
+
+        private final Map<ByteBuffer, Integer> sizes = new LinkedHashMap<ByteBuffer, Integer>(256, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<ByteBuffer, Integer> eldest) {
+                return size() > capacity;
+            }
+        };
+        private MessageDigest digest;
+
+        ByteBuffer key(byte[] data) {
+            if (digest == null) {
+                try {
+                    digest = MessageDigest.getInstance("SHA-256");
+                } catch (NoSuchAlgorithmException unavailable) {
+                    return null;
+                }
+            }
+            return ByteBuffer.wrap(digest.digest(data));
+        }
+    }
+
+    private static final class SamplerThread extends Thread {
+        private final FrameSizes sizes;
+        private Deflater deflater;
+        private byte[] scratch;
+
+        SamplerThread(Runnable target, String name, FrameSizes sizes) {
+            super(target, name);
+            this.sizes = sizes;
+            setDaemon(true);
+        }
+
+        @Override public void run() {
+            scratch = new byte[8192];
+            deflater = new Deflater();
+            try {
+                super.run();
+            } finally {
+                deflater.end();
+            }
+        }
+    }
 
     private final class Ratio {
         private int packets;
@@ -35,11 +93,25 @@ final class VanillaTraffic {
         private Map<AtomicLong, Long> waitingBatches;
 
         // Event loop only. Randomize within each group to avoid following a periodic packet pattern.
-        boolean shouldSample() {
+        boolean shouldSample(boolean chunk) {
             int index = packets++ - 2;
             if (index < 0) return true;
-            if (index % 8 == 0) sampleIndex = ThreadLocalRandom.current().nextInt(8);
-            return index % 8 == sampleIndex;
+            // Weight the first terrain batches more heavily without doubling steady-state work.
+            int stride = chunk && index < 256 ? 2 : 8;
+            if (index % stride == 0) sampleIndex = ThreadLocalRandom.current().nextInt(stride);
+            return index % stride == sampleIndex;
+        }
+
+        Semaphore reserve(String type, int length) {
+            if ("custom_payload".equals(type) && length >= LARGE_PAYLOAD) {
+                // Even equal-sized fragments of the same message can compress very differently.
+                if (PAYLOAD_BUDGET.tryAcquire(length)) return PAYLOAD_BUDGET;
+                // Try the ordinary queue once for a channel/size with no estimate yet.
+                if (submitted) return null;
+            } else if (!shouldSample("level_chunk_with_light".equals(type))) {
+                return null;
+            }
+            return COPY_BUDGET.tryAcquire(length) ? COPY_BUDGET : null;
         }
 
         long estimate(int length, AtomicLong group) {
@@ -87,14 +159,20 @@ final class VanillaTraffic {
     }
 
     private final Map<String, Ratio> ratios = new HashMap<>();
+    private final PayloadRatios payloadRatios = new PayloadRatios();
     private final AtomicLong total = new AtomicLong();
     private final AtomicInteger pending = new AtomicInteger();
     private final Executor worker;
+    private final Executor payloadWorker;
     private final VanillaSegments segments;
+    private final boolean serverOutbound;
     private boolean compression;
+    private boolean initialSync;
+    private long syncStart;
+    private PayloadRatios syncRatios;
 
     VanillaTraffic() {
-        this(WORKER);
+        this(WORKER, PAYLOAD_WORKER, null, false);
     }
 
     VanillaTraffic(Executor worker) {
@@ -102,12 +180,22 @@ final class VanillaTraffic {
     }
 
     VanillaTraffic(VanillaSegments segments) {
-        this(WORKER, segments);
+        this(segments, false);
+    }
+
+    VanillaTraffic(VanillaSegments segments, boolean serverOutbound) {
+        this(WORKER, PAYLOAD_WORKER, segments, serverOutbound);
     }
 
     VanillaTraffic(Executor worker, VanillaSegments segments) {
+        this(worker, worker, segments, false);
+    }
+
+    private VanillaTraffic(Executor worker, Executor payloadWorker, VanillaSegments segments, boolean serverOutbound) {
         this.worker = worker;
+        this.payloadWorker = payloadWorker;
         this.segments = segments;
+        this.serverOutbound = serverOutbound;
     }
 
     long bytes() {
@@ -122,6 +210,8 @@ final class VanillaTraffic {
         if (!compression && clientbound) {
             // Vanilla sends the threshold just before login success. Keel suppresses that packet.
             count(4, null);
+            initialSync = true;
+            syncStart = System.nanoTime();
         }
         compression = true;
     }
@@ -132,52 +222,111 @@ final class VanillaTraffic {
     }
 
     void record(String type, ByteBuf buf, int index, int length) {
+        record(type, buf, index, length, null);
+    }
+
+    private final class PayloadRatios {
+        private final Map<String, Ratio> channels = new HashMap<>();
+        private final Ratio[] otherPayloads = new Ratio[Integer.SIZE];
+
+        Ratio get(String channel, int length) {
+            // Split by powers of two even for unrecognized channels. A tiny control message
+            // is a poor predictor of a multi-megabyte registry fragment on the same channel.
+            int bucket = Integer.numberOfLeadingZeros(length);
+            if (channel != null) {
+                String key = bucket + ":" + channel;
+                Ratio ratio = channels.get(key);
+                if (ratio != null) return ratio;
+                if (channels.size() < MAX_PAYLOAD_RATIOS) {
+                    ratio = new Ratio();
+                    channels.put(key, ratio);
+                    return ratio;
+                }
+            }
+            if (otherPayloads[bucket] == null) otherPayloads[bucket] = new Ratio();
+            return otherPayloads[bucket];
+        }
+    }
+
+    void record(String type, ByteBuf buf, int index, int length, String channel) {
+        if (initialSync && ("level_chunk_with_light".equals(type) || "bulk_chunk".equals(type)
+                || System.nanoTime() - syncStart >= TimeUnit.SECONDS.toNanos(30))) {
+            initialSync = false;
+            syncRatios = null;
+        }
         AtomicLong group = segments == null ? null : segments.begin(type);
-        if (!compression || length < 256) {
+        if (!compression || length < THRESHOLD) {
             int body = length + (compression ? 1 : 0);
             count(body + varIntSize(body), group);
             return;
         }
 
-        Ratio ratio = ratios.computeIfAbsent(type, key -> new Ratio());
-        if (!ratio.shouldSample() || !COPY_BUDGET.tryAcquire(length)) {
+        boolean payload = "custom_payload".equals(type);
+        boolean fast = initialSync && payload && length >= FAST_SYNC_BYTES;
+        // Keep late sync results separate from the default compression ratios used during play.
+        if (fast && syncRatios == null) syncRatios = new PayloadRatios();
+        Ratio ratio = payload ? (fast ? syncRatios : payloadRatios).get(channel, length)
+                : ratios.computeIfAbsent(type, key -> new Ratio());
+        Semaphore budget = ratio.reserve(type, length);
+        if (budget == null) {
             count(ratio.estimate(length, group), group);
             return;
         }
         // Only samples need a copy and a queue slot. Never retain a Netty buffer.
+        boolean accepted = false;
         pending.incrementAndGet();
         try {
             byte[] copy = new byte[length];
             buf.getBytes(index, copy);
-            worker.execute(() -> {
+            // Only the payload worker caches level 5. Its overflow can run on the terrain worker.
+            boolean cacheable = budget == PAYLOAD_BUDGET ? fast
+                    : serverOutbound && "level_chunk_with_light".equals(type);
+            (budget == PAYLOAD_BUDGET ? payloadWorker : worker).execute(() -> {
                 try {
-                    total.addAndGet(ratio.observe(length, compressedFrameSize(copy), group));
+                    total.addAndGet(ratio.observe(length, compressedFrameSize(copy, fast, cacheable), group));
                 } finally {
                     pending.decrementAndGet();
-                    COPY_BUDGET.release(length);
+                    budget.release(length);
                 }
             });
+            accepted = true;
             ratio.submitted = true;
         } catch (RejectedExecutionException busy) {
-            pending.decrementAndGet();
-            COPY_BUDGET.release(length);
             count(ratio.estimate(length, group), group);
+        } finally {
+            if (!accepted) {
+                pending.decrementAndGet();
+                budget.release(length);
+            }
         }
     }
 
-    private static int compressedFrameSize(byte[] data) {
-        Deflater deflater = new Deflater();
+    private static int compressedFrameSize(byte[] data, boolean fast, boolean cacheable) {
+        Thread current = Thread.currentThread();
+        SamplerThread sampler = current instanceof SamplerThread ? (SamplerThread) current : null;
+        FrameSizes cache = cacheable && sampler != null ? sampler.sizes : null;
+        ByteBuffer key = cache == null ? null : cache.key(data);
+        if (key != null) {
+            Integer bytes = cache.sizes.get(key);
+            if (bytes != null) return bytes;
+        }
+        Deflater deflater = sampler == null ? new Deflater() : sampler.deflater;
         try {
+            deflater.setLevel(fast ? 5 : Deflater.DEFAULT_COMPRESSION);
             deflater.setInput(data);
             deflater.finish();
-            byte[] scratch = new byte[8192];
+            byte[] scratch = sampler == null ? new byte[8192] : sampler.scratch;
             int body = varIntSize(data.length);
             while (!deflater.finished()) {
                 body += deflater.deflate(scratch);
             }
-            return body + varIntSize(body);
+            int framed = body + varIntSize(body);
+            if (key != null) cache.sizes.put(key, framed);
+            return framed;
         } finally {
-            deflater.end();
+            // Reset even on failure. Each frame starts with an empty dictionary.
+            if (sampler == null) deflater.end();
+            else deflater.reset();
         }
     }
 

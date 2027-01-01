@@ -10,7 +10,7 @@
 
 - **Saves bandwidth.** Keel compresses repeated machine and entity updates across packets and reuses cached terrain when you return.
 - **Loads nearby chunks first.** The server prioritizes the terrain around you while keeping your view distance and game rules intact.
-- **Recovers from short outages.** On QUIC, Keel tries to restore the same session so you can keep playing without logging in again.
+- **Recovers from short outages.** QUIC and Keel TCP (Minecraft 1.17 and later) can restore the same session without a new login.
 
 ## Benchmarks
 
@@ -60,7 +60,7 @@ Keel does not translate between Minecraft versions. Check the release notes for 
 
 ## In-game traffic
 
-Press **F3 + K** to toggle the traffic HUD. Rates are five-second averages. Totals start when you connect. Opening the F3 debug screen temporarily hides the HUD.
+Press **F3 + K** once for a compact summary, again for the detailed comparison and a third time to hide the HUD. Rates are five-second averages. Session totals carry across modes. Opening the F3 debug screen temporarily hides the HUD.
 
 - **Stream** shows bytes after compression and framing. This is the measure used in the ATM10 comparison above.
 - **Network total** estimates IP traffic in both directions. Personal savings equal the estimated vanilla TCP total minus the current network total. UDP payload already includes the QUIC stream, so adding the two would count it twice. [How the estimates work](docs/measurement.md#personal-network-estimates)
@@ -79,7 +79,7 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 **Why does the traffic HUD show Vanilla TCP?** The connection is using standard Minecraft networking. Check that both sides have Keel, then ask a server operator to run `/keel status` to check the native library and ports. [Troubleshooting](docs/configuration.md#troubleshooting)
 
-**Is my player safe during an outage?** You can still take damage. By default, QUIC tries to restore the session for up to 15 seconds after a timeout or reset. Quitting, kicks and server restarts end the session.
+**Is my player safe during an outage?** You can still take damage. By default, Keel tries to restore the session for up to 15 seconds after detecting a timeout or reset. Both endpoints must support [recovery](docs/architecture.md#session-recovery). Quitting, kicks and server restarts end the session.
 
 **Can I configure Keel in game?** Run `/keel gui` on any supported version to edit client settings. With Keel on both ends, dedicated server operators also get a server tab. [Permissions and when changes take effect](docs/configuration.md#in-game-settings)
 

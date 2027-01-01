@@ -23,12 +23,16 @@ Batch feedback and acknowledgement timings are unavailable before 1.20.2.
 
 ## Live statistics
 
-Press **F3 + K** after joining to toggle the traffic HUD. The first row shows
-the active connection. The personal section refreshes once a second and shows
+Press **F3 + K** once for a compact summary, again for the detailed comparison
+and a third time to hide the HUD. The summary shows the connection, session
+duration and total bandwidth. When a vanilla estimate is available, the
+percentage beside Mbps compares recent rates and the percentage beside
+saved or extra bytes compares session totals. QUIC also
+shows latency and packet loss. The personal section refreshes once a second and shows
 a rolling five-second rate. Session totals include traffic while hidden. You can
 rebind `K` under Miscellaneous, or under Debug on 1.21.11 through 26.4.1.
 
-The first table compares the measured stream with an [estimated vanilla
+In detailed mode, the first table compares the measured stream with an [estimated vanilla
 stream](#checking-the-hud-estimate). Download and upload rates use binary
 units such as KiB/s. Bandwidth combines both directions in decimal Mbps.
 The last three rows of this table show session totals. Vanilla TCP shows
@@ -98,10 +102,10 @@ including `status`, require level 4.
 
 On [all supported builds](support.md), a LAN host reads the integrated server's
 immutable snapshot after opening the world to LAN. The server samples once per second. The host sees
-only the server table because the local connection has no network traffic.
+the server summary or the full server table because the local connection has no network traffic.
 This requires no subscription or extra packets. Remote permissions still apply.
 
-Remote operators see a second section on any Keel TCP or QUIC connection that
+In detailed mode, remote operators see a second section on any Keel TCP or QUIC connection that
 negotiated the feed. They need an entry in the server's OP list. Enabling commands
 for all LAN guests does not grant access. If the section is missing, check the
 transport in the first row, confirm both peers have the feature and check the OP list.
@@ -119,7 +123,7 @@ savings from the combined byte totals, so busy connections carry more weight.
 
 The server checks permissions once per second. Only subscribed operators
 receive snapshots, initially on the next check and then about every five
-seconds. Closing the HUD stops updates. Revoking OP clears the section on
+seconds. Leaving detailed mode stops updates. Revoking OP clears the section on
 the next check when the channel is writable. Including the packet ID, a toggle
 uses 6 bytes, a snapshot 61 and a revocation 5. With the one-byte length these
 become 7, 62 and 6 bytes before stream encoding, independent of player count.
@@ -192,13 +196,38 @@ Minecraft version.
   comparisons. To validate a client trace, compare inflated bytes, masks,
   coordinates and the sky flag.
 - **1.12.2 and later.** The estimate assumes a 256-byte Minecraft compression
-  threshold. The sampler counts smaller packets with their headers. For each
-  packet type and direction, it tries to compress the first two eligible
-  packets, then one random packet per group of eight. A moving compression
-  ratio estimates the rest. Different mods can share the same packet type
-  while sending data that compresses very differently. Large login payloads
-  can therefore skew the session total long after the live rate settles.
-  Custom compression thresholds and framing can also shift the baseline.
+  threshold. Keel counts smaller packets with their headers. For each packet
+  type and direction, it samples the first two eligible packets, then one
+  random packet per group of eight. For chunk packets that include lighting,
+  it samples one per pair for the next 256 packets before switching to one
+  per group of eight.
+
+For outgoing server chunks with lighting, the background worker caches
+the vanilla frame sizes of up to 512 sampled packets by SHA-256 digest.
+Players receiving identical terrain can share a result. Changes to the
+packet, including lighting or block entities, require a new estimate.
+The cache stores no packet contents and does not change the sampling rate.
+
+Keel groups compressed custom payloads by channel and size range. It tracks
+up to 128 combinations per direction and groups the rest by size alone.
+For custom payloads of 8 KiB or more, a separate background worker tries
+to compress each packet. Across all connections, Keel limits outstanding
+packet copies to 16 MiB for the large payload worker and 4 MiB for the
+ordinary worker. A new payload group can use the ordinary worker for its
+first sample.
+
+During initial sync, the sampler uses zlib level 5 for clientbound custom
+payloads of at least 64 KiB. This ends at the first terrain packet or after
+30 seconds, whichever comes first. The payload worker caches up to 256
+compressed sizes by SHA-256 digest in memory for repeat joins. It keeps no
+packet contents in the cache. Play uses separate ratios and the default
+compression level. The initial estimate still contributes to session totals.
+
+Unsampled packets use a moving compression ratio. If the sampler cannot
+queue a group's first sample, Keel falls back to the packet length.
+Login bursts, differences in packet contents, custom compression thresholds
+and framing can still affect the estimate. Background results can arrive
+after the HUD refreshes.
 
 Use the following procedure to measure stream savings without recording packet
 contents. For IP traffic, collect independent network counters for both runs.
@@ -269,7 +298,16 @@ Restart the proxy between trials. Run with `--help` for directional options.
 
 ### Recovery and migration
 
-Add `--blackout 17s --blackout-every 26s` and join before the first interruption.
+For Keel TCP, run `./gradlew :java:netty:test --tests '*TcpGameChannelTest'`
+to exercise repeated recovery, expiry and intentional disconnects on loopback.
+Compare a fresh connection with `tcp.resumeGraceSeconds=0` against a fresh
+one with recovery enabled on both peers. Count the initial login, the
+uninterrupted stream and the recovered stream separately. A successful
+replacement adds TLS setup and replay bytes, then TLS record overhead.
+The stream counters exclude TCP/IP headers, kernel retransmissions and
+failed replacement handshakes.
+
+For QUIC, add `--blackout 17s --blackout-every 26s` and join before the first interruption.
 Look for `recovering` and then `resumed 1` in `/keel stats`. A successful recovery
 preserves the connection age, produces a single login and delivers queued messages once.
 RTT and MTU describe the current path. Transport counters sum attached paths.

@@ -6,6 +6,9 @@ import java.lang.ref.WeakReference;
 
 /** One client-side set of rolling samples. Never retain a disconnected channel. */
 public final class TrafficMonitor {
+    public enum Mode { OFF, COMPACT, DETAILED }
+
+    private Mode mode;
     private final TrafficTable table = new TrafficTable();
     private WeakReference<ConnectionMetrics> session = new WeakReference<>(null);
     private TrafficWindow rx, tx, vanillaRx, vanillaTx, udpRx, udpTx;
@@ -13,6 +16,22 @@ public final class TrafficMonitor {
     private QuicStats path;
     private long nextSample, nextPath, resumptions, restoredUntil;
     private boolean local, recovering;
+
+    public TrafficMonitor() { this(Mode.OFF); }
+
+    public TrafficMonitor(Mode mode) { this.mode = mode; }
+
+    public Mode mode() { return mode; }
+
+    /** Only invalidate the layout. Rates and totals span all three modes. */
+    public void cycleMode() {
+        switch (mode) {
+            case OFF: mode = Mode.COMPACT; break;
+            case COMPACT: mode = Mode.DETAILED; break;
+            case DETAILED: mode = Mode.OFF; break;
+        }
+        table.clear();
+    }
 
     public TrafficTable table() { return table; }
 
@@ -34,10 +53,12 @@ public final class TrafficMonitor {
         if (metrics != null && (now >= nextPath || now >= nextSample)) {
             nextPath = now + 250;
             path = metrics.quicStats();
-            recovering = path != null && path.recovering();
-            if (path == null || recovering) restoredUntil = 0;
-            else if (path.resumptions() > resumptions) restoredUntil = now + 2000;
-            if (path != null) resumptions = path.resumptions();
+            TcpStatus tcp = metrics.tcpStatus();
+            recovering = path != null ? path.recovering() : tcp != null && tcp.recovering();
+            long count = path != null ? path.resumptions() : tcp != null ? tcp.resumptions() : 0;
+            if (recovering) restoredUntil = 0;
+            else if (count > resumptions) restoredUntil = now + 2000;
+            resumptions = count;
         }
         if (now < nextSample) return;
         nextSample = now + 1000;
@@ -74,13 +95,16 @@ public final class TrafficMonitor {
 
     public void layout(TrafficTable.Labels labels, ConnectionMetrics metrics, ServerTraffic.Snapshot server) {
         table.clear();
+        if (mode == Mode.OFF) return;
         if (metrics != null) {
             table.layout(labels, metrics, path, rx, tx, vanillaRx, vanillaTx,
-                    udpRx.rate() + udpTx.rate(), udpRx.bytes() + udpTx.bytes(), network, vanillaNetwork);
+                    udpRx.rate() + udpTx.rate(), udpRx.bytes() + udpTx.bytes(), network, vanillaNetwork,
+                    mode == Mode.COMPACT);
+            if (mode == Mode.COMPACT) return;
         } else if (server == null || !local) {
             table.message("Keel: " + labels.get(local ? "keel.traffic.local" : "keel.traffic.waiting"));
             return;
         }
-        if (server != null) table.server(labels, server);
+        if (server != null) table.server(labels, server, mode == Mode.COMPACT);
     }
 }

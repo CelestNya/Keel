@@ -319,8 +319,16 @@ class QuicChannelTest {
                 TrafficMonitor monitor = new TrafficMonitor();
                 ConnectionMetrics metrics = ConnectionMetrics.of(client);
                 monitor.sample(metrics, false, 1000);
+                monitor.cycleMode();
                 monitor.layout((key, args) -> key, metrics);
                 TrafficTable table = monitor.table();
+                assertEquals("Keel (QUIC)", table.row(0).cell(0));
+                assertEquals("keel.traffic.latency", table.row(1).cell(0));
+                assertEquals("keel.traffic.loss", table.row(1).cell(1));
+                assertEquals("keel.traffic.network_bandwidth", table.row(2).cell(0));
+                assertTrue(table.size() <= 4);
+                monitor.cycleMode();
+                monitor.layout((key, args) -> key, metrics);
                 assertEquals("keel.traffic.udp", table.row(9).cell(0));
                 assertEquals("QUIC", table.row(10).cell(2));
                 assertEquals("keel.traffic.network_total", table.row(14).cell(0));

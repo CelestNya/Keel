@@ -25,9 +25,9 @@ abstract class ConnectionMixin {
         var config = KeelMod.clientConfig();
         //? if neofml && =1.21.1 {
         /*if (config.quicEnabled() && dev.keel.mc.neoforge.SableCompat.reservesPort(config.quicPort(), port)) {
-            return tcp.connect(address, port);
+            return FallbackConnector.connectTcp(tcp, address, port, config);
         }
         *///?}
-        return FallbackConnector.connect(tcp, address, port, config);
+        return FallbackConnector.connectGame(tcp, address, port, config);
     }
 }

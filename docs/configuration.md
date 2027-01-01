@@ -49,7 +49,7 @@ discard changes.
 |---|---|
 | Immediate | Server chunk scheduling updates on the next scheduling pass. Editing server recording settings starts fresh captures or stops recording according to the automatic recording switch. |
 | Next connection | Local client settings and server negotiation settings apply to new connections. Existing streams keep their negotiated parameters. |
-| On restart | Server QUIC listener settings, terrain delta history and the public channel list keep their running values until restart. Hover over a pending option to see its running value. Restart the game for a LAN host. |
+| On restart | Server QUIC listener settings, the TCP recovery deadline, terrain delta history and the public channel list keep their running values until restart. Hover over a pending option to see its running value. Restart the game for a LAN host. |
 
 The server checks permissions again on save. If another operator saved first,
 reopen the screen to get the current values. After manual edits to the file,
@@ -65,7 +65,7 @@ restart the affected process before saving through the editor.
 | Use Simple Voice Chat on a LAN world | Leave `quic.port=0`. On modern builds, when QUIC owns the LAN port, Keel keeps the existing voice socket open. Simple Voice Chat tells joining clients which UDP port to use. |
 | Use a proxy that parses Minecraft packets | Unless the proxy explicitly supports Keel, set `quic.enabled=false` and `tcp.enabled=false` to use vanilla TCP. |
 | Keep caching in memory only | On the client set `chunkCache.persistent=false` and leave `payloadCache.channels=` empty. |
-| Reduce per-connection memory | Disable `chunkCache.retention` to lower the terrain dictionary limit, or `chunkCache.enabled` to turn it off. `quic.resumeGraceSeconds=0` also removes local replay storage and disables recovery. |
+| Reduce per-connection memory | Disable `chunkCache.retention` to lower the terrain dictionary limit, or `chunkCache.enabled` to turn it off. Set `quic.resumeGraceSeconds=0` and `tcp.resumeGraceSeconds=0` to disable recovery and its replay storage. |
 
 On a LAN host, `/keel status` shows the separate voice port if Keel prevented
 a port conflict. Allow that UDP port through the host firewall if needed.
@@ -100,6 +100,7 @@ server keep their existing length checks.
 | `quic.enabled` | `true` | Listen for QUIC on the server or attempt it on the client. |
 | `quic.port` | `0` | Follow the TCP port number, or specify a UDP port from 1 to 65535. |
 | `tcp.enabled` | `true` | Negotiate Keel TCP during login. Disabling it leaves the vanilla TCP listener open. |
+| `tcp.resumeGraceSeconds` | `15` | Local Keel TCP recovery deadline after detecting an interruption, 0–15 seconds. Requires both endpoints on Minecraft 1.17 or later. Zero disables the feature. |
 | `connect.tcpDelayMillis` | `250` | Client head start for QUIC, 0–30000 ms. Zero starts both together except on 1.7.10. An early QUIC failure starts TCP immediately. |
 | `connect.quicTimeoutMillis` | `1500` | Client deadline for QUIC plus Keel negotiation, 100–30000 ms. |
 | `quic.congestion` | `bbr` | Outgoing congestion controller: `bbr`, `cubic` or `newreno`. |
@@ -116,6 +117,12 @@ The normal QUIC idle timeout is 8 seconds. Recovery needs both endpoints to reta
 the session and can replay up to 2 MiB per direction. Game timeouts and queue limits
 still apply. The active connection can migrate within one IP family. See
 [session recovery](architecture.md#session-recovery) for limits.
+
+Keel TCP uses the existing TCP port. A forwarding service must pass raw
+bytes through to the same running server. A proxy that ends the connection
+with a clean FIN or requires a Minecraft handshake on each new socket can
+prevent recovery. Each endpoint can retain up to 2 MiB of outgoing stream
+data. Replacement sockets use mutual TLS for the rest of that login.
 
 ## Compression and terrain
 
