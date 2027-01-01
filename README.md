@@ -83,6 +83,8 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 **Can I configure Keel in game?** Run `/keel gui` on any supported version to edit client settings. With Keel on both ends, dedicated server operators also get a server tab. [Permissions and when changes take effect](docs/configuration.md#in-game-settings)
 
+**Does BBR work on TCP?** The [shared controller](docs/configuration.md#connection-settings) defaults to BBR for QUIC and Keel TCP. TCP keeps the system setting when the native Linux transport or selected algorithm is unavailable. Search for `BBR` in `/keel gui`.
+
 **Where are the settings?** After the first launch, edit `config/keel.properties` and restart that client or server. Keep [`online-mode=true`](docs/protocol.md#security) on public servers. Terrain caching is on by default and clients can send cache identifiers to the server. [Storage and privacy](docs/configuration.md#storage-and-privacy)
 
 ## More documentation

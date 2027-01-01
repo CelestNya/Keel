@@ -83,6 +83,8 @@ Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验�
 
 **能在游戏里改配置吗？** 所有支持的版本都能用 `/keel gui` 打开客户端设置。双端安装 Keel 后，独立服务器的管理员还能切换到服务器设置。可以搜索配置名称或配置键，悬停查看说明和默认值。[权限与生效时间](docs/configuration.md#in-game-settings)
 
+**TCP 也能用 BBR 吗？** QUIC 和 Keel TCP 共用[拥塞控制算法](docs/configuration.md#connection-settings)，默认选择 BBR。在 `/keel gui` 里搜索 `BBR` 即可切换。TCP 需要支持该算法的 Linux 原生网络环境，否则沿用系统设置。
+
 **配置文件在哪？** 首次启动后编辑 `config/keel.properties`，重启对应端生效。公网服务器请保持 [`online-mode=true`](docs/protocol.md#security)。地形缓存默认开启，客户端可能向服务器发送缓存标识。[缓存与隐私](docs/configuration.md#storage-and-privacy)
 
 ## 更多文档

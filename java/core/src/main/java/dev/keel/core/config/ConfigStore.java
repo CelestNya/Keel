@@ -44,6 +44,7 @@ public final class ConfigStore {
         KeelConfig runtime = server.with(active);
         Properties properties = new Properties();
         properties.load(new ByteArrayInputStream(disk));
+        KeelConfig.migrate(properties);
         edits.keySet().forEach(option -> properties.setProperty(option.key, next.value(option)));
         Path temp = Files.createTempFile(file.getParent(), "keel-", ".tmp");
         try {

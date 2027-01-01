@@ -19,6 +19,24 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConfigStoreTest {
     @TempDir Path directory;
 
+    @Test void migrateLegacyControllerOnSaveAndPreferTheSharedKey() throws Exception {
+        Path file = directory.resolve("keel.properties");
+        for (boolean both : new boolean[]{false, true}) {
+            Files.write(file, Arrays.asList("quic.congestion=cubic", "mod.other=keep",
+                    both ? "network.congestion=newreno" : ""));
+            ConfigStore store = new ConfigStore(file);
+            String expected = both ? "newreno" : "cubic";
+            assertEquals(expected, store.saved().congestion());
+            store.save(0, CLIENT, false, Collections.singletonMap(PORT, "25566"));
+            assertTrue(Files.readAllLines(file).contains("network.congestion=" + expected));
+            assertTrue(Files.readAllLines(file).contains("mod.other=keep"));
+            assertFalse(Files.readAllLines(file).stream().anyMatch(s -> s.startsWith("quic.congestion=")));
+            store.save(1, CLIENT, false, Collections.singletonMap(CONGESTION, "BBR"));
+            assertEquals("bbr", KeelConfig.load(file).congestion());
+            assertEquals(expected, store.server().congestion());
+        }
+    }
+
     @Test void allOptionsRoundTripWithBoundsAndExplicitScopes() throws Exception {
         Path file = directory.resolve("keel.properties");
         ConfigStore store = new ConfigStore(file);

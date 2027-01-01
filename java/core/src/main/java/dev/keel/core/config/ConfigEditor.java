@@ -20,6 +20,11 @@ public final class ConfigEditor {
         String get(String key, Object... args);
     }
 
+    // Display order is independent of the stable config_v1 wire IDs.
+    private static final List<ConfigOption> NETWORK_ORDER = Arrays.asList(
+            ConfigOption.QUIC, ConfigOption.TCP, ConfigOption.CONGESTION, ConfigOption.PORT,
+            ConfigOption.GRACE, ConfigOption.TCP_GRACE, ConfigOption.DELAY, ConfigOption.TIMEOUT, ConfigOption.BATCH);
+
     private final ConfigService local;
     private final Labels labels;
     private final Map<ConfigOption, String> edits = new EnumMap<>(ConfigOption.class);
@@ -105,10 +110,18 @@ public final class ConfigEditor {
         for (ConfigOption key : original.values.keySet()) {
             String name = id(key.group);
             if (!group.equals("all") && !group.equals(name)) continue;
-            if (needle.isEmpty() || (text(key.key) + " " + key.key + " " + text(name))
-                    .toLowerCase(Locale.ROOT).contains(needle)) matches.add(key);
+            if (needle.isEmpty()) {
+                matches.add(key);
+                continue;
+            }
+            String keywords = text(key.key) + " " + key.key + " " + text(name);
+            if (key == ConfigOption.CONGESTION) {
+                keywords += " quic.congestion tcp " + String.join(" ", choices(key));
+            }
+            if (keywords.toLowerCase(Locale.ROOT).contains(needle)) matches.add(key);
         }
-        matches.sort(Comparator.comparing(key -> key.group));
+        matches.sort(Comparator.comparing((ConfigOption key) -> key.group)
+                .thenComparingInt(key -> key.group == ConfigOption.Group.NETWORK ? NETWORK_ORDER.indexOf(key) : 0));
     }
 
     public void edit(ConfigOption key, String value) {
@@ -194,7 +207,40 @@ public final class ConfigEditor {
     public String timing(ConfigOption key) { return text(pending(key) ? "pending" : id(apply(key))); }
 
     public String detail(ConfigOption key) {
-        return timing(key) + (key.kind == ConfigOption.Kind.INTEGER ? "  ·  " + key.min + "–" + key.max : "");
+        String timing = timing(key);
+        if (key == ConfigOption.CONGESTION) return "QUIC + TCP · " + timing;
+        if (pending(key) || invalid(key)) return timing;
+        // Keep dependent values editable so users can prepare changes before enabling a transport.
+        switch (key) {
+            case PORT: case GRACE: case BATCH: case DELAY: case TIMEOUT:
+                if ("false".equals(value(ConfigOption.QUIC))) return text("requires_quic");
+                break;
+            case TCP_GRACE:
+                if ("false".equals(value(ConfigOption.TCP))) return text("requires_tcp");
+                break;
+            default: break;
+        }
+        switch (key) {
+            case PORT:
+                if ("0".equals(value(key))) return text("game_port") + " · " + timing;
+                break;
+            case GRACE:
+            case TCP_GRACE:
+                if ("0".equals(value(key))) return text("off") + " · " + timing;
+                break;
+            case WINDOW:
+            case PEER_WINDOW:
+                try {
+                    int exponent = Integer.parseInt(value(key).trim());
+                    if (exponent < key.min || exponent > key.max) return timing;
+                    int kib = 1 << (exponent - 10);
+                    return (kib < 1024 ? kib + " KiB" : kib / 1024 + " MiB") + " · " + timing;
+                } catch (IllegalArgumentException incomplete) {
+                    return timing;
+                }
+            default: break;
+        }
+        return timing + (key.kind == ConfigOption.Kind.INTEGER ? "  ·  " + key.min + "–" + key.max : "");
     }
 
     public static int inputLength(ConfigOption key) { return key.kind == ConfigOption.Kind.LIST ? key.max : 11; }
@@ -210,7 +256,7 @@ public final class ConfigEditor {
     public String show(ConfigOption option, String value) {
         switch (option.kind) {
             case FLAG: return text(Boolean.parseBoolean(value) ? "on" : "off");
-            case CONTROLLER: return value.equals("newreno") ? "NewReno" : value.toUpperCase(Locale.ROOT);
+            case CONTROLLER: return text("controller." + id(CongestionControl.fromName(value)));
             case LIST: return value.isEmpty() ? text("empty") : value.length() > 80 ? value.substring(0, 77) + "..." : value;
             default: return value;
         }

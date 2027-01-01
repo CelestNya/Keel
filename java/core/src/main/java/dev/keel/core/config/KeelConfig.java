@@ -54,6 +54,7 @@ public final class KeelConfig {
     private final Map<ConfigOption, String> values = new EnumMap<>(ConfigOption.class);
 
     private KeelConfig(Properties properties) {
+        migrate(properties);
         for (ConfigOption option : ConfigOption.values()) {
             values.put(option, option.read(properties.getProperty(option.key)));
         }
@@ -88,6 +89,12 @@ public final class KeelConfig {
         String list = value(ConfigOption.CHANNELS);
         if (!list.isEmpty()) Collections.addAll(channels, list.split(","));
         publicChannels = Collections.unmodifiableSet(channels);
+    }
+
+    // Only persist the migration on a normal save. An explicit shared choice takes precedence.
+    static void migrate(Properties properties) {
+        Object old = properties.remove("quic.congestion");
+        if (old != null) properties.putIfAbsent(ConfigOption.CONGESTION.key, old);
     }
 
     /** Raw preference, including options currently disabled by a parent switch. */

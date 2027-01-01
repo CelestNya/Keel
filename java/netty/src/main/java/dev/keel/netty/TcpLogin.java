@@ -1,5 +1,6 @@
 package dev.keel.netty;
 
+import dev.keel.core.config.CongestionControl;
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.nativeio.NativeLibrary;
 import dev.keel.core.nativeio.NativeSession;
@@ -148,7 +149,7 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
                 throw error;
             }
             send(channel, hello.writerIndex(prefix + size));
-            TcpStream.install(channel, session, server);
+            TcpStream.install(channel, session, server, CongestionControl.fromName(config.congestion()));
             if (server) waiting.complete(null);
         } catch (Exception error) {
             channel.close();

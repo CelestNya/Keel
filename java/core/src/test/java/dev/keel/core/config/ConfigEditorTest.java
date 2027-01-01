@@ -44,6 +44,27 @@ class ConfigEditorTest {
         assertEquals(CLIENT, open(local, false, null).scope());
     }
 
+    @Test void sharedControllerHasOneStableRowEvenWithQuicOff() throws IOException {
+        ConfigEditor editor = open(service("client"), false, null);
+        assertEquals(3, CONGESTION.ordinal());
+        assertEquals("bbr", editor.value(CONGESTION));
+        assertEquals(java.util.Arrays.asList(QUIC, TCP, CONGESTION), editor.matches().subList(0, 3));
+        assertTrue(editor.detail(PORT).contains("game_port"));
+        editor.edit(QUIC, "false");
+        assertTrue(editor.detail(PORT).contains("requires_quic"));
+        assertFalse(editor.detail(TCP_GRACE).contains("requires_quic"));
+        for (String query : new String[]{"BBR", "cubic", "NewReno", "quic.congestion", "network.congestion"}) {
+            editor.filter("network", query);
+            assertEquals(Collections.singletonList(CONGESTION), editor.matches());
+        }
+        assertTrue(editor.detail(CONGESTION).contains("QUIC + TCP"));
+        editor.edit(CONGESTION, "cubic");
+        editor.reset();
+        assertEquals("bbr", editor.value(CONGESTION));
+        assertEquals("false", editor.value(QUIC));
+        assertTrue(editor.detail(WINDOW).contains("4 MiB"));
+    }
+
     @Test void tcpRecoveryKeepsExistingWireIdsAndUsesTheListenerSnapshot() throws IOException {
         ConfigStore store = new ConfigStore(directory.resolve("server"));
         ConfigService server = new ConfigService(store, () -> fail("Unexpected trace change"));

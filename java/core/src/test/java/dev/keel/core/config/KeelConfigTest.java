@@ -91,7 +91,7 @@ class KeelConfigTest {
     void newAndMissingSettingsUseBbrAndExplicitChoicesSurvive(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("keel.properties");
         assertEquals("bbr", KeelConfig.load(file).congestion());
-        assertTrue(Files.readAllLines(file).contains("quic.congestion=bbr"));
+        assertTrue(Files.readAllLines(file).contains("network.congestion=bbr"));
         Files.write(file, new byte[0]);
         assertEquals("bbr", KeelConfig.load(file).congestion());
         for (String name : new String[]{"cubic", "BBR", "newreno"}) {

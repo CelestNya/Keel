@@ -1,5 +1,6 @@
 package dev.keel.netty;
 
+import dev.keel.core.config.CongestionControl;
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
@@ -25,9 +26,11 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
     private static final int HELLO = 0xfcffffff; // VarInt -4
     private final NativeSession session;
     private final boolean server;
+    private final CongestionControl congestion;
     private boolean ready;
 
-    private ForgeStream(NativeSession session, boolean server) {
+    private ForgeStream(NativeSession session, boolean server, CongestionControl congestion) {
+        this.congestion = congestion;
         this.session = session;
         this.server = server;
     }
@@ -49,7 +52,7 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 TerrainHistory history = TerrainHistory.of(channel.parent());
                 if (history != null) history.attach(channel);
             }
-            ForgeStream stream = new ForgeStream(session, server);
+            ForgeStream stream = new ForgeStream(session, server, CongestionControl.fromName(settings.congestion()));
             channel.pipeline().addAfter(after, "keel_forge", stream);
             // The client's REGISTER answer is still inside the Minecraft encoder.
             if (!server) channel.eventLoop().execute(() -> {
@@ -99,6 +102,7 @@ final class ForgeStream extends SimpleChannelInboundHandler<ByteBuf> {
                 if (server) sendHello(ctx.channel());
                 if (ctx.pipeline().get("decompress") != null) ctx.pipeline().remove("decompress");
                 ctx.pipeline().addAfter(ctx.name(), "keel_inner", new Packets());
+                TcpCongestion.apply(ctx.channel(), congestion);
                 KeelSession.activate(ctx.channel(), session.capabilities());
                 KeelSession.installPacketHandlers(ctx.channel(), server, "keel_inner");
                 ready = true;

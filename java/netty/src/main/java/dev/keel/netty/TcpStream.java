@@ -1,5 +1,6 @@
 package dev.keel.netty;
 
+import dev.keel.core.config.CongestionControl;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeException;
 import dev.keel.core.nativeio.NativeSession;
@@ -19,14 +20,17 @@ import java.nio.channels.ClosedChannelException;
 /** Keel frames contain the ordinary length-prefixed stream, inside the vanilla ciphers. */
 final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
     private final NativeSession session;
+    private final CongestionControl congestion;
     private boolean ready;
 
-    private TcpStream(NativeSession session) {
+    private TcpStream(NativeSession session, CongestionControl congestion) {
+        this.congestion = congestion;
         this.session = session;
     }
 
-    static void install(Channel channel, NativeSession session, boolean server) throws java.io.IOException {
-        TcpStream stream = new TcpStream(session);
+    static void install(Channel channel, NativeSession session, boolean server,
+                        CongestionControl congestion) throws java.io.IOException {
+        TcpStream stream = new TcpStream(session, congestion);
         channel.pipeline().addBefore("splitter", "keel_decode", stream);
         channel.pipeline().addBefore("prepender", "keel_encode", new Encoder(channel, session));
         channel.pipeline().addAfter("keel_encode", "keel_flush", new FlushConsolidationHandler(32, true));
@@ -34,6 +38,8 @@ final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
     }
 
     private void activate(Channel channel, boolean server) throws java.io.IOException {
+        if (channel instanceof TcpGameChannel) ((TcpGameChannel) channel).congestion(congestion);
+        else TcpCongestion.apply(channel, congestion);
         KeelSession.activate(channel, session.capabilities());
         KeelSession.installPacketHandlers(channel, server, "splitter");
         ready = true;

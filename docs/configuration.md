@@ -39,7 +39,10 @@ scroll the list and use the sliders for small ranges. All versions use the same
 configuration keys. A setting only affects features supported by that
 [game protocol](support.md#game-protocols).
 
-Filter by category or search by name or property key. Hover over a setting
+Filter by category or search by name or property key. Searching for BBR,
+CUBIC or NewReno finds the shared congestion control setting. Network settings
+show which transport to enable. You can edit them while it is off.
+Hover over a setting
 for its description and default. Reset a single row or all matching settings.
 Resets only change the draft. **Apply** validates and saves all edits on the
 current tab, including settings hidden by a filter. Cancel or press Esc to
@@ -49,7 +52,7 @@ discard changes.
 |---|---|
 | Immediate | Server chunk scheduling updates on the next scheduling pass. Editing server recording settings starts fresh captures or stops recording according to the automatic recording switch. |
 | Next connection | Local client settings and server negotiation settings apply to new connections. Existing streams keep their negotiated parameters. |
-| On restart | Server QUIC listener settings, the TCP recovery deadline, terrain delta history and the public channel list keep their running values until restart. Hover over a pending option to see its running value. Restart the game for a LAN host. |
+| On restart | Server QUIC listener settings, shared congestion control, the TCP recovery deadline, terrain delta history and the public channel list keep their running values until restart. Hover over a pending option to see its running value. Restart the game for a LAN host. |
 
 The server checks permissions again on save. If another operator saved first,
 reopen the screen to get the current values. After manual edits to the file,
@@ -103,9 +106,23 @@ server keep their existing length checks.
 | `tcp.resumeGraceSeconds` | `15` | Local Keel TCP recovery deadline after detecting an interruption, 0–15 seconds. Requires both endpoints on Minecraft 1.17 or later. Zero disables the feature. |
 | `connect.tcpDelayMillis` | `250` | Client head start for QUIC, 0–30000 ms. Zero starts both together except on 1.7.10. An early QUIC failure starts TCP immediately. |
 | `connect.quicTimeoutMillis` | `1500` | Client deadline for QUIC plus Keel negotiation, 100–30000 ms. |
-| `quic.congestion` | `bbr` | Outgoing congestion controller: `bbr`, `cubic` or `newreno`. |
+| `network.congestion` | `bbr` | Outgoing controller for QUIC and Keel TCP. Select `bbr`, `cubic` or `newreno`. |
 | `quic.resumeGraceSeconds` | `15` | Local recovery deadline after a QUIC timeout or reset, 0–15 seconds. |
 | `quic.batchSmallWrites` | `true` | Server only, Netty 4.1 and later. Group small QUIC updates after the first chunk to reduce datagram overhead. Set to `false` to remove the extra wait. |
+
+**Congestion control.** Each endpoint chooses its own outgoing algorithm.
+For example, the server controls chunk downloads. The client controls uploads.
+A server change takes effect on restart. A client change applies on the next
+connection. An existing `quic.congestion` value is used when the new key is
+absent. The next in-game save writes the shared key and removes the old one.
+
+QUIC uses its own controller. Keel TCP requests the corresponding Linux
+controller on each negotiated socket, including replacement sockets. Linux uses
+`reno` for the NewReno choice. This requires Netty's native Linux transport with
+raw socket options and a controller the process is allowed to use. Other
+platforms, Java NIO and unsupported kernels keep their system TCP settings.
+The game does not change the host default or vanilla TCP connections. On Linux,
+check `ss -tin` during play to see the controller on each end.
 
 With [small-write batching](architecture.md#quic-data-path), the first flush
 in a burst goes through immediately. Later flushes can share a 1.45 ms timer.

@@ -579,6 +579,17 @@ The server address and IP family remain fixed. A switch that preserves the
 source IP without a sampled outage may rely on ordinary routing and NAT
 rebinding. Migration cannot restore an already closed session.
 
+## TCP congestion control
+
+[The shared controller preference](configuration.md#connection-settings)
+applies only after the peer accepts Keel framing. `TcpStream` and
+`ForgeStream` use the same per-socket helper. It looks up Netty's optional
+`RawUnixChannelOption` once, checks the current Linux `TCP_CONGESTION`
+value and avoids resetting an active controller when it already matches.
+A rejected option leaves transport negotiation intact. A resumable
+`TcpGameChannel` retains the preference and applies it to each authenticated
+replacement socket before replay. No part of this runs on the per-packet path.
+
 ## Session recovery
 
 ### Keel TCP

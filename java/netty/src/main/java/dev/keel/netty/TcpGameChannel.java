@@ -1,5 +1,6 @@
 package dev.keel.netty;
 
+import dev.keel.core.config.CongestionControl;
 import dev.keel.core.config.KeelConfig;
 import dev.keel.core.log.KeelLog;
 import dev.keel.core.nativeio.NativeLibrary;
@@ -53,6 +54,7 @@ public final class TcpGameChannel extends AbstractChannel implements TcpStatus {
     private long lastRead;
     private long generation;
     private Channel socket;
+    private CongestionControl congestion;
     private Channel attempt;
     private ScheduledFuture<?> deadline, retry, watchdog;
     private int backoff;
@@ -146,6 +148,11 @@ public final class TcpGameChannel extends AbstractChannel implements TcpStatus {
 
     private final ChannelFutureListener parentClose = ignored -> close();
 
+    void congestion(CongestionControl controller) {
+        congestion = controller;
+        TcpCongestion.apply(socket, controller);
+    }
+
     void interrupt() {
         if (socket != null) lost(socket, true);
     }
@@ -235,6 +242,7 @@ public final class TcpGameChannel extends AbstractChannel implements TcpStatus {
         }
         Channel old = socket;
         socket = next;
+        TcpCongestion.apply(next, congestion);
         generation = number;
         attempt = null;
         if (old != null) old.close();
