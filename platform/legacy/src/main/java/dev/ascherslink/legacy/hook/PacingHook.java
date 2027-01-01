@@ -34,7 +34,7 @@ public final class PacingHook {
     private PacingHook() {}
 
     public static int limit(int vanillaLimit, Object player) {
-        if (vanillaLimit <= 0 || !AsConfig.advancedBool("pacing.enabled", true)) {
+        if (vanillaLimit <= 0 || !AsConfig.ownBool("pacing.enabled", true)) {
             return vanillaLimit;
         }
         try {

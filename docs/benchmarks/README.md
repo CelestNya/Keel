@@ -2,13 +2,14 @@
 
 [Keel](../../README.md) · [简体中文摘要](../../README.zh-CN.md#性能实测) · [How to measure your server](../measurement.md)
 
-![Keel on Minecraft 1.21.1. Bidirectional traffic fell 96.45% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 90.4% and load time fell 65.7%.](highlights.svg)
+![Keel on Minecraft 1.21.1. Bidirectional stream traffic fell 96.45% at an ATM10 base. During a return visit at 2 Mbps, P95 ping fell 90.4% and load time fell 65.7%.](highlights.svg)
 
-The chart compares vanilla networking with QUIC, Keel's first choice on a
-default installation. Each pair starts at zero and uses its own scale.
-The base comparison uses two live sessions. The 2 Mbps results use a
-simulated 80 ms round trip, a returning Keel client and nine runs per mode.
-The TCP and QUIC tests share the same vanilla control.
+The chart combines two experiments. The ATM10 bars compare application
+stream rates in two live sessions, one per transport. They correspond to
+the [HUD's stream table](../measurement.md#live-statistics) and exclude
+transport and IP overhead. The 2 Mbps results use a separate Fabric setup
+with an 80 ms round trip, a returning Keel client and nine runs per mode.
+Each pair starts at zero and uses its own scale.
 
 Historical comparisons include the retired Forge 1.12.1 build. See the
 [support table](../support.md#loader-versions) for current builds.
@@ -26,9 +27,10 @@ Historical comparisons include the retired Forge 1.12.1 build. See the
 | How does Keel handle poor connections? | [Simulated links](#fabric-1211-simulated-links) and [Java 8 outages](p16.md#java-8-outage-recheck) | Traffic, latency and recovery |
 | What happens on older Forge versions? | [GT New Horizons](p16.md#gt-new-horizons-284) and [Java 8 sessions](p16.md#live-java-8-sessions) | Login, terrain reuse and TCP compatibility |
 
-The ATM10 flight replay, earlier base test, entity and Java 8 tests predate the terrain and compact upload
-changes. The simulated links below use the TCP pacing fix. Live runs include
-differences in game activity. Replays hold the packet input fixed.
+Results describe the builds and workloads tested. The ATM10 flight replay,
+earlier base test, entity tests and Java 8 tests predate the terrain and
+compact upload changes. The simulated links below use the TCP pacing fix.
+Live runs can differ in game activity. Replays hold the packet input fixed.
 
 ## All the Mods 10
 
@@ -40,9 +42,11 @@ differences in game activity. Replays hold the packet input fixed.
 | Server | View distance 10, simulation distance 10, vanilla compression threshold 256 bytes |
 | Keel | Streaming Zstd level 3, 4 MiB window, terrain and play compression enabled, adaptive compression and public payload caching off |
 
-The live tests count application stream bytes including framing. The flight replay
-counts downlink only. Stream totals exclude transport headers, handshakes,
-acknowledgements and retransmissions. Percentages use unrounded values.
+The live tests count application stream bytes including framing. The flight
+replay counts downloads only. Stream totals exclude transport headers,
+transport handshakes, acknowledgements and retransmissions. Percentages use
+unrounded values. The [personal network estimate](../measurement.md#personal-network-estimates)
+in newer builds includes additional costs and can show a different saving.
 
 ### Industrial base: two live connections
 
@@ -170,7 +174,7 @@ window boundary. These figures compare encodings of a single recording.
 **At 2 Mbit/s and 80 ms RTT, a returning QUIC player received 249 chunks
 in 1.82 s instead of 5.31 s.** During that load, P95 in-game ping fell from
 1,917 to 184 ms. On a first visit, with no disk hits, Keel still reduced
-bidirectional traffic by 41.2% and loaded the terrain in 3.00 s.
+bidirectional stream traffic by 41.2% and loaded the terrain in 3.00 s.
 
 | Load time (ms) | Vanilla | QUIC first | QUIC return | Keel TCP first | Keel TCP return |
 |---|---:|---:|---:|---:|---:|

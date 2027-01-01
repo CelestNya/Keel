@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -284,6 +285,7 @@ class QuicChannelTest {
                 QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), echo, KeelConfig.DEFAULTS))) {
             Channel client = connect(server.port(), ch -> {
                 ch.config().setAutoRead(false);
+                ConnectionMetrics.install(ch, false);
                 ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
                     private int position;
 
@@ -313,6 +315,24 @@ class QuicChannelTest {
                 QuicStats stats = quic.quicStats();
                 assertNotNull(stats);
                 assertTrue(stats.udpBytesSent() > quic.wireBytesSent(), "UDP adds QUIC overhead");
+                assertTrue(stats.udpDatagrams() > 0);
+                TrafficMonitor monitor = new TrafficMonitor();
+                ConnectionMetrics metrics = ConnectionMetrics.of(client);
+                monitor.sample(metrics, false, 1000);
+                monitor.cycleMode();
+                monitor.layout((key, args) -> key, metrics);
+                TrafficTable table = monitor.table();
+                assertEquals("Keel (QUIC)", table.row(0).cell(0));
+                assertEquals("keel.traffic.latency", table.row(1).cell(0));
+                assertEquals("keel.traffic.loss", table.row(1).cell(1));
+                assertEquals("keel.traffic.network_bandwidth", table.row(2).cell(0));
+                assertTrue(table.size() <= 4);
+                monitor.cycleMode();
+                monitor.layout((key, args) -> key, metrics);
+                assertEquals("keel.traffic.udp", table.row(9).cell(0));
+                assertEquals("QUIC", table.row(10).cell(2));
+                assertEquals("keel.traffic.network_total", table.row(14).cell(0));
+                assertNotEquals("0 B", table.row(14).cell(2));
                 client.close().sync();
                 assertNull(quic.quicStats());
                 assertTrue(peer.closeFuture().await(5, TimeUnit.SECONDS));
@@ -320,6 +340,89 @@ class QuicChannelTest {
                 client.close().sync();
             }
         }
+    }
+
+    @Test
+    void serverDrainsModpackLoginBurstButRejectsOversizedBacklogs() throws Exception {
+        ServerMetrics owner = new ServerMetrics();
+        CompletableFuture<Channel> accepted = new CompletableFuture<>();
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel ch) {
+                ConnectionMetrics.install(ch, true);
+                accepted.complete(ch);
+            }
+        };
+        // ATM9 queued about 57 MiB before compression. Keep enough unique data per
+        // block to exercise native backpressure without sending 57 MiB on the wire.
+        int blocks = 57;
+        byte[][] data = new byte[8][1 << 20];
+        Random random = new Random(43);
+        byte[] prefix = new byte[64 << 10];
+        for (byte[] block : data) {
+            random.nextBytes(prefix);
+            System.arraycopy(prefix, 0, block, 0, prefix.length);
+        }
+        CRC32 expected = new CRC32();
+        for (int i = 0; i < blocks; i++) expected.update(data[i % data.length]);
+        CompletableFuture<Long> received = new CompletableFuture<>();
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS, owner))) {
+            Channel client = connect(server.port(), ch -> ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                final CRC32 crc = new CRC32();
+                int remaining = blocks << 20;
+
+                @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf bytes) {
+                    remaining -= bytes.readableBytes();
+                    crc.update(bytes.nioBuffer());
+                    if (remaining == 0) received.complete(crc.getValue());
+                }
+            })).sync().channel();
+            try {
+                Channel sender = accepted.get(3, TimeUnit.SECONDS);
+                assertTrue(ConnectionMetrics.of(sender).belongsTo(owner));
+                assertTrue(KeelSession.supports(sender, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
+                assertTrue(KeelSession.supports(client, NativeSession.CAPABILITY_COMPACT_DOWNLINK));
+                writeBurst(sender, data, blocks).sync();
+                assertEquals(expected.getValue(), received.get(8, TimeUnit.SECONDS).longValue());
+                assertTrue(sender.isActive());
+                assertQueueFull(sender, data, 65);
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
+    void clientRetainsSmallerOutboundLimit() throws Exception {
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {}
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> {}).sync().channel();
+            try {
+                assertQueueFull(client, new byte[1][1 << 20], 17);
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    private static ChannelFuture writeBurst(Channel sender, byte[][] data, int blocks) throws Exception {
+        return sender.eventLoop().submit(() -> {
+            ChannelFuture first = sender.write(Unpooled.wrappedBuffer(data[0]));
+            for (int i = 1; i < blocks; i++) sender.write(Unpooled.wrappedBuffer(data[i % data.length]));
+            sender.flush();
+            return first;
+        }).get(3, TimeUnit.SECONDS);
+    }
+
+    private static void assertQueueFull(Channel sender, byte[][] data, int blocks) throws Exception {
+        ChannelFuture first = writeBurst(sender, data, blocks);
+        assertTrue(first.await(3, TimeUnit.SECONDS));
+        assertInstanceOf(IOException.class, first.cause());
+        assertTrue(first.cause().getMessage().contains("QUIC outbound queue full"));
+        assertTrue(sender.closeFuture().await(3, TimeUnit.SECONDS));
     }
 
     @Test
@@ -362,6 +465,52 @@ class QuicChannelTest {
                 assertTrue(drained.get(5, TimeUnit.SECONDS));
                 assertArrayEquals(payload, received.get(8, TimeUnit.SECONDS));
                 assertTrue(client.eventLoop().submit(client::isWritable).sync().getNow());
+            } finally {
+                client.close().sync();
+            }
+        }
+    }
+
+    @Test
+    void serverBurstDrainsFlushedBytesOnlyAndPreservesOrder() throws Exception {
+        CompletableFuture<Channel> accepted = new CompletableFuture<>();
+        CompletableFuture<Integer> received = new CompletableFuture<>();
+        ChannelInitializer<Channel> init = new ChannelInitializer<Channel>() {
+            @Override protected void initChannel(Channel channel) {
+                ConnectionMetrics.install(channel, true);
+                accepted.complete(channel);
+            }
+        };
+        try (QuicServer server = QuicServer.bind(host, 0, "cubic",
+                QuicChannel.acceptor(loops, new InetSocketAddress(host, 0), init, KeelConfig.DEFAULTS))) {
+            Channel client = connect(server.port(), ch -> ch.pipeline().addLast(new SimpleChannelInboundHandler<ByteBuf>() {
+                int count, value;
+                @Override protected void channelRead0(ChannelHandlerContext ctx, ByteBuf data) {
+                    while (data.isReadable()) {
+                        value = value << 8 | data.readUnsignedByte();
+                        if (++count == 4) received.complete(value);
+                    }
+                }
+            })).sync().channel();
+            try {
+                Channel sender = accepted.get(3, TimeUnit.SECONDS);
+                assertNull(client.pipeline().get("keel_burst"));
+                assertNotNull(sender.pipeline().get("keel_burst"));
+                ChannelFuture[] writes = sender.eventLoop().submit(() -> {
+                    ConnectionMetrics.of(sender).packetSent("level_chunk_with_light", Unpooled.EMPTY_BUFFER, 0, 0);
+                    // Bypass the ordinary same-turn consolidator for separate flushes.
+                    ChannelHandlerContext head = sender.pipeline().context("keel_flush");
+                    head.writeAndFlush(Unpooled.buffer().writeByte(1));
+                    head.writeAndFlush(Unpooled.buffer().writeByte(2));
+                    ChannelFuture third = head.writeAndFlush(Unpooled.buffer().writeByte(3));
+                    ChannelFuture fourth = head.write(Unpooled.buffer().writeByte(4));
+                    return new ChannelFuture[]{third, fourth};
+                }).get(3, TimeUnit.SECONDS);
+                assertTrue(writes[0].await(3, TimeUnit.SECONDS));
+                assertTrue(writes[0].isSuccess());
+                assertFalse(writes[1].isDone());
+                sender.flush();
+                assertEquals(0x01020304, received.get(3, TimeUnit.SECONDS).intValue());
             } finally {
                 client.close().sync();
             }

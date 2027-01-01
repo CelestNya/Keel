@@ -6,8 +6,9 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
@@ -20,13 +21,14 @@ import java.util.Set;
 public final class KeelConfig {
     /** Configuration with every option at its default value. */
     public static final KeelConfig DEFAULTS = new KeelConfig(new Properties());
-    public static final KeelConfig LEGACY_DEFAULTS = DEFAULTS;
 
     private final boolean quicEnabled;
     private final boolean tcpEnabled;
+    private final int tcpResumeGraceSeconds;
     private final int quicPort;
     private final String congestion;
     private final int resumeGraceSeconds;
+    private final boolean batchSmallWrites;
     private final int quicTimeoutMillis;
     private final int tcpDelayMillis;
     private final boolean chunkCacheEnabled;
@@ -49,56 +51,66 @@ public final class KeelConfig {
     private final boolean traceEnabled;
     private final int traceMaxMegabytes;
 
+    private final Map<ConfigOption, String> values = new EnumMap<>(ConfigOption.class);
+
     private KeelConfig(Properties properties) {
-        this.quicEnabled = Boolean.parseBoolean(properties.getProperty("quic.enabled", "true"));
-        this.tcpEnabled = Boolean.parseBoolean(properties.getProperty("tcp.enabled", "true"));
-        this.quicPort = intValue(properties, "quic.port", 0, 0, 65535);
-        this.congestion = properties.getProperty("quic.congestion",
-                CongestionControl.DEFAULT.name().toLowerCase(Locale.ROOT));
-        this.resumeGraceSeconds = intValue(properties, "quic.resumeGraceSeconds", 15, 0, 15);
-        this.quicTimeoutMillis = intValue(properties, "connect.quicTimeoutMillis", 1500, 100, 30000);
-        this.tcpDelayMillis = intValue(properties, "connect.tcpDelayMillis", 250, 0, 30000);
-        this.chunkCacheEnabled = Boolean.parseBoolean(properties.getProperty("chunkCache.enabled", "true"));
-        this.chunkDeltas = Boolean.parseBoolean(properties.getProperty("chunkCache.delta", "true"));
-        this.persistentChunks = Boolean.parseBoolean(properties.getProperty("chunkCache.persistent", "true"));
-        this.prioritizeChunks = Boolean.parseBoolean(properties.getProperty("chunks.prioritize", "true"));
-        flightDeferral = Boolean.parseBoolean(properties.getProperty("chunks.flightDeferral", "true"));
-        interactionAware = Boolean.parseBoolean(properties.getProperty("chunks.interactionAware", "true"));
-        interactionHoldMillis = intValue(properties, "chunks.interactionHoldMillis", 500, 50, 3000);
-        targetQueueMillis = intValue(properties, "chunks.targetQueueMillis", 40, 10, 200);
-        heightmaps = Boolean.parseBoolean(properties.getProperty("chunkCache.heightmaps", "true"));
-        chunkRetention = Boolean.parseBoolean(properties.getProperty("chunkCache.retention", "true"));
-        adaptiveCompression = Boolean.parseBoolean(properties.getProperty("compression.adaptive", "false"));
-        this.playCompression = Boolean.parseBoolean(properties.getProperty("compression.play", "true"));
-        regionalOffers = Boolean.parseBoolean(properties.getProperty("chunkCache.regionalOffers", "true"));
-        Set<String> channels = new LinkedHashSet<>();
-        for (String entry : properties.getProperty("payloadCache.channels", "").split(",")) {
-            String name = entry.trim();
-            if (channels.size() < 64 && name.length() <= 127 && (name.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
-                    || name.matches("legacy:[A-Za-z0-9_.|:-]{1,20}"))) {
-                channels.add(name);
-            }
+        migrate(properties);
+        for (ConfigOption option : ConfigOption.values()) {
+            values.put(option, option.read(properties.getProperty(option.key)));
         }
+        quicEnabled = Boolean.parseBoolean(value(ConfigOption.QUIC));
+        tcpEnabled = Boolean.parseBoolean(value(ConfigOption.TCP));
+        tcpResumeGraceSeconds = Integer.parseInt(value(ConfigOption.TCP_GRACE));
+        quicPort = Integer.parseInt(value(ConfigOption.PORT));
+        congestion = value(ConfigOption.CONGESTION);
+        resumeGraceSeconds = Integer.parseInt(value(ConfigOption.GRACE));
+        batchSmallWrites = Boolean.parseBoolean(value(ConfigOption.BATCH));
+        quicTimeoutMillis = Integer.parseInt(value(ConfigOption.TIMEOUT));
+        tcpDelayMillis = Integer.parseInt(value(ConfigOption.DELAY));
+        chunkCacheEnabled = Boolean.parseBoolean(value(ConfigOption.CACHE));
+        chunkDeltas = Boolean.parseBoolean(value(ConfigOption.DELTA));
+        persistentChunks = Boolean.parseBoolean(value(ConfigOption.PERSISTENT));
+        prioritizeChunks = Boolean.parseBoolean(value(ConfigOption.PRIORITIZE));
+        flightDeferral = Boolean.parseBoolean(value(ConfigOption.FLIGHT));
+        interactionAware = Boolean.parseBoolean(value(ConfigOption.INTERACTION));
+        interactionHoldMillis = Integer.parseInt(value(ConfigOption.HOLD));
+        targetQueueMillis = Integer.parseInt(value(ConfigOption.QUEUE));
+        heightmaps = Boolean.parseBoolean(value(ConfigOption.HEIGHTMAPS));
+        chunkRetention = Boolean.parseBoolean(value(ConfigOption.RETENTION));
+        adaptiveCompression = Boolean.parseBoolean(value(ConfigOption.ADAPTIVE));
+        playCompression = Boolean.parseBoolean(value(ConfigOption.PLAY));
+        regionalOffers = Boolean.parseBoolean(value(ConfigOption.REGIONAL));
+        compressionLevel = Integer.parseInt(value(ConfigOption.LEVEL));
+        compressionWindowLog = Integer.parseInt(value(ConfigOption.WINDOW));
+        maxPeerWindowLog = Integer.parseInt(value(ConfigOption.PEER_WINDOW));
+        traceEnabled = Boolean.parseBoolean(value(ConfigOption.TRACE));
+        traceMaxMegabytes = Integer.parseInt(value(ConfigOption.TRACE_LIMIT));
+        Set<String> channels = new LinkedHashSet<>();
+        String list = value(ConfigOption.CHANNELS);
+        if (!list.isEmpty()) Collections.addAll(channels, list.split(","));
         publicChannels = Collections.unmodifiableSet(channels);
-        this.compressionLevel = intValue(properties, "compression.level", 3, -7, 19);
-        this.compressionWindowLog = intValue(properties, "compression.windowLog", 22, 10, 27);
-        this.maxPeerWindowLog = intValue(properties, "compression.maxPeerWindowLog", 24, 10, 27);
-        this.traceEnabled = Boolean.parseBoolean(properties.getProperty("trace.enabled", "false"));
-        this.traceMaxMegabytes = intValue(properties, "trace.maxMegabytes", 512, 1, 65536);
+    }
+
+    // Only persist the migration on a normal save. An explicit shared choice takes precedence.
+    static void migrate(Properties properties) {
+        Object old = properties.remove("quic.congestion");
+        if (old != null) properties.putIfAbsent(ConfigOption.CONGESTION.key, old);
+    }
+
+    /** Raw preference, including options currently disabled by a parent switch. */
+    public String value(ConfigOption option) {
+        return values.get(option);
+    }
+
+    public KeelConfig with(Map<ConfigOption, String> edits) {
+        Properties properties = toProperties();
+        edits.forEach((option, raw) -> properties.setProperty(option.key, option.validate(raw)));
+        return new KeelConfig(properties);
     }
 
     /** Loads {@code file}, writing a file with defaults first if it does not exist. */
     public static KeelConfig load(Path file) throws IOException {
-        return load(file, DEFAULTS);
-    }
-
-    /** Keep explicit compression settings when upgrading an existing Java 8 installation. */
-    public static KeelConfig loadLegacy(Path file) throws IOException {
-        return load(file, LEGACY_DEFAULTS);
-    }
-
-    private static KeelConfig load(Path file, KeelConfig defaults) throws IOException {
-        Properties properties = defaults.toProperties();
+        Properties properties = new Properties();
         if (Files.exists(file)) {
             try (InputStream in = Files.newInputStream(file)) {
                 properties.load(in);
@@ -106,23 +118,10 @@ public final class KeelConfig {
         } else {
             Files.createDirectories(file.getParent());
             try (OutputStream out = Files.newOutputStream(file)) {
-                properties.store(out, "Keel configuration");
+                DEFAULTS.toProperties().store(out, "Keel configuration");
             }
         }
         return new KeelConfig(properties);
-    }
-
-    /** For protocols that support stream compression but have different packet layouts. */
-    public KeelConfig streamOnly() {
-        Properties properties = toProperties();
-        properties.setProperty("chunkCache.enabled", "false");
-        properties.setProperty("compression.play", "false");
-        return new KeelConfig(properties);
-    }
-
-    /** All supported platforms can now negotiate the traffic feed. */
-    public boolean serverTrafficSupported() {
-        return true;
     }
 
     /** Whether to listen for and attempt QUIC connections. */
@@ -134,6 +133,8 @@ public final class KeelConfig {
     public boolean tcpEnabled() {
         return tcpEnabled;
     }
+
+    public int tcpResumeGraceSeconds() { return tcpResumeGraceSeconds; }
 
     /** UDP port for QUIC; {@code 0} means the same port as the TCP listener. */
     public int quicPort() {
@@ -149,6 +150,8 @@ public final class KeelConfig {
     public int resumeGraceSeconds() {
         return resumeGraceSeconds;
     }
+
+    public boolean batchSmallWrites() { return batchSmallWrites; }
 
     /** QUIC head start before racing TCP. An earlier QUIC failure starts TCP immediately. */
     public int tcpDelayMillis() {
@@ -169,6 +172,9 @@ public final class KeelConfig {
     public boolean chunkDeltas() {
         return chunkCacheEnabled && chunkDeltas;
     }
+
+    /** A listener can outlive a change to the negotiated cache switch. */
+    public boolean deltaHistoryEnabled() { return chunkDeltas; }
 
     /** Allow the client to retain terrain and lighting across logins. */
     public boolean persistentChunks() {
@@ -220,47 +226,9 @@ public final class KeelConfig {
         return traceMaxMegabytes;
     }
 
-    Properties toProperties() {
+    private Properties toProperties() {
         Properties properties = new Properties();
-        properties.setProperty("quic.enabled", Boolean.toString(quicEnabled));
-        properties.setProperty("tcp.enabled", Boolean.toString(tcpEnabled));
-        properties.setProperty("quic.port", Integer.toString(quicPort));
-        properties.setProperty("quic.congestion", congestion);
-        properties.setProperty("quic.resumeGraceSeconds", Integer.toString(resumeGraceSeconds));
-        properties.setProperty("connect.quicTimeoutMillis", Integer.toString(quicTimeoutMillis));
-        properties.setProperty("connect.tcpDelayMillis", Integer.toString(tcpDelayMillis));
-        properties.setProperty("chunkCache.enabled", Boolean.toString(chunkCacheEnabled));
-        properties.setProperty("chunkCache.delta", Boolean.toString(chunkDeltas));
-        properties.setProperty("chunkCache.persistent", Boolean.toString(persistentChunks));
-        properties.setProperty("chunks.prioritize", Boolean.toString(prioritizeChunks));
-        properties.setProperty("chunks.flightDeferral", Boolean.toString(flightDeferral));
-        properties.setProperty("chunks.interactionAware", Boolean.toString(interactionAware));
-        properties.setProperty("chunks.interactionHoldMillis", Integer.toString(interactionHoldMillis));
-        properties.setProperty("chunks.targetQueueMillis", Integer.toString(targetQueueMillis));
-        properties.setProperty("chunkCache.heightmaps", Boolean.toString(heightmaps));
-        properties.setProperty("chunkCache.retention", Boolean.toString(chunkRetention));
-        properties.setProperty("compression.adaptive", Boolean.toString(adaptiveCompression));
-        properties.setProperty("compression.play", Boolean.toString(playCompression));
-        properties.setProperty("chunkCache.regionalOffers", Boolean.toString(regionalOffers));
-        properties.setProperty("payloadCache.channels", String.join(",", publicChannels));
-        properties.setProperty("compression.level", Integer.toString(compressionLevel));
-        properties.setProperty("compression.windowLog", Integer.toString(compressionWindowLog));
-        properties.setProperty("compression.maxPeerWindowLog", Integer.toString(maxPeerWindowLog));
-        properties.setProperty("trace.enabled", Boolean.toString(traceEnabled));
-        properties.setProperty("trace.maxMegabytes", Integer.toString(traceMaxMegabytes));
+        values.forEach((option, value) -> properties.setProperty(option.key, value));
         return properties;
-    }
-
-    private static int intValue(Properties properties, String key, int fallback, int min, int max) {
-        String raw = properties.getProperty(key);
-        if (raw == null) {
-            return fallback;
-        }
-        try {
-            int value = Integer.parseInt(raw.trim());
-            return value < min || value > max ? fallback : value;
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
     }
 }

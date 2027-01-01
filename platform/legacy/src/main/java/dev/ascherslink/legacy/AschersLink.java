@@ -2,7 +2,6 @@ package dev.ascherslink.legacy;
 
 import dev.ascherslink.legacy.config.AsConfig;
 import dev.ascherslink.legacy.fcc.LibDeflateDeflater;
-import dev.ascherslink.legacy.hook.AutoReconnect;
 import dev.ascherslink.legacy.hook.PacingHook;
 import dev.ascherslink.legacy.hook.ServerHooks;
 import dev.ascherslink.legacy.link.ConnectRegistry;
@@ -76,16 +75,16 @@ public final class AschersLink {
         List<String> lines = new ArrayList<>();
         Channel ch = primaryClientChannel();
         ConnectionMetrics m = ch != null ? ConnectionMetrics.of(ch) : null;
-        String cacheFlag = AsConfig.persistentChunks() ? "开" : "关";
+        String cacheFlag = LegacyNetwork.clientSettings().persistentChunks() ? "开" : "关";
 
         if (ch == null || m == null || !ch.isActive()) {
             lines.add("链路通道：未连接服务器");
             lines.add("区块快照：磁盘快照 " + cacheFlag + "（连接后统计缓存命中）");
             lines.add("传输统计：进入服务器后显示 RTT / 丢包 / 窗口");
             lines.add(fccLine());
-            lines.add("区块整形：pacing " + (AsConfig.advancedBool("pacing.enabled", true) ? "AUTO 闭环" : "关闭")
+            lines.add("区块整形：pacing " + (AsConfig.ownBool("pacing.enabled", true) ? "AUTO 闭环" : "关闭")
                     + " ｜ 链路记忆 " + ConnectRegistry.memoryCount() + " 条");
-            lines.add("QoS 判定：未连接 ｜ 重连：" + AutoReconnect.lastStatus);
+            lines.add("QoS 判定：未连接");
             return lines;
         }
 
@@ -109,11 +108,11 @@ public final class AschersLink {
             lines.add(String.format(Locale.ROOT, "QUIC 状态：RTT %.1f ms（最低 %.1f ms），丢包 %.2f%%，MTU %d",
                     qs.rttMicros() / 1000.0, qs.minRttMicros() / 1000.0, qs.lossRate() * 100.0, qs.mtu()));
         } else {
-            lines.add("TCP 链路：TCP_NODELAY 已启用，超时保护 120 秒，收包预算 5000/帧");
+            lines.add("TCP 链路：TCP_NODELAY 已启用");
         }
 
         lines.add(fccLine());
-        String pacing = AsConfig.advancedBool("pacing.enabled", true)
+        String pacing = AsConfig.ownBool("pacing.enabled", true)
                 ? "AUTO 额度 " + PacingHook.lastBrakePermits : "已关闭";
         lines.add("自动整形：" + pacing + " ｜ 链路记忆 " + ConnectRegistry.memoryCount() + " 条");
         lines.add("QoS 判定：" + QosMonitor.summary());
@@ -139,7 +138,6 @@ public final class AschersLink {
 
     public static void reloadAll() {
         AsConfig.loadAll();
-        AsConfig.applyKeel();
         ServerHooks.refreshWhitelist();
         LOG.info("[AschersLink] Configuration reloaded");
     }

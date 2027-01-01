@@ -104,6 +104,18 @@ public class LoginTest {
         }
     }
 
+    public static class Listener {
+        public Listener(Object server) {}
+    }
+
+    @Test void commandAndNetworkListenerShareOneServersCounters() throws Exception {
+        Class<?> type = new Fixture().transform(Listener.class, "net.minecraft.network.NetworkSystem");
+        Object first = new Object(), next = new Object();
+        Object listener = type.getConstructor(Object.class).newInstance(first);
+        assertSame(LegacyNetwork.metrics(first), LegacyNetwork.metrics(listener));
+        assertNotSame(LegacyNetwork.metrics(next), LegacyNetwork.metrics(listener));
+    }
+
     public static class Players {
         public void func_72374_b() {}
     }

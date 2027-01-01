@@ -32,7 +32,6 @@ import java.util.Map;
 public final class AschersLinkTransformer implements IClassTransformer, Opcodes {
     private static final String SH = "dev/ascherslink/legacy/hook/ServerHooks";
     private static final String CH = "dev/ascherslink/legacy/hook/ConnectHooks";
-    private static final String AR = "dev/ascherslink/legacy/hook/AutoReconnect";
     private static final String FH = "dev/ascherslink/legacy/hook/FrameHooks";
     private static final String PH = "dev/ascherslink/legacy/hook/PacingHook";
     private static final String LGH = "dev/ascherslink/legacy/gui/LanGuiHelper";
@@ -76,8 +75,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.util.MessageDeserializer2":
             case "net.minecraft.command.ServerCommandManager":
             case "net.minecraft.client.multiplayer.GuiConnecting":
-            case "net.minecraft.client.network.NetHandlerPlayClient":
-            case "net.minecraft.client.gui.GuiDisconnected":
             case "net.minecraft.network.play.server.S21PacketChunkData":
             case "net.minecraft.network.play.server.S26PacketMapChunkBulk":
             case "net.minecraft.client.gui.GuiShareToLan":
@@ -103,8 +100,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.util.MessageDeserializer2": hookFrameLength(cn, false); break;
             case "net.minecraft.command.ServerCommandManager": hookCommandManager(cn); break;
             case "net.minecraft.client.multiplayer.GuiConnecting": hookGuiConnecting(cn); break;
-            case "net.minecraft.client.network.NetHandlerPlayClient": hookPlayClient(cn); break;
-            case "net.minecraft.client.gui.GuiDisconnected": hookGuiDisconnected(cn); break;
             case "net.minecraft.network.play.server.S21PacketChunkData":
             case "net.minecraft.network.play.server.S26PacketMapChunkBulk":
                 hookChunkDeflater(cn); break;
@@ -284,39 +279,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
         AsmHooks.insertAtEntry(m, AsmHooks.ins(
                 new VarInsnNode(ALOAD, 0), new VarInsnNode(ALOAD, 1), new VarInsnNode(ILOAD, 2),
                 new MethodInsnNode(INVOKESTATIC, CH, "onGuiConnecting", "(Ljava/lang/Object;Ljava/lang/String;I)V", false)));
-    }
-
-    /**
-     * Vanilla hands the player to the world when the Join Game packet is handled, not when
-     * NetHandlerPlayClient is constructed (login success). Ending the retry episode at login
-     * success lets a login-then-drop loop reset the stage each round and evade the 3-attempt cap.
-     */
-    private static void hookPlayClient(ClassNode cn) {
-        MethodNode join = AsmHooks.findMethod(cn, "func_147282_a",
-                "(Lnet/minecraft/network/play/server/S01PacketJoinGame;)V");
-        AsmHooks.insertAtEntry(join, AsmHooks.ins(
-                new MethodInsnNode(INVOKESTATIC, AR, "markJoinSuccess", "()V", false)));
-    }
-
-    private static void hookGuiDisconnected(ClassNode cn) {
-        // GuiDisconnected's constructor assigns its reason/message/parent fields AFTER super().
-        // Reading them there would see an empty reason and a null parent screen, so run the
-        // reconnect decision at constructor return, once the object is fully populated.
-        for (Object mo : cn.methods) {
-            MethodNode m = (MethodNode) mo;
-            if (m.name.equals("<init>")) {
-                AsmHooks.insertBeforeReturns(m, RETURN, () -> AsmHooks.ins(
-                        new VarInsnNode(ALOAD, 0),
-                        new MethodInsnNode(INVOKESTATIC, AR, "onDisconnected", "(Ljava/lang/Object;)V", false)));
-            }
-        }
-        MethodNode action = AsmHooks.findMethod(cn, "func_146284_a", "(Lnet/minecraft/client/gui/GuiButton;)V");
-        AsmHooks.insertBeforeReturns(action, RETURN, () -> AsmHooks.ins(
-                new MethodInsnNode(INVOKESTATIC, AR, "markUserCancel", "()V", false)));
-        // GuiDisconnected.func_73869_a is an empty override: any key (Esc included) reaches it.
-        MethodNode key = AsmHooks.findMethod(cn, "func_73869_a", "(CI)V");
-        AsmHooks.insertAtEntry(key, AsmHooks.ins(
-                new MethodInsnNode(INVOKESTATIC, AR, "markUserCancel", "()V", false)));
     }
 
     private static void hookChunkDeflater(ClassNode cn) {

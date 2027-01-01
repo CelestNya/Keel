@@ -13,7 +13,10 @@ use flate2::write::ZlibEncoder;
 use keel_core::codec::{CodecParams, Compressor, Decompressor};
 use keel_core::protocol::frame::{self, FrameKind};
 use keel_core::protocol::varint;
-use keel_core::session::{CAPABILITY_COMPACT_UPLINK, MAX_BATCH_LEN, Role, Session, SessionConfig};
+use keel_core::session::{
+    CAPABILITY_COMPACT_DOWNLINK, CAPABILITY_COMPACT_UPLINK, MAX_BATCH_LEN, Role, Session,
+    SessionConfig,
+};
 
 use crate::trace::{Record, Trace};
 
@@ -43,6 +46,13 @@ pub enum Scheme {
     /// Streaming zstd with a raw bypass for small batches.
     Keel {
         /// zstd level.
+        level: i8,
+        /// zstd window log.
+        window_log: u8,
+    },
+    /// Negotiated compact server-to-client stream.
+    CompactDownlink {
+        /// zstd level for DATA batches.
         level: i8,
         /// zstd window log.
         window_log: u8,
@@ -84,6 +94,12 @@ impl fmt::Display for Scheme {
                 "Keel (level {level}, window 2^{window_log}, raw <= {})",
                 frame::RAW_LIMIT
             ),
+            Self::CompactDownlink { level, window_log } => {
+                write!(
+                    f,
+                    "Keel compact downlink (level {level}, window 2^{window_log})"
+                )
+            }
             Self::CompactUplink { level, window_log } => {
                 write!(
                     f,
@@ -168,9 +184,16 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         result.payload_bytes += batch.iter().map(|p| p.len() as u64).sum::<u64>();
     }
 
-    if let Scheme::CompactUplink { level, window_log } = scheme {
+    if let Scheme::CompactUplink { level, window_log }
+    | Scheme::CompactDownlink { level, window_log } = scheme
+    {
+        let downlink = matches!(scheme, Scheme::CompactDownlink { .. });
         let config = SessionConfig {
-            capabilities: CAPABILITY_COMPACT_UPLINK,
+            capabilities: if downlink {
+                CAPABILITY_COMPACT_DOWNLINK
+            } else {
+                CAPABILITY_COMPACT_UPLINK
+            },
             codec: CodecParams::Zstd { level, window_log },
             max_peer_window_log: window_log,
         };
@@ -178,6 +201,11 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         let mut server = Session::new(Role::Server, config)?;
         server.read(&client.wire().take())?;
         client.read(&server.wire().take())?;
+        let (mut sender, mut receiver) = if downlink {
+            (server, client)
+        } else {
+            (client, server)
+        };
         let mut framed = Vec::new();
         for batch in batches {
             framed.clear();
@@ -185,16 +213,16 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
             for packet in batch {
                 raw_frame(packet, &mut framed);
             }
-            client.write(&framed)?;
+            sender.write(&framed)?;
             result.encode_time += started.elapsed();
-            let size = client.wire().len();
+            let size = sender.wire().len();
             result.output_bytes += size as u64;
-            server.read(client.wire().as_slice())?;
-            client.wire().consume(size);
-            if server.app().as_slice() != framed {
+            receiver.read(sender.wire().as_slice())?;
+            sender.wire().consume(size);
+            if receiver.app().as_slice() != framed {
                 return Err(BenchError::Mismatch);
             }
-            server.app().consume(framed.len());
+            receiver.app().consume(framed.len());
         }
         return Ok(result);
     }
@@ -217,7 +245,9 @@ pub fn run(batches: &[Vec<&[u8]>], scheme: Scheme) -> Result<BenchResult, BenchE
         out.clear();
         let started = Instant::now();
         match scheme {
-            Scheme::CompactUplink { .. } => unreachable!("handled by the negotiated session"),
+            Scheme::CompactUplink { .. } | Scheme::CompactDownlink { .. } => {
+                unreachable!("handled by the negotiated session")
+            }
             Scheme::Raw | Scheme::Keel { .. } | Scheme::ZstdStream { .. } => {
                 batch
                     .iter()
@@ -414,6 +444,20 @@ impl ZstdStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_downlink_starts_immediately_with_a_literal() {
+        let batches = vec![vec![&[3, 1][..]]; 10];
+        let result = run(
+            &batches,
+            Scheme::CompactDownlink {
+                level: 3,
+                window_log: 20,
+            },
+        )
+        .unwrap();
+        assert_eq!(result.output_bytes, 4 + 9);
+    }
 
     #[test]
     fn compact_uplink_counts_switch_and_repeated_flushes() {

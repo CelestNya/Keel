@@ -14,11 +14,11 @@
 
 mod adaptive;
 mod buffer;
+mod compact;
 mod decoder;
 mod duplex;
 mod encoder;
 mod handshake;
-mod uplink;
 
 pub use buffer::OutputBuffer;
 pub use decoder::Decoder;
@@ -39,6 +39,9 @@ pub const CAPABILITY_ADAPTIVE_COMPRESSION: u32 = 0x10;
 
 /// Compact serverbound batches after both peers have accepted the hello.
 pub const CAPABILITY_COMPACT_UPLINK: u32 = 0x1000;
+
+/// Compact clientbound batches immediately after the accepted server hello.
+pub const CAPABILITY_COMPACT_DOWNLINK: u32 = 0x20000;
 
 /// Which side of the connection a session represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

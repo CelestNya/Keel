@@ -20,6 +20,25 @@ loader-independent Java modules. Rust owns the QUIC transport and stream codec.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
+## In-game settings
+
+`ConfigOption` defines the editable schema. Add a key there, wire its runtime
+value in `KeelConfig` and add its label and help to the shared language files.
+The screens enumerate the visible schema. They do not keep per-version option
+lists. See [settings](configuration.md#in-game-settings) for user behavior.
+
+- `ConfigEditor` owns a draft, filter, scope, validation and save state.
+  `ConfigService` projects snapshots and applies access rules. `ConfigStore`
+  commits one validated revision and preserves restart-only runtime values.
+- `ConfigCodec` encodes the same `keel:config_v1` records on Netty 4.0 and 4.1+.
+  Keep enum ordinals append-only. A loader adapter handles the custom payload
+  envelope. The server looks up the connection's current OP entry for each
+  edit. Remote messages cannot write client preferences.
+- `ConfigScreen` and `ConfigWidgets` bind that model to the mapped Minecraft
+  controls. `LegacyConfigScreen` adapts production names and paged controls
+  for Java 8. Its compile-only screen descriptors stay out of the mod JAR.
+  Bind new game APIs at these boundaries, keeping editor rules in Java 8.
+
 ## Java 8 targets
 
 On Forge 1.7.10 the remote initializer normally publishes a network manager
@@ -72,23 +91,47 @@ Minecraft packet handlers ↔ chunk cache ↔ play compression ↔ vanilla frami
 
 The channel copies borrowed JNI buffers before returning from native callbacks.
 Its Netty event loop serializes session operations and pipeline events, including
-manual reads while auto-read is disabled. The transport limits queued writes to
-16 MiB per peer, charging at least 256 bytes per write. The Java side also limits
-queued callbacks and paused reads. Exceeding a limit disconnects the slow peer.
+manual reads while auto-read is disabled. Transport statistics can be read
+concurrently with compression. Closing the connection waits for both writers
+and statistics readers before freeing the native handle.
+
+The outbound path has two independent limits per connection. Exceeding either
+limit closes the connection.
+
+- **Netty** counts pending writes before Keel compression. On Netty 4.1 and
+  later, the server allows 64 MiB so that a large modpack can queue its
+  initial sync before the first flush. The client allows 16 MiB. Netty 4.0
+  checks a 16 MiB limit on enqueue in both directions.
+- **Native transport** allows 16 MiB of queued encoded data per peer,
+  charging at least 256 bytes per write until Quinn accepts it.
 
 The QUIC send window limits unacknowledged data to 1 MiB. Once the native
 queue reaches 256 KiB of charged writes, the channel marks itself unwritable
 and leaves subsequent buffers in Netty. The write that crosses the threshold
-can be larger. Once quinn accepts that batch, a native callback schedules a
+can be larger. Once Quinn accepts that batch, a native callback schedules a
 retry of already flushed writes on the event loop. No polling is needed.
-A flush with more than 16 MiB pending in Netty closes the channel. The
-packet-based loss threshold is 12 to tolerate reordering under jitter.
+The packet-based loss threshold is 12 to tolerate reordering under jitter.
 
 On QUIC the server skips the login compression packet, so neither side installs
-vanilla zlib. Netty 4.1 consolidates up to 32 flushes, draining at read completion,
+vanilla zlib. Netty 4.1 and later consolidate up to 32 flushes, draining at read completion,
 on the next event-loop task outside reads, on lost writability or on close.
-QuicChannel gathers flushed writes up to 256 KiB,
-passing larger buffers individually. It hands encoded frames to the transport
+
+After the first chunk is encoded, [`quic.batchSmallWrites`](configuration.md#connection-settings)
+can group small server writes across those flushes on Netty 4.1 and later.
+The first flush in a burst goes through immediately. Later flushes share a
+1.45 ms timer. New arrivals cannot extend its deadline, but scheduling can
+delay the callback. After three bursts of the same size, Keel uses the
+observed write and batch counts to send earlier.
+
+Recognized player interactions suppress the extra wait for 250 ms. Position
+corrections, health updates and recognized damage or velocity updates for the
+receiving player also drain earlier flushed writes in order. The timer never
+promotes unflushed data. Keel checks timer precision before enabling the
+delay and pauses batching after a late timer or repeated unsuccessful waits.
+
+`QuicChannel` gathers flushed writes up to 256 KiB on Netty 4.1 and later,
+passing larger buffers individually. Netty 4.0 processes one buffer at a time.
+The channel hands encoded frames to the transport
 before completing writes. The key exchange write can therefore complete in
 cleartext before the login listener enables the ciphers for subsequent frames.
 
@@ -510,8 +553,8 @@ Other bindings and integrated servers keep their normal multicast behavior.
 
 **Client.** The client sends its Keel hello immediately. The combined QUIC and
 Keel handshake has a deadline of `connect.quicTimeoutMillis` (default 1500 ms).
-On Netty 4.1, after `connect.tcpDelayMillis` (default 250 ms), or immediately on QUIC
-failure, the client starts TCP with a temporary handler. Both candidates use
+On Netty 4.1 and later, the client starts TCP with a temporary handler after
+`connect.tcpDelayMillis` (default 250 ms) or immediately on QUIC failure. Both candidates use
 one event loop. TCP can claim the game initializer at channel activation and
 QUIC can claim it after validating the Keel reply. The winner closes the
 other channel before Minecraft starts. Cancellation closes both candidates.
@@ -519,9 +562,11 @@ A TCP failure leaves a pending QUIC attempt alive until its own deadline.
 
 ## Short outages and route changes
 
-The transport requests a QUIC keepalive after 500 ms of inactivity. This adds
-idle traffic but can elicit an acknowledgement sooner after an outage. It
-does not cap the probe timeout. The transport idle timeout is 8 s.
+The transport requests a QUIC keepalive after 500 ms of inactivity. This can
+elicit an acknowledgement sooner after an outage. Keepalives contribute to
+[UDP payload and IP traffic](measurement.md#personal-network-estimates) even
+when the game stream is idle. The transport idle timeout is 8 s. The keepalive
+interval places no upper bound on the probe timeout.
 
 Once per second an established client asks the OS for the source IP it would
 use to reach the server. The temporary UDP socket sends no packets. A source
@@ -534,7 +579,47 @@ The server address and IP family remain fixed. A switch that preserves the
 source IP without a sampled outage may rely on ordinary routing and NAT
 rebinding. Migration cannot restore an already closed session.
 
+## TCP congestion control
+
+[The shared controller preference](configuration.md#connection-settings)
+applies only after the peer accepts Keel framing. `TcpStream` and
+`ForgeStream` use the same per-socket helper. It looks up Netty's optional
+`RawUnixChannelOption` once, checks the current Linux `TCP_CONGESTION`
+value and avoids resetting an active controller when it already matches.
+A rejected option leaves transport negotiation intact. A resumable
+`TcpGameChannel` retains the preference and applies it to each authenticated
+replacement socket before replay. No part of this runs on the per-packet path.
+
 ## Session recovery
+
+### Keel TCP
+
+On Minecraft 1.17 and later, `TcpGameChannel` keeps the Minecraft pipeline,
+login ciphers and compression state on their original event loop. The
+listener distinguishes a [replacement preface](protocol.md#tcp-recovery)
+from a new Minecraft handshake before initializing the game. Only a
+negotiated connection retains a replay history. Each endpoint stores the
+last 2 MiB of outgoing bytes in lazily allocated pages. A reconnect
+requires the requested byte offset to be in that window.
+
+An I/O interruption starts a local deadline, 15 seconds by default.
+The client also checks for 19 seconds without inbound data while reads
+are enabled. Existing Minecraft traffic supplies this signal without
+extra heartbeat packets. The client retries on the original TCP address
+with a delay increasing from 250 ms to 1 second between failures.
+During recovery the game channel reports backpressure. A clean FIN,
+explicit close or listener shutdown ends the session. No recovery
+attempt opens another Minecraft login.
+
+The first socket continues to use Minecraft's normal login security.
+Each side pins the peer's ephemeral certificate during the original
+exchange. This provides continuity with that connection, including its
+trust limitations on offline servers. Replacement sockets use mutual
+TLS 1.3 throughout. TLS handshake bytes, replay and subsequent TLS
+records add traffic after an interruption. A normal uninterrupted
+connection carries no extra per-packet recovery fields.
+
+### QUIC
 
 The Java channel owns the game pipeline, ciphers and streaming codec for the
 entire login. The Rust handle owns the outbound queue and publishes statistics.
@@ -582,7 +667,7 @@ the retained range, the session cannot continue. No replacement starts a new
 Minecraft login or falls back to TCP.
 
 The server keeps the 15 s challenge cadence and allows 30 s for an outstanding
-QUIC keepalive reply. TCP keeps vanilla behavior. Minecraft's read and login
+keepalive reply on QUIC and resumable Keel TCP. Minecraft's read and login
 deadlines remain independent, so the grace period is an upper bound. Players
 remain in the world while suspended and can still take damage.
 

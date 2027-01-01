@@ -160,6 +160,55 @@ class ConnectionMetricsTest {
         channel.finishAndReleaseAll();
     }
 
+    @Test void serverCommandAndClosedTotalsStayWithOneWorld() throws Exception {
+        ServerMetrics first = new ServerMetrics();
+        EmbeddedChannel a = new EmbeddedChannel(), b = new EmbeddedChannel();
+        EmbeddedChannel client = new EmbeddedChannel(), next = new EmbeddedChannel();
+        try {
+            first.attach(a);
+            ConnectionMetrics existing = ConnectionMetrics.install(a, true);
+            assertEquals(1, first.setTrace(new ConnectionMetrics.TraceSettings(dir, 1 << 20)));
+            first.attach(b);
+            assertTrue(ConnectionMetrics.install(b, true).tracing());
+            assertEquals(2, first.recordingCount());
+            assertFalse(ConnectionMetrics.install(client, false).tracing());
+            ServerMetrics second = new ServerMetrics();
+            second.attach(next);
+            assertFalse(ConnectionMetrics.install(next, true).tracing());
+            existing.packetSent("login", Unpooled.EMPTY_BUFFER, 0, 0);
+            assertEquals(1, first.packets().get("login")[0]);
+            a.close();
+            assertEquals(1, first.packets().get("login")[0]);
+            assertTrue(second.packets().isEmpty());
+            assertEquals(1, first.setTrace(null));
+            assertFalse(ConnectionMetrics.of(b).tracing());
+            existing.startTrace(new ConnectionMetrics.TraceSettings(dir, 1 << 20));
+            assertFalse(existing.tracing(), "a queued start cannot reopen a closed channel");
+            assertEquals(2, traces().size());
+        } finally {
+            a.finishAndReleaseAll();
+            b.finishAndReleaseAll();
+            client.finishAndReleaseAll();
+            next.finishAndReleaseAll();
+        }
+    }
+
+    @Test void stoppingServerTracePreservesStartupDefaults() {
+        ConnectionMetrics.setAutoTrace(new ConnectionMetrics.TraceSettings(dir, 1 << 20));
+        ServerMetrics first = new ServerMetrics();
+        first.setTrace(null);
+        EmbeddedChannel host = new EmbeddedChannel(), client = new EmbeddedChannel();
+        try {
+            first.attach(host);
+            assertFalse(ConnectionMetrics.install(host, true).tracing());
+            assertTrue(ConnectionMetrics.install(client, false).tracing());
+            assertTrue(new ServerMetrics().recordingNewConnections());
+        } finally {
+            host.finishAndReleaseAll();
+            client.finishAndReleaseAll();
+        }
+    }
+
     private static int skipVarint(byte[] bytes, int pos) {
         while ((bytes[pos] & 0x80) != 0) {
             pos++;

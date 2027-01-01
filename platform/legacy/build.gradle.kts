@@ -60,9 +60,12 @@ dependencies {
 if (launchWrapper) {
     sourceSets.test { java.srcDir(project.parent!!.file("src/launchwrapper/test")) }
     tasks.test { useJUnitPlatform() }
-} else {
-    // Mixin requires the exact component type for array arguments. These names are
-    // compile-time descriptors only; the loader supplies the interfaces at runtime.
+}
+
+// Match the production screen and packet descriptors without shipping any game classes.
+// AschersLink: the launchWrapper (1.7.10) target compiles against the real SRG jars in ../mc-libs;
+// the stubs above only cover the field/type surface of the modern screen and must not shadow them.
+if (!launchWrapper) {
     val descriptors = sourceSets.create("descriptors")
     dependencies { compileOnly(descriptors.output) }
 }

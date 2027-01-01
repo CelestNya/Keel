@@ -108,8 +108,12 @@ impl ServerHandshake {
         answer.encode(&mut reply);
         let mut leftover = std::mem::take(&mut self.buffer);
         leftover.drain(..len);
+        let mut encoder = Encoder::new(compressor, reply.len(), high);
+        if answer.capabilities & super::CAPABILITY_COMPACT_DOWNLINK != 0 {
+            encoder.enable_downlink();
+        }
         Ok(Some(Accepted {
-            encoder: Encoder::new(compressor, reply.len(), high),
+            encoder,
             decoder: Decoder::established(
                 decompressor,
                 self.config.max_peer_window_log,

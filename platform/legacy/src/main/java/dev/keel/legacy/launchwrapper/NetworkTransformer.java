@@ -35,21 +35,36 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
         boolean decoder = "net.minecraft.util.MessageDeserializer".equals(mapped) || "net.minecraft.network.NettyPacketDecoder".equals(mapped);
         boolean commands = "net.minecraft.command.ServerCommandManager".equals(mapped);
         boolean gui = "net.minecraft.client.renderer.EntityRenderer".equals(mapped);
-        boolean debug = "net.minecraft.client.gui.GuiOverlayDebug".equals(mapped);
-        boolean hudText = "net.minecraftforge.client.GuiIngameForge".equals(mapped);
+        boolean chat = "net.minecraft.client.entity.EntityClientPlayerMP".equals(mapped)
+                || "net.minecraft.client.entity.EntityPlayerSP".equals(mapped);
         boolean keyboard = "net.minecraft.client.Minecraft".equals(mapped);
         boolean options = "net.minecraft.client.settings.GameSettings".equals(mapped);
         boolean bulk = "net.minecraft.server.management.PlayerManager".equals(mapped);
         boolean shared = "net.minecraft.server.management.PlayerChunkMap".equals(mapped);
         boolean keepAlive = "net.minecraft.network.NetHandlerPlayServer".equals(mapped);
         if (bytes == null || !(server || remote || client || login || encoder || decoder || commands || gui || options
-                || bulk || shared || keepAlive || debug || hudText || keyboard)) return bytes;
+                || bulk || shared || keepAlive || keyboard || chat)) return bytes;
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new ClassVisitor(ASM5, writer) {
             @Override public MethodVisitor visitMethod(int access, String method, String desc,
                                                        String signature, String[] exceptions) {
                 MethodVisitor original = super.visitMethod(access, method, desc, signature, exceptions);
+                if (chat && method.equals("func_71165_d") && desc.equals("(Ljava/lang/String;)V")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitCode() {
+                            super.visitCode();
+                            org.objectweb.asm.Label forward = new org.objectweb.asm.Label();
+                            super.visitVarInsn(ALOAD, 1);
+                            super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "command",
+                                    "(Ljava/lang/String;)Z", false);
+                            super.visitJumpInsn(IFEQ, forward);
+                            super.visitInsn(RETURN);
+                            super.visitLabel(forward);
+                            super.visitFrame(F_NEW, 2, new Object[]{reader.getClassName(), "java/lang/String"}, 0, null);
+                        }
+                    };
+                }
                 //? if cpwfml {
                 if (remote && method.equals("initChannel") && desc.equals("(Lio/netty/channel/Channel;)V")) {
                     return new MethodVisitor(ASM5, original) {
@@ -60,31 +75,6 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                                 super.visitMethodInsn(INVOKESTATIC, HOOKS, "deferRegistration",
                                         "(Ljava/util/List;Ljava/lang/Object;Lio/netty/channel/Channel;)Z", false);
                                 return;
-                            }
-                            super.visitMethodInsn(op, owner, call, type, itf);
-                        }
-                    };
-                }
-                //?}
-                if (debug && method.equals("call") && desc.equals("()Ljava/util/List;")) {
-                    return new MethodVisitor(ASM5, original) {
-                        @Override public void visitInsn(int op) {
-                            if (op == ARETURN) {
-                                super.visitInsn(DUP);
-                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "appendDebug", "(Ljava/util/List;)V", false);
-                            }
-                            super.visitInsn(op);
-                        }
-                    };
-                }
-                //? if cpwfml {
-                if (hudText && method.equals("renderHUDText")) {
-                    return new MethodVisitor(ASM5, original) {
-                        @Override public void visitMethodInsn(int op, String owner, String call, String type, boolean itf) {
-                            if (owner.equals("net/minecraftforge/client/event/RenderGameOverlayEvent$Text") && call.equals("<init>")) {
-                                super.visitInsn(DUP2);
-                                super.visitInsn(POP);
-                                super.visitMethodInsn(INVOKESTATIC, "dev/keel/legacy/LegacyHud", "appendIfDebug", "(Ljava/util/List;)V", false);
                             }
                             super.visitMethodInsn(op, owner, call, type, itf);
                         }
@@ -231,6 +221,19 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                         }
                     };
                 }
+                if (server && method.equals("<init>") && desc.startsWith("(L")) {
+                    return new MethodVisitor(ASM5, original) {
+                        @Override public void visitInsn(int op) {
+                            if (op == RETURN) {
+                                super.visitVarInsn(ALOAD, 0);
+                                super.visitVarInsn(ALOAD, 1);
+                                super.visitMethodInsn(INVOKESTATIC, HOOKS, "linkListener",
+                                        "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
+                            }
+                            super.visitInsn(op);
+                        }
+                    };
+                }
                 boolean bind = server && desc.equals("(Ljava/net/InetAddress;I)V");
                 boolean connect = client && desc.startsWith("(Ljava/net/InetAddress;I");
                 boolean accept = login && (method.equals("func_147326_c") || method.equals("tryAcceptPlayer"));
@@ -241,7 +244,9 @@ public final class NetworkTransformer implements IClassTransformer, Opcodes {
                                 && call.equals("bind") && type.equals("()" + FUTURE))
                                 || (connect && owner.equals(NETTY + "Bootstrap") && call.equals("connect")
                                 && type.equals("(Ljava/net/InetAddress;I)" + FUTURE)))) {
-                            super.visitMethodInsn(INVOKESTATIC, HOOKS, call, "(L" + owner + ";" + type.substring(1), false);
+                            if (bind) super.visitVarInsn(ALOAD, 0);
+                            String args = bind ? "Ljava/lang/Object;)" + FUTURE : type.substring(1);
+                            super.visitMethodInsn(INVOKESTATIC, HOOKS, call, "(L" + owner + ";" + args, false);
                             return;
                         }
                         super.visitMethodInsn(op, owner, call, type, itf);

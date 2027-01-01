@@ -234,8 +234,7 @@ public final class LanGuiHelper {
         try {
             GuiButton btn = (GuiButton) btnObj;
             if (btn != null && btn.field_146127_k == 321) {
-                GuiAccess.mc().func_147108_a(new GuiNetCommon((GuiScreen) guiObj));
-                return true;
+                return dev.keel.legacy.LegacyHud.openConfig();
             }
         } catch (Throwable t) {
             System.err.println("[AschersLink] optionsActionPre failed: " + t);

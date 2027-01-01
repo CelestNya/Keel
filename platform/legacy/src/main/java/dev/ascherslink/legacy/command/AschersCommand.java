@@ -2,7 +2,6 @@ package dev.ascherslink.legacy.command;
 
 import dev.ascherslink.legacy.AschersLink;
 import dev.ascherslink.legacy.config.AsConfig;
-import dev.ascherslink.legacy.hook.ServerHooks;
 import dev.keel.legacy.Diagnostics;
 
 import java.lang.reflect.Constructor;
@@ -13,19 +12,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
-/** /ascherslink status|reload|get|set|reset|trace command registered on 1.7.10 ServerCommandManager. */
+/** /ascherslink status|reload|get|set|trace command registered on 1.7.10 ServerCommandManager. */
 public final class AschersCommand implements InvocationHandler {
-    private static final List<String> SUBS = Arrays.asList("status", "reload", "get", "set", "reset", "trace");
+    private static final List<String> SUBS = Arrays.asList("status", "reload", "get", "set", "trace");
     private static final List<String> TRACE_SUBS = Arrays.asList("start", "stop", "status");
 
     private static Method allowedMethod;
     private static Method messageMethod;
     private static Constructor<?> textCtor;
-    private static volatile Map<String, String> undoSnapshot;
-    private static volatile long undoExpiresAt;
 
     private final Object server;
 
@@ -72,7 +68,7 @@ public final class AschersCommand implements InvocationHandler {
             case "compareTo": return "ascherslink".compareTo(invokeOther(args[0]));
             case "toString":
             case "func_71517_b": return "ascherslink";
-            case "func_71518_a": return "/ascherslink status|reload|get|set|reset|trace";
+            case "func_71518_a": return "/ascherslink status|reload|get|set|trace";
             case "func_71514_a": return Collections.singletonList("al");
             case "func_82358_a": return false;
             case "func_71519_b": return true;
@@ -80,7 +76,8 @@ public final class AschersCommand implements InvocationHandler {
                 String[] words = (String[]) args[1];
                 List<String> choices = words.length <= 1 ? SUBS
                         : "trace".equals(words[0]) ? TRACE_SUBS
-                        : Arrays.asList("level", "compression", "chunkCache", "pacing.enabled", "fcc.level");
+                        : "get".equals(words[0]) || "set".equals(words[0]) ? AsConfig.OWN_KEYS
+                        : SUBS;
                 String prefix = words.length == 0 ? "" : words[words.length - 1];
                 return choices.stream().filter(s -> s.startsWith(prefix)).collect(Collectors.toList());
             case "func_71515_b":
@@ -111,51 +108,31 @@ public final class AschersCommand implements InvocationHandler {
                 break;
             case "reload":
                 AschersLink.reloadAll();
-                reply(sender, "AschersLink 配置已重新加载并应用（[新连接]/[重开世界]项按原时机生效）");
+                reply(sender, "AschersLink 自有配置已重新加载（Keel 键请在 /keel gui 中修改）");
                 break;
             case "get":
                 if (words.length < 2) {
-                    reply(sender, "用法: /ascherslink get <keel键名或fcc.level>");
+                    reply(sender, "用法: /ascherslink get <fcc.level|pacing.enabled|qos.enabled>");
                 } else {
                     String key = words[1];
-                    String val = key.startsWith("fcc.")
-                            ? String.valueOf(AsConfig.advancedInt(key, 6, 1, 12))
-                            : AsConfig.getEffectiveKeel(key);
-                    reply(sender, key + " = " + (val.isEmpty() ? "(非 Keel 键)" : val));
+                    String val = AsConfig.ownValue(key);
+                    reply(sender, val.isEmpty()
+                            ? key + " 不是 AschersLink 自有键（Keel 键请在 /keel gui 中查看）"
+                            : key + " = " + val);
                 }
                 break;
             case "set":
                 if (words.length < 3) {
-                    reply(sender, "用法: /ascherslink set <advanced键名，如 compression.level> <值>（加前缀 client: 写客户端侧）");
+                    reply(sender, "用法: /ascherslink set [client:]<fcc.level|pacing.enabled|qos.enabled> <值>（默认写服务端侧）");
                     return;
                 }
                 try {
                     boolean clientSide = words[1].startsWith("client:");
                     String key = clientSide ? words[1].substring(7) : words[1];
-                    AsConfig.setAdvanced(!clientSide, key, words[2]);
-                    reply(sender, "已写入 " + (clientSide ? "客户端" : "服务端") + " advanced." + key + " = " + words[2] + "（支持热更新的项已即时生效）");
+                    AsConfig.setOwn(!clientSide, key, words[2]);
+                    reply(sender, "已写入 " + (clientSide ? "客户端" : "服务端") + " " + key + " = " + AsConfig.ownValue(key));
                 } catch (Exception error) {
-                    reply(sender, "写入失败: " + error);
-                }
-                break;
-            case "reset":
-                if (words.length >= 2 && "undo".equals(words[1]) && undoSnapshot != null
-                        && System.currentTimeMillis() <= undoExpiresAt) {
-                    try {
-                        AsConfig.restoreAdvanced(true, undoSnapshot);
-                        undoSnapshot = null;
-                        reply(sender, "已撤销高级配置重置");
-                    } catch (Exception error) {
-                        reply(sender, "撤销失败: " + error);
-                    }
-                    return;
-                }
-                try {
-                    undoSnapshot = AsConfig.resetAdvanced(true);
-                    undoExpiresAt = System.currentTimeMillis() + 3000L;
-                    reply(sender, "已清空 advanced.* 差值（3 秒内输入 /ascherslink reset undo 撤销）");
-                } catch (Exception error) {
-                    reply(sender, "重置失败: " + error);
+                    reply(sender, "写入失败: " + error.getMessage());
                 }
                 break;
             case "trace":

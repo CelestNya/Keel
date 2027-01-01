@@ -50,6 +50,29 @@ class MixinTargetTest {
     }
 
     @Test
+    void editorCallbacksTargetDeclaredGameMethods() throws IOException {
+        checkEditorTarget("LocalSettingsMixin", "keel$localSettings");
+        if (MixinTargetTest.class.getResource("/dev/keel/mc/config/NeoConfigNetwork.class") == null) {
+            checkEditorTarget("ConfigClientMixin", "keel$config");
+            checkEditorTarget("ConfigServerMixin", "keel$config");
+        }
+    }
+
+    private static void checkEditorTarget(String mixin, String name) throws IOException {
+        var node = read("dev/keel/mc/mixin/" + mixin);
+        var target = node.invisibleAnnotations.stream().filter(a -> a.desc.endsWith("/Mixin;")).findFirst().orElseThrow();
+        var type = (Type) ((List<?>) attribute(target, "value")).get(0);
+        var handler = hook(mixin, name);
+        var args = Type.getArgumentTypes(handler.desc);
+        var result = args[args.length - 1].getInternalName().endsWith("Returnable") ? Type.BOOLEAN_TYPE : Type.VOID_TYPE;
+        var descriptor = Type.getMethodDescriptor(result, Arrays.copyOf(args, args.length - 1));
+        var method = selector(handler);
+        assertTrue(read(type.getInternalName()).methods.stream().anyMatch(m ->
+                descriptor.equals(m.desc) && (method.equals(m.name) || method.equals(m.name + m.desc))),
+                type + "." + method + descriptor);
+    }
+
+    @Test
     void debugKeyCallAndCapturedArgumentsMatch() throws IOException {
         var hook = hook("KeyboardHandlerMixin", "keel$debugKey");
         var at = (List<?>) attribute(injection(hook), "at");
@@ -185,10 +208,10 @@ class MixinTargetTest {
     }
 
     @Test
-    void networkAndDebugInjectionPointsExistInTheGame() throws IOException {
+    void networkAndSettingsInjectionPointsExistInTheGame() throws IOException {
         for (String name : List.of("ConnectionMixin", "ConnectionPipelineMixin", "ConnectionEncryptionMixin",
                 "PacketEncoderMixin", "PacketDecoderMixin", "KryptonFrameMixin", "PlayerListMixin", "ServerConnectionListenerMixin",
-                "ServerKeepAliveMixin", "ServerLoginMixin", "DebugScreenOverlayMixin", "OptionsMixin", "CommandsMixin")) {
+                "ServerKeepAliveMixin", "ServerLoginMixin", "OptionsMixin", "CommandsMixin")) {
             checkInjections(name);
         }
     }

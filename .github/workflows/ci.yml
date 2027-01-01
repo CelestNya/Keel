@@ -4,23 +4,49 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # PR diffs are cumulative. A later push may cover only docs and must not cancel a code build.
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
+
+env:
+  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
 jobs:
   release-tests:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tree: ${{ steps.plan.outputs.tree }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select checks for this change
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+        run: python3 -B .github/release/ci.py plan
+      - name: Check documentation diff
+        if: steps.plan.outputs.mode == 'docs'
+        run: git diff --check "$BASE" HEAD
       - run: python3 -B -m unittest discover -s .github/release
 
   rust:
     name: Rust (${{ matrix.os }})
+    needs: release-tests
+    if: needs.release-tests.outputs.mode != 'docs' && needs.release-tests.outputs.mode != 'reuse'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -43,6 +69,8 @@ jobs:
 
   gradle:
     name: Gradle build
+    needs: release-tests
+    if: needs.release-tests.outputs.mode != 'docs' && needs.release-tests.outputs.mode != 'reuse'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -60,8 +88,13 @@ jobs:
         with:
           workspaces: native
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew build :releaseTargets
-      - name: Recommend release targets for this change
+        with:
+          # A partial build should not replace the full Gradle home with a pruned cache.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || needs.release-tests.outputs.mode == 'targeted' }}
+      # The push planner verifies this step on the PR run before reusing the result.
+      - name: Build tree ${{ needs.release-tests.outputs.tree }} from ${{ env.BASE || 'full matrix' }}
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MODE: ${{ needs.release-tests.outputs.mode }}
+        run: python3 -B .github/release/ci.py build
+      - name: Recommend release targets for this change
         run: python3 -B .github/release/scope.py --recommend --base "$BASE"

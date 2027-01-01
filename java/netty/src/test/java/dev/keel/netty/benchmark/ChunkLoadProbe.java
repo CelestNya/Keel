@@ -238,7 +238,11 @@ public final class ChunkLoadProbe extends SimpleChannelInboundHandler<ByteBuf> {
                         channel.pipeline().addLast(ChunkLoadProbe.this);
                     }
                 });
-        if (VANILLA || TCP) {
+        if (TCP) {
+            return FallbackConnector.connectTcp(bootstrap.option(ChannelOption.TCP_NODELAY, true),
+                    InetAddress.getByName("127.0.0.1"), port, config);
+        }
+        if (VANILLA) {
             return bootstrap.option(ChannelOption.TCP_NODELAY, true).connect("127.0.0.1", port);
         }
         return FallbackConnector.connect(bootstrap, InetAddress.getByName("127.0.0.1"), port, config);

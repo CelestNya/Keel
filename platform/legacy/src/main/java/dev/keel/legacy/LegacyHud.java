@@ -8,19 +8,42 @@ import dev.keel.netty.ServerTraffic;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.List;
 
 /** Render-thread only. Resolve the client classes lazily; dedicated servers never load them. */
 public final class LegacyHud {
     private static LegacyHud instance;
     private static boolean failed;
+    private static boolean requested;
+
+    /** Chat closes its own screen after sending, so defer opening until the next frame. */
+    public static boolean command(String message) {
+        if (instance == null || !"/keel gui".equals(message.trim())) return false;
+        requested = true;
+        return true;
+    }
+    //? if cpwfml {
+    /** Open the shared settings editor directly from the vanilla Options menu button. */
+    public static boolean openConfig() {
+        LegacyHud hud = instance;
+        if (hud == null || failed) return false;
+        try {
+            if (hud.panel == null) hud.panel = new LegacyPanel(hud.options);
+            Object host = hud.game.getClass().getMethod("func_71401_C").invoke(hud.game);
+            new LegacyConfigScreen(hud.game, hud.font.get(hud.game), hud.panel, host).open();
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            KeelLog.error("Could not open Keel settings", error);
+            return false;
+        }
+    }
+    //?}
     private final Object game, options, combo;
     private final Field font;
     private final Method key, singleplayer;
     private final Field debug, hidden, screen;
-    private final TrafficMonitor monitor = new TrafficMonitor();
+    private final TrafficMonitor monitor = new TrafficMonitor(Boolean.getBoolean("keel.hud")
+            ? TrafficMonitor.Mode.DETAILED : TrafficMonitor.Mode.OFF);
     private LegacyPanel panel;
-    private boolean visible = Boolean.getBoolean("keel.hud");
     private boolean shown;
     private ServerTraffic.Snapshot server;
     private Method integrated, published, playerList;
@@ -140,24 +163,12 @@ public final class LegacyHud {
             //?} else {
             /*if (!(boolean) hud.key.invoke(hud.combo, code, scan)) return false;
             *///?}
-            if (!repeat) hud.visible = !hud.visible;
+            if (!repeat) hud.monitor.cycleMode();
             return true;
         } catch (ReflectiveOperationException error) {
             KeelLog.error("Could not read Keel debug binding", error);
             return false;
         }
-    }
-
-    //? if cpwfml {
-    public static void appendIfDebug(List<String> left) throws IllegalAccessException {
-        if (instance != null && instance.debug.getBoolean(instance.options)) appendDebug(left);
-    }
-    //?}
-
-    public static void appendDebug(List<String> left) {
-        LegacyHud hud = instance;
-        if (hud == null || failed || hud.panel == null) return;
-        hud.monitor.debug(left, hud.panel, StreamTotals.client);
     }
 
     public static void render(Object stack) {
@@ -171,6 +182,18 @@ public final class LegacyHud {
     }
 
     private void update(Object stack, ConnectionMetrics m) throws ReflectiveOperationException {
+        if (requested) {
+            requested = false;
+            if (screen.get(game) == null) {
+                if (panel == null) panel = new LegacyPanel(options);
+                //? if fabric {
+                /*Object host = game.getClass().getMethod("method_1576").invoke(game);
+                *///?} else {
+                Object host = game.getClass().getMethod("func_71401_C").invoke(game);
+                //?}
+                new LegacyConfigScreen(game, font.get(game), panel, host).open();
+            }
+        }
         if (hidden.getBoolean(options)) {
             if (m != null) m.serverTraffic(false);
             return;
@@ -194,17 +217,16 @@ public final class LegacyHud {
         long now = System.nanoTime() / 1000000;
         boolean local = m == null && (boolean) singleplayer.invoke(game);
         monitor.sample(m, local, now);
-        boolean display = visible && !debugOn && screen.get(game) == null;
-        ServerTraffic.Snapshot next = m != null ? m.serverTraffic(display)
+        boolean display = monitor.mode() != TrafficMonitor.Mode.OFF && !debugOn && screen.get(game) == null;
+        ServerTraffic.Snapshot next = m != null ? m.serverTraffic(display && monitor.mode() == TrafficMonitor.Mode.DETAILED)
                 : local && display ? hostTraffic() : null;
         if (server != next) {
             server = next;
             monitor.table().clear();
         }
         boolean notice = monitor.notice(now);
-        if (!display && !notice && !debugOn) return;
-        if (panel == null) panel = new LegacyPanel(options);
         if (!display && !notice) return;
+        if (panel == null) panel = new LegacyPanel(options);
         if (display && monitor.table().size() == 0) {
             monitor.layout(panel, m, server);
             panel.measure(font.get(game), monitor.table());

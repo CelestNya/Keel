@@ -7,9 +7,10 @@ translate between game versions or loaders.
 
 ## Support goals
 
-We plan to maintain 1.7.10 and 1.12.2 and expand coverage across the
-Minecraft releases from 1.16.5 through 26.4.1. The table below tracks
-current builds. Use the exact game version listed for your loader.
+The development branch covers 98 game and loader combinations across
+1.7.10, 1.12.2 and the releases from 1.16.5 through 26.4.1. Check the
+[loader table](#loader-versions) for your exact game version. For a published
+build, check the files attached to its [release](https://github.com/chaoji233/Keel/releases).
 
 ## Build validation
 
@@ -145,21 +146,24 @@ library. A missing native library leaves vanilla TCP available.
 |---|---|---|---|---|
 | Negotiation | QUIC and Keel hello | Forge `REGISTER` and Keel hello | Minecraft login query and Keel hello | Minecraft login |
 | Compression | Streaming Zstd | Streaming Zstd | Streaming Zstd | Minecraft defaults |
-| [Compact uplink](protocol.md#compact-uplink) | Yes | Yes | Yes | No |
-| Short-outage recovery | Up to 15 s after loss detection by default | No | No | No |
+| [Compact uploads and downloads](protocol.md#compact-uplink) | Yes | Yes | Yes | No |
+| [Large clientbound packet fragments](protocol.md#clientbound-packet-fragments) | Yes | Yes | Yes | No |
+| [Small server write batching](configuration.md#connection-settings) | Netty 4.1 and later | No | No | No |
+| [Short-outage recovery](architecture.md#session-recovery) | Up to 15 s after loss detection by default | No | Minecraft 1.17 and later, up to 15 s by default | No |
 | Terrain reuse, saved snapshots and regional offers | Yes | Yes | Yes | No |
 | Entity updates and repeated mod channel headers | Yes | Yes | Yes | No |
 | [Sparse block entity and mod updates](protocol.md#sparse-updates) | Yes | Yes | Yes | No |
 | Nearby chunk priority | Yes | Yes | Yes | No Keel scheduling |
 | Batch pacing and flight prediction | 764–779 | No | 764–779 | No Keel scheduling |
 | Adaptive terrain Zstd | Optional | No | No | No |
-| Personal HUD on a Keel client | Measured and estimated | Measured and estimated | Measured and estimated | Measured only |
+| [Personal HUD](measurement.md#personal-network-estimates) on a Keel client | Stream and UDP measured, IP estimated | Stream measured, IP estimated | Stream measured, IP estimated | Stream measured, IP estimated, no savings comparison |
 | Remote OP table | Hello bit 10 | Hello bit 10 | Hello bit 10 | No |
 | Counted by the LAN host or a Keel server | Yes | Yes | Yes | Yes |
 
-Both ends must support a feature for Keel to enable it. Compact uploads
-require hello bit 12 on both peers. The client sends small updates immediately
-and uses the negotiated framing.
+Both peers negotiate compact uploads (bit 12), compact downloads (bit 17),
+large packet fragments (bit 18) and TCP recovery (bit 19) independently. Older peers can use the
+features they share. Small-write batching is a server scheduling setting.
+It requires no new wire format and adds no wait to uploads.
 
 Keep TCP available for ordinary clients and fallback. Forward UDP on the same
 port for QUIC unless both peers set a separate `quic.port`. A TCP-only tunnel
@@ -191,6 +195,8 @@ when both peers agreed to the [traffic feed](protocol.md#operator-traffic-hud).
 The server checks its OP list every second. Allowing commands for LAN guests
 alone grants no access. The host needs no subscription.
 
+The server table reports stream totals only. The personal table also estimates
+IP traffic, so the two savings figures can differ even with just one guest.
 The count is **remote Keel sessions / all remote sessions**. A host with one
 guest on ordinary TCP sees **0/1**. The local memory connection contributes
 no player or bytes. After a guest disconnects, the count falls and the bytes

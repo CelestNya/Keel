@@ -39,7 +39,7 @@ public final class QuicServer implements AutoCloseable {
 
     public static QuicServer bind(InetAddress address, int port, String congestion, int graceSeconds,
                                   Acceptor acceptor) throws NativeException {
-        String host = address == null ? "" : address.getHostAddress();
+        String host = address == null ? "" : NativeBridge.hostLiteral(address);
         int code = CongestionControl.fromName(congestion).nativeCode();
         return new QuicServer(NativeBridge.quicBind(host, port, code, graceSeconds,
                 (handle, peer, peerPort) -> acceptor.accept(new QuicConnection(handle), peer, peerPort)));

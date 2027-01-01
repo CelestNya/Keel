@@ -42,10 +42,7 @@ impl JavaConnectionListener {
                 }
                 Args::Text(text) => Some(JObject::from(env.new_string(text)?)),
             };
-            let jni_args: Vec<_> = value
-                .iter()
-                .map(|object| JValue::Object(object).as_jni())
-                .collect();
+            let arg = value.as_ref().map(|object| JValue::Object(object).as_jni());
             // SAFETY: method IDs were resolved against the listener interface with
             // signatures matching the arguments built above.
             unsafe {
@@ -53,7 +50,7 @@ impl JavaConnectionListener {
                     &self.listener,
                     method,
                     ReturnType::Primitive(Primitive::Void),
-                    &jni_args,
+                    arg.as_slice(),
                 )?;
             }
             Ok(())

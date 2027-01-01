@@ -1,4 +1,4 @@
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -316,5 +316,21 @@ async fn route_changes_rebind_without_reopening_the_stream() {
         assert!(matches!(next(&mut rx).await, Event::Data(d) if d == b"after"));
     }
     assert_eq!(handler.connections.lock().unwrap().len(), 1);
+    client.close(0, "done");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unspecified_ipv6_bind_accepts_ipv4_loopback() {
+    let server = QuicServer::bind(
+        &tokio::runtime::Handle::current(),
+        SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 0, 0, 0)),
+        &TransportSettings::default(),
+        Arc::new(EchoHandler::default()),
+    )
+    .unwrap();
+    let (client, mut rx) = connect_client(&server);
+    client.send(Bytes::from_static(b"hello")).unwrap();
+    assert!(matches!(next(&mut rx).await, Event::Connected));
+    assert!(matches!(next(&mut rx).await, Event::Data(d) if d == b"hello"));
     client.close(0, "done");
 }

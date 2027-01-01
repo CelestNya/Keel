@@ -36,6 +36,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         //? if launchwrapper {
         Class<?> game = Class.forName("net.minecraft.client.Minecraft");
         Class<?> size = Class.forName("net.minecraft.client.gui.ScaledResolution");
+        Class<?> font = Class.forName("net.minecraft.client.gui.FontRenderer");
         displayWidth = game.getField("field_71443_c");
         displayHeight = game.getField("field_71440_d");
         guiScale = Class.forName("net.minecraft.client.settings.GameSettings").getField("field_74335_Z");
@@ -44,21 +45,22 @@ final class LegacyPanel implements TrafficTable.Labels {
         //?}
         //? if cpwfml {
         resolution = size.getConstructor(game, int.class, int.class);
+        Method text = font.getMethod("func_78261_a", String.class, int.class, int.class, int.class);
         Class<?> gl = Class.forName("org.lwjgl.opengl.GL11");
         push = gl.getMethod("glPushMatrix");
         scale = gl.getMethod("glScalef", float.class, float.class, float.class);
         pop = gl.getMethod("glPopMatrix");
         //?} else if launchwrapper {
         /*resolution = size.getConstructor(game);
+        Method text = font.getMethod("func_175063_a", String.class, float.class, float.class, int.class);
         Class<?> gl = Class.forName("net.minecraft.client.renderer.GlStateManager");
         push = gl.getMethod("func_179094_E");
         scale = gl.getMethod("func_179152_a", float.class, float.class, float.class);
         pop = gl.getMethod("func_179121_F");
         *///?}
         //? if launchwrapper {
-        Class<?> font = Class.forName("net.minecraft.client.gui.FontRenderer");
         measure = font.getMethod("func_78256_a", String.class);
-        draw = lookup.unreflect(font.getMethod("func_78276_b", String.class, int.class, int.class, int.class))
+        draw = lookup.unreflect(text)
                 .asType(MethodType.methodType(int.class, Object.class, String.class, int.class, int.class, int.class));
         fill = lookup.unreflect(Class.forName("net.minecraft.client.gui.Gui").getMethod("func_73734_a",
                 int.class, int.class, int.class, int.class, int.class));
@@ -73,7 +75,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         scale = matrix.getMethod("method_22905", float.class, float.class, float.class);
         pop = matrix.getMethod("method_22909");
         measure = font.getMethod("method_1727", String.class);
-        Method text = font.getMethod("method_1729", matrix, String.class, float.class, float.class, int.class);
+        Method text = font.getMethod("method_1720", matrix, String.class, float.class, float.class, int.class);
         Method rect = Class.forName("net.minecraft.class_332").getMethod("method_25294", matrix,
                 int.class, int.class, int.class, int.class, int.class);
         ^///?} else {
@@ -86,7 +88,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         scale = matrix.getMethod("func_227862_a_", float.class, float.class, float.class);
         pop = matrix.getMethod("func_227865_b_");
         measure = font.getMethod("func_78256_a", String.class);
-        Method text = font.getMethod("func_238421_b_", matrix, String.class, float.class, float.class, int.class);
+        Method text = font.getMethod("func_238405_a_", matrix, String.class, float.class, float.class, int.class);
         Method rect = Class.forName("net.minecraft.client.gui.AbstractGui").getMethod("func_238467_a_", matrix,
                 int.class, int.class, int.class, int.class, int.class);
         //?}
@@ -113,7 +115,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         }
     }
 
-    private int pixels(String text) {
+    int pixels(String text) {
         try {
             return (int) measure.invoke(measuredFont, text);
         } catch (ReflectiveOperationException e) {
@@ -121,12 +123,14 @@ final class LegacyPanel implements TrafficTable.Labels {
         }
     }
 
+    void font(Object font) { measuredFont = font; }
+
     void measure(Object font, TrafficTable table) {
         measuredFont = font;
         table.measure(this::pixels);
     }
 
-    private void rectangle(Object stack, int x, int y, int right, int bottom, int color) throws Throwable {
+    void rectangle(Object stack, int x, int y, int right, int bottom, int color) throws Throwable {
         //? if launchwrapper {
         fill.invokeExact(x, y, right, bottom, color);
         //?} else {
@@ -134,7 +138,7 @@ final class LegacyPanel implements TrafficTable.Labels {
         *///?}
     }
 
-    private void text(Object stack, Object font, String value, int x, int y, int color) throws Throwable {
+    void text(Object stack, Object font, String value, int x, int y, int color) throws Throwable {
         //? if launchwrapper {
         draw.invoke(font, value, x, y, color);
         //?} else {
@@ -180,7 +184,6 @@ final class LegacyPanel implements TrafficTable.Labels {
             for (int r = 0; r < table.size(); r++) {
                 TrafficTable.Row row = table.row(r);
                 int y = row.y();
-                rectangle(stack, 2, y - 1, 6 + row.width(), y + TrafficTable.LINE - 1, TrafficTable.BACKGROUND);
                 for (int i = 0; i < row.columns(); i++) {
                     String text = row.cell(i);
                     if (!text.isEmpty()) text(stack, font, text, row.x(i), y, row.color(i));

@@ -4,13 +4,22 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.handler.codec.CorruptedFrameException;
+import io.netty.handler.codec.MessageToMessageEncoder;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 
 /** Keel replaces vanilla zlib, so a clientbound sync packet can need a fourth length byte. */
 public final class KryptonFrames {
     private static final int MAX_LENGTH = 8 << 20;
+
+    // Optional mods are absent from the compile classpath. FNP shipped under two package names.
+    private static final List<String> EXTENDED_WRITERS = Arrays.asList(
+            "me.steinborn.krypton.mod.shared.network.pipeline.MinecraftVarintPrepender",
+            "one.pkg.kreno.shared.network.pipeline.MinecraftVarintPrepender",
+            "one.pkg.kfnp.shared.network.pipeline.MinecraftVarintPrepender",
+            "one.pkg.mod.krypton_fnp.shared.network.pipeline.MinecraftVarintPrepender");
 
     private KryptonFrames() {}
 
@@ -43,6 +52,6 @@ public final class KryptonFrames {
         if (loaded.test("packetfixer")) return true;
         // Recent Krypton, Reno and FNP can write full VarInts without Packet Fixer.
         ChannelHandler prepender = channel.pipeline().get("prepender");
-        return prepender != null && prepender.getClass().getSimpleName().equals("MinecraftVarintPrepender");
+        return prepender instanceof MessageToMessageEncoder && EXTENDED_WRITERS.contains(prepender.getClass().getName());
     }
 }

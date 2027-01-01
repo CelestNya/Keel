@@ -1,6 +1,7 @@
 package dev.keel.netty.play;
 
 import dev.keel.netty.NettyTransport;
+import dev.keel.netty.VarInts;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.CorruptedFrameException;
@@ -99,7 +100,7 @@ final class EntityCodec {
         in.skipBytes(1);
         int id;
         try {
-            id = VarInts.read(in);
+            id = VarInts.readCanonical(in);
         } catch (IndexOutOfBoundsException | CorruptedFrameException unsupported) {
             return;
         }
@@ -134,7 +135,7 @@ final class EntityCodec {
         if (fixedIds) {
             Kind kind = KINDS[(tag >>> 4) & 7];
             decodeNormalized(tag, in, normalized.clear());
-            out.writeByte(normalized.readByte()).writeInt(VarInts.read(normalized));
+            out.writeByte(normalized.readByte()).writeInt(VarInts.readCanonical(normalized));
             if (kind == Kind.POSITION || kind == Kind.POSITION_ROTATION) {
                 for (int i = 0; i < 3; i++) {
                     int delta = normalized.readShort();
@@ -160,7 +161,7 @@ final class EntityCodec {
         State state;
         if (mode == LITERAL) {
             int packetId = in.readUnsignedByte();
-            int id = VarInts.read(in);
+            int id = VarInts.readCanonical(in);
             if (packetId >= 128 || id < 0) {
                 throw new CorruptedFrameException("Invalid entity literal");
             }

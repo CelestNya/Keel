@@ -40,6 +40,7 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
     @Shadow @Final private LongSet pendingChunks;
     @Shadow private int unacknowledgedBatches;
     @Unique private ChunkPacer keel$pacer;
+    @Unique private int keel$queueMillis;
     @Unique private int keel$limit;
     @Unique private int keel$tick;
     @Unique private long keel$cursor;
@@ -118,19 +119,25 @@ abstract class PlayerChunkSenderMixin implements TrackedSender {
         if (keel$feedback == null) {
             keel$feedback = metrics == null ? new BatchFeedback() : metrics.trackBatches();
         }
+        int queueMillis = KeelMod.config().targetQueueMillis();
+        if (queueMillis != keel$queueMillis) {
+            keel$queueMillis = queueMillis;
+            keel$tcp = null;
+            keel$pacer = null;
+        }
         boolean interacting = KeelMod.config().interactionAware() && metrics != null
                 && metrics.interacting(KeelMod.config().interactionHoldMillis());
         if (quic == null) {
             long queryNanos = metrics == null ? 0 : metrics.tcpQueryNanos();
             if (keel$tcp == null) {
-                keel$tcp = new TcpChunkPacer(queryNanos, KeelMod.config().targetQueueMillis());
+                keel$tcp = new TcpChunkPacer(queryNanos, queueMillis);
             }
             int limit = keel$tcp.limit(unacknowledgedBatches, interacting);
             keel$limit = keel$feedback.limitTcp(keel$tick, limit, pendingChunks.size(), tickNanos, queryNanos, interacting);
         } else {
             if (keel$pacer == null) {
                 var pool = ((TerrainSource) server.getConnection()).keel$terrainPool();
-                keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, KeelMod.config().targetQueueMillis());
+                keel$pacer = new ChunkPacer(KeelMod.config().congestion(), pool, queueMillis);
             }
             int limit = stats == null ? Integer.MAX_VALUE : keel$pacer.limit(keel$tick, keel$cursor,
                     stats.rttMicros(), stats.minRttMicros(), stats.congestionWindow(), unacknowledgedBatches,

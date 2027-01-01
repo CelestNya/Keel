@@ -2,31 +2,73 @@
 
 [Installation](../README.md#installation) · [Diagnostics](measurement.md) · [Native platforms](native-bundles.md#runtime-requirements)
 
-Keel creates `config/keel.properties` on first launch. Each client and server has its
-own file. Edit the existing keys, save and restart the affected game or server.
-The defaults work for a direct connection with TCP and UDP on the game port.
+Keel creates `config/keel.properties` on first launch. Each client and server has
+its own file. For LAN play, the host's file also controls the integrated server.
+Edit or add a key, save the file and restart the affected game or server.
+The defaults use TCP and UDP on the game port.
 
-**Java 8 builds:** New configurations use the same `compression.level=3` and
-`compression.windowLog=22` (4 MiB) defaults as modern builds. Existing explicit values are preserved.
-On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` for
-streaming Zstd over TCP. Terrain caching is independent. Missing registration
-markers or incompatible windows leave vanilla TCP active.
-On 1.7.10, `connect.tcpDelayMillis`
-ends a pending QUIC attempt before starting TCP. Check `chunkCache.enabled=true`
-and `compression.play=true` if upgrading from a transport-only test build.
+Missing keys use their defaults, so you can keep an existing file after an
+upgrade. Boolean values accept `true` or `false` in any letter case. Keel trims
+surrounding whitespace. An invalid boolean logs a warning and selects `false`.
+Malformed or out-of-range integers revert to the default for that key.
+
+**Java 8 builds** use the same default compression level and window as modern
+builds. On Forge 1.7.10 and 1.12.2, both peers need `tcp.enabled=true` for
+streaming Zstd over TCP. Missing registration markers or incompatible windows
+leave vanilla TCP active. On 1.7.10, the client ends a pending QUIC attempt
+before starting TCP when `connect.tcpDelayMillis` expires. If upgrading from
+a transport-only test build, check `chunkCache.enabled` and `compression.play`.
 See [Java 8 diagnostics](measurement.md#java-8-builds).
+
+## In-game settings
+
+Run `/keel gui` on any supported version to edit your client settings. No operator permission is needed.
+If the server does not advertise this command, the client opens its own editor.
+In a local world the host edits the shared client and LAN file. Guests can only
+edit their own file, even when the host enables commands.
+
+On a dedicated server with the editor installed on both ends, operators with
+permission level 2 or higher also get a server tab. Server packet recording
+controls require level 4. The server console has no GUI.
+
+On 1.7.10, 1.12.2 and 1.16.5, type the full command even if chat does not
+suggest it. The client opens the local page immediately and requests the
+server page over the play connection. Use the arrow buttons to turn pages.
+Click a number to replace it, then type the new value. On newer versions,
+scroll the list and use the sliders for small ranges. All versions use the same
+configuration keys. A setting only affects features supported by that
+[game protocol](support.md#game-protocols).
+
+Filter by category or search by name or property key. Searching for BBR,
+CUBIC or NewReno finds the shared congestion control setting. Network settings
+show which transport to enable. You can edit them while it is off.
+Hover over a setting
+for its description and default. Reset a single row or all matching settings.
+Resets only change the draft. **Apply** validates and saves all edits on the
+current tab, including settings hidden by a filter. Cancel or press Esc to
+discard changes.
+
+| Timing | Effect |
+|---|---|
+| Immediate | Server chunk scheduling updates on the next scheduling pass. Editing server recording settings starts fresh captures or stops recording according to the automatic recording switch. |
+| Next connection | Local client settings and server negotiation settings apply to new connections. Existing streams keep their negotiated parameters. |
+| On restart | Server QUIC listener settings, shared congestion control, the TCP recovery deadline, terrain delta history and the public channel list keep their running values until restart. Hover over a pending option to see its running value. Restart the game for a LAN host. |
+
+The server checks permissions again on save. If another operator saved first,
+reopen the screen to get the current values. After manual edits to the file,
+restart the affected process before saving through the editor.
 
 ## Common setups
 
 | Goal | Settings |
 |---|---|
-| Use only TCP on a host without UDP | Set `quic.enabled=false`. Leave `tcp.enabled=true` on both sides to allow Keel TCP. |
-| Put QUIC on a separate port | Set e.g. `quic.port=25566` on both sides. Allow and forward UDP 25566. Players still join the usual Minecraft address and TCP port. |
+| Use only TCP on a host without UDP | Set `quic.enabled=false` on the server and clients to skip QUIC attempts. Leave `tcp.enabled=true` on both sides. |
+| Put QUIC on a separate port | Set `quic.port=25566` on both sides and allow UDP 25566. Forward that port if needed. Players still join the usual Minecraft address and TCP port. |
 | Use Sable on NeoForge 1.21.1 | With Sable's UDP pipeline active on the game port, Keel skips QUIC probes and negotiates Keel TCP. To use both UDP transports, set a separate `quic.port` on both sides. |
 | Use Simple Voice Chat on a LAN world | Leave `quic.port=0`. On modern builds, when QUIC owns the LAN port, Keel keeps the existing voice socket open. Simple Voice Chat tells joining clients which UDP port to use. |
 | Use a proxy that parses Minecraft packets | Unless the proxy explicitly supports Keel, set `quic.enabled=false` and `tcp.enabled=false` to use vanilla TCP. |
 | Keep caching in memory only | On the client set `chunkCache.persistent=false` and leave `payloadCache.channels=` empty. |
-| Reduce per-connection memory | Disable `chunkCache.retention` to lower the terrain dictionary limit, or `chunkCache.enabled` to turn it off. `quic.resumeGraceSeconds=0` also removes local replay storage and disables recovery. |
+| Reduce per-connection memory | Disable `chunkCache.retention` to lower the terrain dictionary limit, or `chunkCache.enabled` to turn it off. Set `quic.resumeGraceSeconds=0` and `tcp.resumeGraceSeconds=0` to disable recovery and its replay storage. |
 
 On a LAN host, `/keel status` shows the separate voice port if Keel prevented
 a port conflict. Allow that UDP port through the host firewall if needed.
@@ -43,7 +85,12 @@ needed. On modern servers, `/keel status` reports when the server used the
 Krypton or Pluto encryption hook. It also reports skipped TCP upgrades when
 compression was already active or the expected framing handlers were missing.
 
-On Minecraft 1.16.5 and later, Keel clients handle four-byte packet lengths with
+When both peers negotiate [packet fragments](protocol.md#clientbound-packet-fragments),
+Keel sends large clientbound sync packets (2–8 MiB) as smaller frames on QUIC
+and Keel TCP. This works with the vanilla length encoder.
+
+For compatibility with older peers on Minecraft 1.16.5 and later,
+Keel clients also handle four-byte packet lengths with
 Krypton, Krypton Reno, Krypton FNP or Pluto when Packet Fixer is installed or
 Krypton's variable-length encoder is active. This covers sync packets from 2 MiB
 through 8 MiB on QUIC and Keel TCP. Vanilla connections and packets sent to the
@@ -56,15 +103,43 @@ server keep their existing length checks.
 | `quic.enabled` | `true` | Listen for QUIC on the server or attempt it on the client. |
 | `quic.port` | `0` | Follow the TCP port number, or specify a UDP port from 1 to 65535. |
 | `tcp.enabled` | `true` | Negotiate Keel TCP during login. Disabling it leaves the vanilla TCP listener open. |
-| `connect.tcpDelayMillis` | `250` | Client head start for QUIC, 0–30000 ms. Zero starts both together. An early QUIC failure starts TCP immediately. |
+| `tcp.resumeGraceSeconds` | `15` | Local Keel TCP recovery deadline after detecting an interruption, 0–15 seconds. Requires both endpoints on Minecraft 1.17 or later. Zero disables the feature. |
+| `connect.tcpDelayMillis` | `250` | Client head start for QUIC, 0–30000 ms. Zero starts both together except on 1.7.10. An early QUIC failure starts TCP immediately. |
 | `connect.quicTimeoutMillis` | `1500` | Client deadline for QUIC plus Keel negotiation, 100–30000 ms. |
-| `quic.congestion` | `bbr` | Outgoing congestion controller: `bbr`, `cubic` or `newreno`. |
+| `network.congestion` | `bbr` | Outgoing controller for QUIC and Keel TCP. Select `bbr`, `cubic` or `newreno`. |
 | `quic.resumeGraceSeconds` | `15` | Local recovery deadline after a QUIC timeout or reset, 0–15 seconds. |
+| `quic.batchSmallWrites` | `true` | Server only, Netty 4.1 and later. Group small QUIC updates after the first chunk to reduce datagram overhead. Set to `false` to remove the extra wait. |
+
+**Congestion control.** Each endpoint chooses its own outgoing algorithm.
+For example, the server controls chunk downloads. The client controls uploads.
+A server change takes effect on restart. A client change applies on the next
+connection. An existing `quic.congestion` value is used when the new key is
+absent. The next in-game save writes the shared key and removes the old one.
+
+QUIC uses its own controller. Keel TCP requests the corresponding Linux
+controller on each negotiated socket, including replacement sockets. Linux uses
+`reno` for the NewReno choice. This requires Netty's native Linux transport with
+raw socket options and a controller the process is allowed to use. Other
+platforms, Java NIO and unsupported kernels keep their system TCP settings.
+The game does not change the host default or vanilla TCP connections. On Linux,
+check `ss -tin` during play to see the controller on each end.
+
+With [small-write batching](architecture.md#quic-data-path), the first flush
+in a burst goes through immediately. Later flushes can share a 1.45 ms timer.
+Keel can send earlier for recurring bursts or recognized player interactions.
+Scheduling delays can extend the wait. This setting leaves client uploads,
+TCP and the chunk scheduler unchanged.
 
 The normal QUIC idle timeout is 8 seconds. Recovery needs both endpoints to retain
 the session and can replay up to 2 MiB per direction. Game timeouts and queue limits
 still apply. The active connection can migrate within one IP family. See
 [session recovery](architecture.md#session-recovery) for limits.
+
+Keel TCP uses the existing TCP port. A forwarding service must pass raw
+bytes through to the same running server. A proxy that ends the connection
+with a clean FIN or requires a Minecraft handshake on each new socket can
+prevent recovery. Each endpoint can retain up to 2 MiB of outgoing stream
+data. Replacement sockets use mutual TLS for the rest of that login.
 
 ## Compression and terrain
 
@@ -91,16 +166,18 @@ buffers and other game memory. Chunk unloading and simulation follow Minecraft's
 ## Server chunk scheduling
 
 On 1.7.10, `chunks.prioritize` orders the player's pending bulk list. On 1.12.2
-it ranks the shared load and send queues. On 1.16.5 and 1.20.1 it orders newly
-tracked positions within the same server call. These versions lack chunk batch
-acknowledgements, so batch pacing and flight deferral require a newer target.
-Builds through 1.20.1 can use `compression.adaptive` with server level 3 by sampling QUIC
-queue depth and RTT. Interaction awareness suspends this extra work after player
-actions.
+it ranks the shared load and send queues. From 1.16.5 through 1.20.1 it orders
+newly tracked positions within the same server call. Batch pacing and flight
+deferral require the chunk acknowledgements introduced in 1.20.2.
+
+Through 1.20.1, `compression.adaptive` can use QUIC queue depth and round-trip
+time (RTT) at server level 3. Interaction awareness suspends this extra
+compression work after player actions. Its hold time is independent of
+`quic.batchSmallWrites`.
 
 | Key | Default | Effect |
 |---|---|---|
-| `chunks.prioritize` | `true` | Rank and pace pending chunks for QUIC and Keel TCP. Turning it off disables the policies below. |
+| `chunks.prioritize` | `true` | Rank pending chunks for QUIC and Keel TCP. On 1.20.2 and later, also enable batch pacing and the scheduling policies below. |
 | `chunks.flightDeferral` | `true` | During steady flight, defer distant chunks about to leave the view behind the player for up to 10 ticks. |
 | `chunks.interactionAware` | `true` | Reduce terrain bursts after attacks, block actions, item use and container clicks. |
 | `chunks.interactionHoldMillis` | `500` | How long this policy stays active after an interaction, 50–3000 ms. |
@@ -139,12 +216,14 @@ To remove both kinds of snapshot, close the game and delete `.keel/terrain/`.
 
 | Symptom | What to check |
 |---|---|
-| F3 shows Keel TCP when UDP is open | Run `/keel status` and confirm the bound UDP port. Check host firewall, router and provider rules. TCP may win the connection race even on a working UDP path. |
-| F3 shows Vanilla TCP | Verify both JARs and settings. Check `latest.log` on both sides and `native: loaded` in `/keel status`. Confirm [JVM architecture and library requirements](native-bundles.md#runtime-requirements). |
+| The traffic HUD shows Keel TCP when UDP is open | Run `/keel status` and confirm the bound UDP port. Check host firewall, router and provider rules. TCP may win the connection race even on a working UDP path. |
+| The traffic HUD shows Vanilla TCP | Verify both JARs and settings. Check `latest.log` on both sides and `native: loaded` in `/keel status`. Confirm [JVM architecture and library requirements](native-bundles.md#runtime-requirements). |
 | QUIC appears in logs but gameplay uses TCP | Server-list pings also open connections. Check the logged-in player with `/keel stats`. |
+| A large modpack disconnects during login | Check both logs. `QUIC outbound queue full` refers to the [pending write limit](architecture.md#quic-data-path). Large initial syncs in All the Mods 9 exposed this issue. For `VarInt too big` during terrain loading, check [packet sizes and Krypton compatibility](#krypton-compatibility). |
+| The HUD shows negative savings | Check the row label. Protocol overhead can rise while total network traffic falls. See [personal network estimates](measurement.md#personal-network-estimates). |
 | A NeoForge LAN entry is only visible on the host | With `advertiseDedicatedServerToLan=true`, a server bound to `127.0.0.1` advertises locally. Other bindings use NeoForge's LAN multicast. |
-| The HUD is hidden | Close menus, restore the GUI with `F1` if hidden, then press `F3` + `K`. Rebind under Controls → Key Binds. Local single-player worlds have no remote traffic. |
-| Terrain arrives late | Check `/keel diagnose` for server tick time, tracking to readiness, queue time and batch acknowledgements. Compare with the client's F3 timings. |
+| The HUD is hidden | Close menus and the F3 debug screen, restore the GUI with `F1` if hidden, then press `F3` + `K`. Rebind under Controls → Key Binds. Local single-player worlds have no remote traffic. |
+| Terrain arrives late | Check `/keel diagnose` for server tick time, tracking to readiness, queue time and batch acknowledgements. |
 
 For a bug report, include both loader versions, operating systems, JVMs, active transport
 and the relevant log lines. Remove private addresses, names and tokens before sharing.
