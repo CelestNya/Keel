@@ -209,6 +209,10 @@ public final class LegacyNetwork {
     public static void finishRegistration(io.netty.channel.ChannelHandlerContext ctx) {
         Runnable register = ctx.channel().attr(REGISTRATION).getAndRemove();
         if (register != null) register.run();
+        // Run at channelActive RETURN inside Keel's existing Java hook instead of a
+        // second ASM pass over NetworkManager (keeps NetworkManager bytecode identical
+        // to upstream Keel's single-pass NetworkTransformer on both Java 8 and JDK 21).
+        dev.ascherslink.legacy.AschersLink.onChannelActive(ctx);
     }
 
     // Netty 4.0.10 exposes setters only. Leave the bootstrap untouched if a mod replaces Netty.

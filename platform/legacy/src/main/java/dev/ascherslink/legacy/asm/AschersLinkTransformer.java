@@ -24,6 +24,9 @@ import java.util.Map;
 
 /**
  * AschersLink ASM transformer (runs after Keel's NetworkTransformer via KeelPlugin list).
+ * Deliberately does NOT target net.minecraft.network.NetworkManager: that class is rewritten only by
+ * Keel's single-pass NetworkTransformer (no 1000->5000 recvLimit edit and no second ClassNode pass);
+ * AschersLink.onChannelActive is invoked from LegacyNetwork.finishRegistration (called by Keel's hook).
  * All hook callbacks live in AschersLink classes and catch their own Throwable so hooks never break vanilla flow.
  */
 public final class AschersLinkTransformer implements IClassTransformer, Opcodes {
@@ -69,7 +72,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.entity.player.EntityPlayerMP":
             case "net.minecraft.network.NetworkManager$2":
             case "net.minecraft.network.NetworkSystem$1":
-            case "net.minecraft.network.NetworkManager":
             case "net.minecraft.util.MessageSerializer2":
             case "net.minecraft.util.MessageDeserializer2":
             case "net.minecraft.command.ServerCommandManager":
@@ -97,7 +99,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             case "net.minecraft.network.NetworkManager$2":
             case "net.minecraft.network.NetworkSystem$1":
                 hookChannelInit(cn); break;
-            case "net.minecraft.network.NetworkManager": hookNetworkManager(cn); break;
             case "net.minecraft.util.MessageSerializer2": hookFrameLength(cn, true); break;
             case "net.minecraft.util.MessageDeserializer2": hookFrameLength(cn, false); break;
             case "net.minecraft.command.ServerCommandManager": hookCommandManager(cn); break;
@@ -271,22 +272,6 @@ public final class AschersLinkTransformer implements IClassTransformer, Opcodes 
             }
             break;
         }
-    }
-
-    private static void hookNetworkManager(ClassNode cn) {
-        MethodNode process = AsmHooks.findMethod(cn, "func_74428_b", "()V");
-        if (process != null) {
-            for (AbstractInsnNode n = process.instructions.getFirst(); n != null; n = n.getNext()) {
-                if (n.getOpcode() == SIPUSH && n instanceof IntInsnNode && ((IntInsnNode) n).operand == 1000) {
-                    ((IntInsnNode) n).operand = 5000;
-                    break;
-                }
-            }
-        }
-        MethodNode active = AsmHooks.findMethod(cn, "channelActive", "(Lio/netty/channel/ChannelHandlerContext;)V");
-        AsmHooks.insertBeforeReturns(active, RETURN, () -> AsmHooks.ins(
-                new VarInsnNode(ALOAD, 1),
-                new MethodInsnNode(INVOKESTATIC, "dev/ascherslink/legacy/AschersLink", "onChannelActive", "(Ljava/lang/Object;)V", false)));
     }
 
     private static void hookCommandManager(ClassNode cn) {
