@@ -21,6 +21,22 @@ public final class LegacyHud {
         requested = true;
         return true;
     }
+    //? if cpwfml {
+    /** Open the shared settings editor directly from the vanilla Options menu button. */
+    public static boolean openConfig() {
+        LegacyHud hud = instance;
+        if (hud == null || failed) return false;
+        try {
+            if (hud.panel == null) hud.panel = new LegacyPanel(hud.options);
+            Object host = hud.game.getClass().getMethod("func_71401_C").invoke(hud.game);
+            new LegacyConfigScreen(hud.game, hud.font.get(hud.game), hud.panel, host).open();
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            KeelLog.error("Could not open Keel settings", error);
+            return false;
+        }
+    }
+    //?}
     private final Object game, options, combo;
     private final Field font;
     private final Method key, singleplayer;

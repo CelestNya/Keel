@@ -17,12 +17,12 @@ import static dev.keel.core.config.ConfigEditor.id;
 
 /** Production-name adapter for GuiScreen (LWJGL 2) and Screen (GLFW). */
 //? if launchwrapper {
-/*public final class LegacyConfigScreen extends net.minecraft.client.gui.GuiScreen {
-*///?} else if fabric {
+public final class LegacyConfigScreen extends net.minecraft.client.gui.GuiScreen {
+//?} else if fabric {
 /*public final class LegacyConfigScreen extends net.minecraft.class_437 {
 *///?} else {
-public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Screen {
-//?}
+/*public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Screen {
+*///?}
     private final Object game, font;
     private final LegacyPanel panel;
     private final Method display;
@@ -34,13 +34,18 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
     private int mouseX, mouseY, first, lines;
     private ConfigOption editing;
     private boolean searching, confirm, selectAll, opening;
+    //? if cpwfml {
+    /** 1.7.10 has no consumer for these: Keel TCP resume, Netty 4.1 gather batching, modern chunk scheduler. */
+    private static final java.util.EnumSet<ConfigOption> HIDDEN = java.util.EnumSet.of(
+            ConfigOption.TCP_GRACE, ConfigOption.BATCH, ConfigOption.FLIGHT);
+    //?}
 
     LegacyConfigScreen(Object game, Object font, LegacyPanel panel, Object host) throws ReflectiveOperationException {
         //? if fabric {
         /*super(new net.minecraft.class_2585(panel.get("keel.config.title")));
         *///?} else if !launchwrapper {
-        super(new net.minecraft.util.text.StringTextComponent(panel.get("keel.config.title")));
-        //?}
+        /*super(new net.minecraft.util.text.StringTextComponent(panel.get("keel.config.title")));
+        *///?}
         this.game = game;
         this.font = font;
         this.panel = panel;
@@ -94,7 +99,7 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
     }
 
     //? if launchwrapper {
-    /*public void func_73863_a(int x, int y, float delta) { render(null, field_146294_l, field_146295_m, x, y); }
+    public void func_73863_a(int x, int y, float delta) { render(null, field_146294_l, field_146295_m, x, y); }
     public boolean func_73868_f() { return false; }
     public void func_73876_c() { update(); }
     public void func_73864_a(int x, int y, int button) { click(x, y, button); }
@@ -102,7 +107,7 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
         if (code == 1 || code == 14 || code == 28) key(code == 1 ? 256 : code == 14 ? 259 : 257);
         else type(c);
     }
-    *///?} else if fabric {
+    //?} else if fabric {
     /*public void method_25394(net.minecraft.class_4587 stack, int x, int y, float delta) {
         render(stack, field_22789, field_22790, x, y);
     }
@@ -113,7 +118,7 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
     public boolean method_25400(char c, int mods) { return type(c); }
     public boolean method_25401(double x, double y, double amount) { return scroll(amount); }
     *///?} else {
-    public void func_230430_a_(com.mojang.blaze3d.matrix.MatrixStack stack, int x, int y, float delta) {
+    /*public void func_230430_a_(com.mojang.blaze3d.matrix.MatrixStack stack, int x, int y, float delta) {
         render(stack, field_230708_k_, field_230709_l_, x, y);
     }
     public boolean func_231177_au__() { return false; }
@@ -122,7 +127,31 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
     public boolean func_231046_a_(int code, int scan, int mods) { return key(code); }
     public boolean func_231042_a_(char c, int mods) { return type(c); }
     public boolean func_231043_a_(double x, double y, double amount) { return scroll(amount); }
-    //?}
+    *///?}
+
+    private List<ConfigOption> visible() {
+        List<ConfigOption> all = editor.matches();
+        //? if cpwfml {
+        List<ConfigOption> out = new ArrayList<>(all.size());
+        for (ConfigOption option : all) {
+            if (!HIDDEN.contains(option)) out.add(option);
+        }
+        return out;
+        //?} else {
+        /*return all;
+        *///?}
+    }
+
+    private boolean canReset(List<ConfigOption> options) {
+        for (ConfigOption option : options) {
+            if (!option.fallback.equals(editor.value(option))) return true;
+        }
+        return false;
+    }
+
+    private void reset(List<ConfigOption> options) {
+        for (ConfigOption option : options) editor.edit(option, option.fallback);
+    }
 
     private void focusNone() {
         searching = selectAll = false;
@@ -261,7 +290,7 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
             });
             input(left + half + 2, 28, half - 2, editor.query().isEmpty() && !searching
                     ? editor.text("search") : editor.query(), searching, () -> searching = true);
-            List<ConfigOption> options = editor.matches();
+            List<ConfigOption> options = visible();
             lines = Math.max(1, (h - 123) / 26);
             first = Math.max(0, Math.min(first, options.size() - 1));
             first -= first % lines;
@@ -280,7 +309,7 @@ public final class LegacyConfigScreen extends net.minecraft.client.gui.screen.Sc
                     w / 2, y + 6, 0xffffff);
             center(editor.status(), w / 2, h - 42, editor.statusColor());
             int third = (width - 8) / 3;
-            button(left, h - 26, third, editor.resetLabel(), editor.canReset(), editor::reset);
+            button(left, h - 26, third, editor.resetLabel(), canReset(options), () -> reset(options));
             button(left + third + 4, h - 26, width - 2 * third - 8,
                     panel.get(editor.dirty() ? "gui.cancel" : "gui.done"), !editor.busy(), this::close);
             button(left + width - third, h - 26, third, editor.text("save"), editor.canSave(),

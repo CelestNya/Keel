@@ -1,61 +1,39 @@
 package dev.ascherslink.legacy.config;
 
-import dev.keel.core.config.KeelConfig;
-import dev.keel.legacy.LegacyNetwork;
-import dev.keel.netty.ConnectionMetrics;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Unified AschersLink configuration store and KeelConfig snapshot publisher.
- * Priority for Keel keys: AUTO defaults -> non-default explicit keel.properties -> advanced.* overrides.
+ * AschersLink own settings: LAN defaults, per-server UDP endpoints and the FCC / pacing / QoS switches.
+ * Keel keys live in config/keel.properties and are edited by the shared /keel gui editor only.
  */
 public final class AsConfig {
+    /** AL-owned keys accepted by /ascherslink get|set. */
+    public static final List<String> OWN_KEYS = Collections.unmodifiableList(
+            Arrays.asList("fcc.level", "pacing.enabled", "qos.enabled"));
+
     private static Path gameDir;
     private static volatile Map<String, String> clientProps = new LinkedHashMap<>();
     private static volatile Map<String, String> serverProps = new LinkedHashMap<>();
     private static volatile Map<String, String> lanProps = new LinkedHashMap<>();
-
-    /** Measured M3 AUTO defaults layered on top of upstream LEGACY_DEFAULTS (kept in sync with GUI Spec fallbacks). */
-    private static final Map<String, String> AUTO_OVERRIDES = new LinkedHashMap<>();
-    static {
-        // M3 isolated weak-network convergence winners (paired rounds on populated testbed):
-        // - t1500/q4000 keeps QUIC 5/6 on 1-Initial-loss punch and 3/3 on 3%-loss mild links (vs 0/3 at 250ms),
-        //   while dead-UDP TCP fallback joins in 3.78s on average (only +1.25s over t250).
-        // - compression.adaptive=true (active when server level=3 -> zstd 6 high codec) cuts saturated-link
-        //   RTT inflation p50/p95 by ~14-15% and relay queue delay p95 by ~15% with no material throughput loss.
-        AUTO_OVERRIDES.put("connect.tcpDelayMillis", "1500");
-        AUTO_OVERRIDES.put("connect.quicTimeoutMillis", "4000");
-        AUTO_OVERRIDES.put("compression.adaptive", "true");
-    }
-
-    private static Constructor<?> keelCtor;
-    private static Method toProperties;
-    private static Field legacyConfigField;
 
     private AsConfig() {}
 
     public static synchronized void initialize(Path game) {
         gameDir = game.toAbsolutePath().normalize();
         loadAll();
-        applyKeel();
     }
 
     public static Path gameDir() {
@@ -172,40 +150,6 @@ public final class AsConfig {
     public static String lanWhitelistRaw() { return lanProps.getOrDefault("lan.whitelist", ""); }
     public static boolean lanAllowFlight() { return boolVal(lanProps.get("lan.allowFlight"), true); }
 
-    public static boolean persistentChunks() {
-        String v = clientProps.get("chunkCache.persistent");
-        if (v == null) v = clientProps.get("persistentChunks");
-        return boolVal(v, true);
-    }
-
-    public static void setPersistentChunks(boolean value) {
-        Map<String, String> next = new LinkedHashMap<>(clientProps);
-        next.remove("persistentChunks");
-        next.put("chunkCache.persistent", Boolean.toString(value));
-        clientProps = next;
-        writeQuiet(clientFile(), next, "AschersLink client settings");
-        applyKeel();
-    }
-
-    public static boolean autoReconnect() { return boolVal(clientProps.get("autoReconnect"), true); }
-
-    public static synchronized void saveCommonSettings(boolean persistent, boolean autoReconnect) {
-        Map<String, String> next = new LinkedHashMap<>(clientProps);
-        next.remove("persistentChunks");
-        next.put("chunkCache.persistent", Boolean.toString(persistent));
-        next.put("autoReconnect", Boolean.toString(autoReconnect));
-        clientProps = next;
-        writeQuiet(clientFile(), next, "AschersLink client settings");
-        applyKeel();
-    }
-
-    public static void setAutoReconnect(boolean value) {
-        Map<String, String> next = new LinkedHashMap<>(clientProps);
-        next.put("autoReconnect", Boolean.toString(value));
-        clientProps = next;
-        writeQuiet(clientFile(), next, "AschersLink client settings");
-    }
-
     public static String getDirectUdp(String mainKey) {
         return clientProps.get("directUdp." + mainKey);
     }
@@ -219,187 +163,61 @@ public final class AsConfig {
         writeQuiet(clientFile(), next, "AschersLink client settings");
     }
 
-    public static boolean advancedBool(String name, boolean fallback) {
-        String v = lookupAdvanced("advanced." + name);
-        return v == null ? fallback : boolVal(v, fallback);
-    }
+    // ---- AL-owned runtime switches (server file wins over client file) ----
 
-    public static int advancedInt(String name, int fallback, int min, int max) {
-        String v = lookupAdvanced("advanced." + name);
-        return v == null ? fallback : intVal(v, fallback, min, max);
-    }
-
-    public static String lookupAdvanced(String key) {
+    private static String lookupOwn(String key) {
         Map<String, String> s = serverProps;
         if (s.containsKey(key)) return s.get(key);
         Map<String, String> c = clientProps;
         return c.get(key);
     }
 
-    public static Map<String, String> overrides(boolean serverSide) {
-        Map<String, String> base = serverSide ? serverProps : clientProps;
-        Map<String, String> out = new TreeMap<>();
-        for (Map.Entry<String, String> e : base.entrySet()) {
-            if (e.getKey().startsWith("advanced.")) out.put(e.getKey(), e.getValue());
+    public static boolean ownBool(String key, boolean fallback) {
+        String v = lookupOwn(key);
+        return v == null ? fallback : boolVal(v, fallback);
+    }
+
+    public static int ownInt(String key, int fallback, int min, int max) {
+        String v = lookupOwn(key);
+        return v == null ? fallback : intVal(v, fallback, min, max);
+    }
+
+    public static int fccLevel() { return ownInt("fcc.level", 6, 1, 12); }
+
+    /** Current value of an AL-owned key for display ("" when the key is unknown). */
+    public static String ownValue(String key) {
+        switch (key) {
+            case "fcc.level": return Integer.toString(fccLevel());
+            case "pacing.enabled": return Boolean.toString(ownBool("pacing.enabled", true));
+            case "qos.enabled": return Boolean.toString(ownBool("qos.enabled", true));
+            default: return "";
         }
-        return out;
     }
 
-    public static Set<String> kebabOrKeelAdvancedKeys(boolean serverSide) {
-        Set<String> keys = new LinkedHashSet<>();
-        for (String k : overrides(serverSide).keySet()) keys.add(k.substring("advanced.".length()));
-        return keys;
-    }
-
-    public static void setAdvanced(boolean serverSide, String keyWithoutPrefix, String value) throws IOException {
+    /** Validate and persist one AL-owned key; client: prefix or serverSide selects the file. */
+    public static void setOwn(boolean serverSide, String key, String raw) throws IOException {
+        String canonical;
+        switch (key) {
+            case "fcc.level":
+                canonical = Integer.toString(parseIntStrict(raw, 1, 12));
+                break;
+            case "pacing.enabled":
+            case "qos.enabled":
+                String cleaned = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+                if (!"true".equals(cleaned) && !"false".equals(cleaned)) {
+                    throw new IllegalArgumentException("需要 true 或 false");
+                }
+                canonical = cleaned;
+                break;
+            default:
+                throw new IllegalArgumentException("未知键（仅支持 " + OWN_KEYS + "）");
+        }
         Path file = serverSide ? serverFile() : clientFile();
         Map<String, String> next = new LinkedHashMap<>(serverSide ? serverProps : clientProps);
-        String full = keyWithoutPrefix.startsWith("advanced.") ? keyWithoutPrefix : "advanced." + keyWithoutPrefix;
-        if (value == null || value.trim().isEmpty()) next.remove(full);
-        else next.put(full, value.trim());
-        writeMap(file, next, "AschersLink advanced overrides");
-        if (serverSide) serverProps = next; else clientProps = next;
-        applyKeel();
-    }
-
-    /** Clears only advanced.* entries on one side; returns a snapshot for 3-second undo. */
-    public static Map<String, String> resetAdvanced(boolean serverSide) throws IOException {
-        Map<String, String> previous = new LinkedHashMap<>(serverSide ? serverProps : clientProps);
-        Map<String, String> next = new LinkedHashMap<>(previous);
-        next.keySet().removeIf(k -> k.startsWith("advanced."));
-        writeMap(serverSide ? serverFile() : clientFile(), next, "AschersLink advanced overrides");
-        if (serverSide) serverProps = next; else clientProps = next;
-        applyKeel();
-        Map<String, String> onlyAdvanced = new TreeMap<>();
-        for (Map.Entry<String, String> e : previous.entrySet()) {
-            if (e.getKey().startsWith("advanced.")) onlyAdvanced.put(e.getKey(), e.getValue());
-        }
-        return onlyAdvanced;
-    }
-
-    public static void restoreAdvanced(boolean serverSide, Map<String, String> snapshot) throws IOException {
-        Map<String, String> next = new LinkedHashMap<>(serverSide ? serverProps : clientProps);
-        next.keySet().removeIf(k -> k.startsWith("advanced."));
-        next.putAll(snapshot);
-        writeMap(serverSide ? serverFile() : clientFile(), next, "AschersLink advanced overrides");
-        if (serverSide) serverProps = next; else clientProps = next;
-        applyKeel();
-    }
-
-    public static void setViewDistance(int viewDistance) {
-        try {
-            Class<?> mcServer = Class.forName("net.minecraft.server.MinecraftServer");
-            Object server = mcServer.getMethod("func_71276_C").invoke(null);
-            if (server == null) return;
-            Object cm = mcServer.getMethod("func_71203_ab").invoke(server);
-            cm.getClass().getMethod("func_152611_a", int.class).invoke(cm, Math.max(3, Math.min(20, viewDistance)));
-        } catch (Throwable ignored) {
-            // Server not running.
-        }
-    }
-
-    public static int viewDistance() {
-        try {
-            Class<?> mcServer = Class.forName("net.minecraft.server.MinecraftServer");
-            Object server = mcServer.getMethod("func_71276_C").invoke(null);
-            if (server == null) return 10;
-            Object cm = mcServer.getMethod("func_71203_ab").invoke(server);
-            Field f = dev.ascherslink.legacy.util.Reflects.field(cm, "field_72402_d");
-            f.setAccessible(true);
-            return f.getInt(cm);
-        } catch (Throwable ignored) {
-            return 10;
-        }
-    }
-
-    public static int fccLevel() { return advancedInt("fcc.level", 6, 1, 12); }
-
-    public static Properties buildKeelProperties() {
-        Properties upstream = rawUpstreamDefaults();
-        Properties props = defaults();
-        Properties explicit = readKeelExplicit();
-        for (String name : explicit.stringPropertyNames()) {
-            // KeelConfig.load writes a full upstream-default keel.properties on first run; values equal to
-            // upstream defaults are NOT explicit user choices and must not mask our tuned AUTO defaults.
-            String upVal = upstream.getProperty(name);
-            String exVal = explicit.getProperty(name);
-            if (upVal == null || !upVal.equals(exVal)) {
-                props.setProperty(name, exVal);
-            }
-        }
-        Map<String, String> merged = new TreeMap<>(clientProps);
-        merged.putAll(serverProps);
-        for (Map.Entry<String, String> e : merged.entrySet()) {
-            if (e.getKey().startsWith("advanced.")) {
-                String key = e.getKey().substring("advanced.".length());
-                if (props.getProperty(key) != null) props.setProperty(key, e.getValue());
-            }
-        }
-        props.setProperty("chunkCache.persistent", Boolean.toString(persistentChunks()));
-        return props;
-    }
-
-    private static Properties rawUpstreamDefaults() {
-        ensureReflection();
-        try {
-            Object def = KeelConfig.LEGACY_DEFAULTS;
-            return (Properties) toProperties.invoke(def);
-        } catch (ReflectiveOperationException failure) {
-            return new Properties();
-        }
-    }
-
-    private static Properties defaults() {
-        Properties props = rawUpstreamDefaults();
-        for (Map.Entry<String, String> e : AUTO_OVERRIDES.entrySet()) {
-            props.setProperty(e.getKey(), e.getValue());
-        }
-        return props;
-    }
-
-    private static Properties readKeelExplicit() {
-        Properties p = new Properties();
-        Path file = gameDir().resolve("config/keel.properties");
-        if (!Files.exists(file)) return p;
-        try (InputStream in = Files.newInputStream(file)) {
-            p.load(in);
-        } catch (IOException ignored) {
-            // Ignore unreadable file.
-        }
-        return p;
-    }
-
-    public static void applyKeel() {
-        try {
-            ensureReflection();
-            KeelConfig fresh = (KeelConfig) keelCtor.newInstance(buildKeelProperties());
-            legacyConfigField.set(null, fresh);
-            Path traceDir = gameDir().resolve("keel/traces");
-            ConnectionMetrics.TraceSettings ts = new ConnectionMetrics.TraceSettings(
-                    traceDir, (long) fresh.traceMaxMegabytes() << 20);
-            ConnectionMetrics.setAutoTrace(fresh.traceEnabled() ? ts : null);
-        } catch (Throwable failure) {
-            System.err.println("[AschersLink] Failed to apply KeelConfig snapshot: " + failure);
-        }
-    }
-
-    public static String getEffectiveKeel(String key) {
-        String v = buildKeelProperties().getProperty(key);
-        return v == null ? "" : v;
-    }
-
-    public static List<String> advancedSummaryLines(boolean serverSide) {
-        List<String> lines = new ArrayList<>();
-        Map<String, String> ov = overrides(serverSide);
-        if (ov.isEmpty()) {
-            lines.add("0 项自定义覆盖（全部 AUTO）");
-            return lines;
-        }
-        lines.add(ov.size() + " 项自定义覆盖");
-        for (Map.Entry<String, String> e : ov.entrySet()) {
-            lines.add(e.getKey().substring(9) + " = " + e.getValue());
-        }
-        return lines;
+        next.put(key, canonical);
+        writeMap(file, next, "AschersLink settings");
+        if (serverSide) serverProps = next;
+        else clientProps = next;
     }
 
     private static int intVal(String raw, int fallback, int min, int max) {
@@ -418,19 +236,5 @@ public final class AsConfig {
         if ("true".equals(t) || "1".equals(t) || "on".equals(t)) return true;
         if ("false".equals(t) || "0".equals(t) || "off".equals(t)) return false;
         return fallback;
-    }
-
-    private static void ensureReflection() {
-        if (keelCtor != null) return;
-        try {
-            toProperties = KeelConfig.class.getDeclaredMethod("toProperties");
-            toProperties.setAccessible(true);
-            keelCtor = KeelConfig.class.getDeclaredConstructor(Properties.class);
-            keelCtor.setAccessible(true);
-            legacyConfigField = LegacyNetwork.class.getDeclaredField("config");
-            legacyConfigField.setAccessible(true);
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Keel reflection setup failed", failure);
-        }
     }
 }

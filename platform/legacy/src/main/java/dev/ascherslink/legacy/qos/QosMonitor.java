@@ -82,7 +82,7 @@ public final class QosMonitor {
             verdict = Cause.RANDOM_LOSS;
         }
 
-        if (!AsConfig.advancedBool("qos.enabled", true)) {
+        if (!AsConfig.ownBool("qos.enabled", true)) {
             WINDOW.confirmed = Cause.UNKNOWN;
             WINDOW.note = "QoS 分因已关闭";
             return summary();

@@ -22,7 +22,6 @@ public final class ConnectHooks {
 
     public static void onGuiConnecting(Object gui, String host, int port) {
         try {
-            AutoReconnect.noteAttemptStarted();
             lastHost = host;
             lastPort = port;
             lastJoinMillis = System.currentTimeMillis();

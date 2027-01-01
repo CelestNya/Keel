@@ -63,8 +63,12 @@ if (launchWrapper) {
 }
 
 // Match the production screen and packet descriptors without shipping any game classes.
-val descriptors = sourceSets.create("descriptors")
-dependencies { compileOnly(descriptors.output) }
+// AschersLink: the launchWrapper (1.7.10) target compiles against the real SRG jars in ../mc-libs;
+// the stubs above only cover the field/type surface of the modern screen and must not shadow them.
+if (!launchWrapper) {
+    val descriptors = sourceSets.create("descriptors")
+    dependencies { compileOnly(descriptors.output) }
+}
 
 // FML reads these annotations before it has loaded the mod metadata.
 val legacyVersions = tasks.register<Sync>("legacyVersions") {

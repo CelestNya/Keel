@@ -49,6 +49,10 @@ public final class LegacyNetwork {
                 default: log.trace(line, error); break;
             }
         }, log.isDebugEnabled() ? LogLevel.DEBUG : LogLevel.INFO);
+        //? if cpwfml {
+        // Seed AschersLink tuned defaults before ConfigStore reads/writes the shared file.
+        dev.ascherslink.legacy.config.KeelDefaults.ensure(game.resolve("config/keel.properties"));
+        //?}
         try {
             store = new ConfigStore(game.resolve("config/keel.properties"));
         } catch (IOException | IllegalArgumentException error) {
