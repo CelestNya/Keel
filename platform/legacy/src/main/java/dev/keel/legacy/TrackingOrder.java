@@ -107,9 +107,7 @@ public final class TrackingOrder {
         if (order == null) return;
         try {
             List<?> queue = (List<?>) LegacyNetwork.field(player, "field_71129_f");
-            Map<Object, Double> scores = new IdentityHashMap<>();
-            for (Object pos : queue) if (pos != null) scores.put(pos, order.score(pos));
-            queue.sort(Comparator.comparingDouble(pos -> scores.getOrDefault(pos, Double.MAX_VALUE)));
+            dev.ascherslink.legacy.hook.ChunkSchedule.bulk(player, queue);
         } catch (ReflectiveOperationException error) { warnTracking(error); }
     }
 
