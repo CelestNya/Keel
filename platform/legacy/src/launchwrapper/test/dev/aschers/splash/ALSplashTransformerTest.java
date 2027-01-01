@@ -24,6 +24,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
@@ -448,6 +449,49 @@ class ALSplashTransformerTest {
         }
         Files.write(zip, zipBytes);
         assertResourceBytes(payload, ALSplashFix.openResource("minecraft", "textures/gui/title/mojang.png", zip.toFile()));
+    }
+
+    @Test
+    void splashTexturesUseGlNearestFilteringLikeForge() throws Exception {
+        String nested = "dev/aschers/splash/ALSplashFix$SplashTexture.class";
+        InputStream in = ALSplashTransformerTest.class.getClassLoader().getResourceAsStream(nested);
+        assertNotNull(in, "class resource not found: " + nested);
+        byte[] bytes;
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+            bytes = out.toByteArray();
+        } finally {
+            in.close();
+        }
+        ClassNode cn = new ClassNode();
+        new ClassReader(bytes).accept(cn, 0);
+        MethodNode upload = null;
+        for (Object mo : cn.methods) {
+            MethodNode mn = (MethodNode) mo;
+            if ("uploadBody".equals(mn.name)) upload = mn;
+        }
+        assertNotNull(upload, "ALSplashFix.SplashTexture.uploadBody must exist");
+        int textureParams = 0;
+        int nearest = 0;
+        int linear = 0;
+        for (AbstractInsnNode insn = upload.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode && "glTexParameteri".equals(((MethodInsnNode) insn).name)) {
+                textureParams++;
+            }
+            int literal = Integer.MIN_VALUE;
+            if (insn instanceof IntInsnNode) literal = ((IntInsnNode) insn).operand;
+            else if (insn instanceof LdcInsnNode && ((LdcInsnNode) insn).cst instanceof Integer) {
+                literal = ((Integer) ((LdcInsnNode) insn).cst).intValue();
+            }
+            if (literal == 9728) nearest++;
+            if (literal == 9729) linear++;
+        }
+        assertEquals(2, textureParams, "both MIN and MAG filters must be set");
+        assertTrue(nearest >= 2, "both filters must use GL_NEAREST (9728)");
+        assertEquals(0, linear, "GL_LINEAR (9729) must not be used for splash textures");
     }
 
     private static void assertResourceBytes(byte[] expected, InputStream in) throws Exception {

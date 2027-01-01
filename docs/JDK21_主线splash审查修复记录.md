@@ -61,3 +61,21 @@
 - 本分支 `fix/mainline-jdk21-review` HEAD `07e8782`（F1–F6 代码已通过主线 `6f257c9` 并入；本分支仅余本审查记录文档 57 行未合）。
 - 主线 `ascherslink-1.7.10` 已前进至 `311eb65`（`6f257c9` JDK21、`0dc16b7` PR #1、`4315e10`/`57e2ed3` 上游 `fa00330`、`93c2f70`/`c20674e`/`3bfa390` Netty 4.1.93 与四 feat）；splash 代码已在主线，本分支无未合并代码冲突面。
 - 上文「Java 8 Forge 实机验证未做」属历史事实；交付栈为 JDK21 + lwjgl3ify + Netty 4.1.93（见 `D:\Projects\aschers-requiem\docs\INDEX.md`）。
+
+## 第二轮更新（2027-01-02）
+
+- 先以 merge 方式把主线 `790d69a` 并入本 PR 分支：merge commit `3a4dd52`（父提交 `cc1d8f9` + `790d69a`），未 rebase。
+- `AschersLink.java` 冲突按约定取主线语义：TCP 状态行使用「TCP 链路：TCP_NODELAY 已启用」，丢弃带“超时保护 120 秒”的旧文案；保留 PR 中准确的 `LegacyNetwork.finishRegistration` 注释。
+
+### 纹理过滤修复
+
+- `ALSplashFix.SplashTexture.uploadBody()` 的 `GL_TEXTURE_MIN_FILTER`、`GL_TEXTURE_MAG_FILTER` 从 `GL_LINEAR` 改为 `GL_NEAREST`，与 Forge 1.7.10.1614 `SplashProgress$Texture` 字节码一致（两处均为常量 9728）。
+- 同步修正类头、`loadTexture` 注释中的 `GL_LINEAR` 描述。
+- 新增测试 `ALSplashTransformerTest.splashTexturesUseGlNearestFilteringLikeForge()`：从类资源读取 `ALSplashFix$SplashTexture.class`，断言 `uploadBody` 的两次 `glTexParameteri` 使用 9728 且不含 9729。
+
+### 离线验证结果（第二轮）
+
+- `gradlew.bat -p D:/Projects/worktrees/mod-mainline-fixes :platform:legacy:1.7.10-forge:test --rerun-tasks --console=plain`：`BUILD SUCCESSFUL`；测试合计 39 项、失败 0（其中 `ALSplashTransformerTest` 6 项）。
+- 说明：首次测试失败项 `LoginTest.quicCompressesAfterTheLoginWriteCompletes` 并非代码回归；原因是本机 `CARGO_TARGET_DIR=D:\Dev\cargo-target` 共享，PR worktree 的 `native/target/release/keel_jni.dll` 仍是旧的 19:07 构建。用 `CARGO_TARGET_DIR=<worktree>/native/target` 重建 native 后全部测试通过。
+- `gradlew.bat ... :platform:legacy:1.7.10-forge:build --console=plain`：`BUILD SUCCESSFUL`；构建产物 `ascherslink-0.1.0+1.7.10-forge.jar`：1,937,648 字节，SHA-256 `4C835E216F6AA62490EA95C93C8E194AD26A46A62815FE0247DCB8721B4470E7`。
+- `javap -c -p` 检查 `dev.aschers.splash.ALSplashFix$SplashTexture`：接口 `glTexParameteri` 前的过滤常量两处均为 `sipush 9728`（`GL_NEAREST`）。

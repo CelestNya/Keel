@@ -12,7 +12,7 @@ package dev.aschers.splash;
  *     barOffset=55, first/penult/last from ProgressManager.barIterator()
  *   - drawBar: title-message (scale2) / border / interior / slidy / progress
  *   - forge logo bottom-right, fw=fw_tex/2/2, frame=(angle/10)%frames
- *   - GIF frames packed into a 2^n atlas, GL_LINEAR, GL_BGRA + UINT_8_8_8_8_REV
+ *   - GIF frames packed into a 2^n atlas, GL_NEAREST, GL_BGRA + UINT_8_8_8_8_REV
  *   - ascii.png bitmap font (nearest, 8x8 cells, charWidth from column scan,
  *     advance=charWidth, space=4, posX+=(int)advance) per FontRenderer 1.7.10
  *
@@ -217,7 +217,7 @@ public class ALSplashFix {
 
     /**
      * Port of SplashProgress.Texture: ImageIO reader over all GIF frames,
-     * packed into a size x size (2^n) atlas uploaded GL_LINEAR with
+     * packed into a size x size (2^n) atlas uploaded GL_NEAREST with
      * GL_BGRA + GL_UNSIGNED_INT_8_8_8_8_REV (same format/type as vanilla).
      */
     private static SplashTexture loadTexture(String domainPath, java.io.File resourceDir) throws java.io.IOException {
@@ -736,11 +736,11 @@ public class ALSplashFix {
         private void uploadBody() {
             bind();
             // Filter/format verified from the local forge universal jar bytecode:
-            // GL_LINEAR both filters, GL_RGBA internal, GL_BGRA + UINT_8_8_8_8_REV.
+            // GL_NEAREST both filters, GL_RGBA internal, GL_BGRA + UINT_8_8_8_8_REV.
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
-                    org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
-                    org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
             org.lwjgl.opengl.GL11.glTexImage2D(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0,
                     org.lwjgl.opengl.GL11.GL_RGBA, size, size, 0,
                     org.lwjgl.opengl.GL12.GL_BGRA,
