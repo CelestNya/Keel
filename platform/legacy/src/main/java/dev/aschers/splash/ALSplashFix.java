@@ -12,7 +12,7 @@ package dev.aschers.splash;
  *     barOffset=55, first/penult/last from ProgressManager.barIterator()
  *   - drawBar: title-message (scale2) / border / interior / slidy / progress
  *   - forge logo bottom-right, fw=fw_tex/2/2, frame=(angle/10)%frames
- *   - GIF frames packed into a 2^n atlas, GL_LINEAR, GL_BGRA + UINT_8_8_8_8_REV
+ *   - GIF frames packed into a 2^n atlas, GL_NEAREST, GL_BGRA + UINT_8_8_8_8_REV
  *   - ascii.png bitmap font (nearest, 8x8 cells, charWidth from column scan,
  *     advance=charWidth, space=4, posX+=(int)advance) per FontRenderer 1.7.10
  *
@@ -21,17 +21,25 @@ package dev.aschers.splash;
  *     per frame; vanilla redraws at 100fps (Display.sync). GIF frame advance
  *     uses angle+=3 per drawn frame (~9fps at 30 pumps vs vanilla 10fps) to
  *     keep the forge anvil animation speed close to vanilla.
- *   - resource lookup: Launch.classLoader ("assets/<domain>/<path>"), the
- *     splash-time Loader.getIndexedModList is NOT initialized this early.
+ *   - resource lookup: the resolved resourcePackDir (directory or zip) first,
+ *     then Launch.classLoader ("assets/<domain>/<path>") and this class's loader.
+ *     Loader.getIndexedModList is not initialized this early.
  *   - font: reimplemented bitmap renderer (cannot subclass SRG-named
  *     FontRenderer); chars outside ASCII printable are skipped (advance 0).
  *
- * Failure policy: any Throwable during draw() disables splash for this SESSION
- * in memory only. Never writes splash.properties or any config file.
+ * Failure policy: resource misses are not errors; a texture I/O, upload GL or
+ * draw GL failure latches splash off for the rest of this JVM in memory only.
+ * draw() saves and restores GL state via push/pop in finally, and finish()/
+ * failure share one session cleanup that releases this module's own textures.
+ * Never writes splash.properties or any config file.
  */
 public class ALSplashFix {
     private static volatile boolean active = false;
+    /** Once a session fails, refuse to start another one in the same JVM. */
+    private static volatile boolean failed = false;
     private static volatile Thread mainThread = null;
+    private static java.io.File configFile = null;
+    private static java.io.File resourcePackDir = null;
     private static long lastFrame = 0;
     private static int frames = 0, glErr = 0, stepPumps = 0, angle = 0;
     private static String shotsDir = null;
@@ -60,30 +68,84 @@ public class ALSplashFix {
     private static SplashTexture fontTexture = null;
     private static int[] charWidth = null;   // per FontRenderer charWidth[256]
 
-    public static void onSplashStart() {
-        if (mainThread == null) {
-            mainThread = Thread.currentThread();
-            try {
-                shotsDir = System.getProperty("alsplash.shots", null);
-            } catch (Throwable ignored) {
-            }
-            active = true;
-            System.out.println("[ALSplash] main-thread splash active on thread=" + mainThread.getName());
+    /** Invoked only from SplashProgress.start()'s enabled branch after Forge's own config gate. */
+    public static void onSplashStart(java.io.File configFile, java.io.File resourcePackDir) {
+        if (active) return;
+        if (failed) {
+            System.out.println("[ALSplash] start ignored: a previous splash session failed in this JVM");
+            return;
         }
+        ALSplashFix.configFile = configFile;
+        ALSplashFix.resourcePackDir = resourcePackDir;
+        mainThread = Thread.currentThread();
+        try {
+            shotsDir = System.getProperty("alsplash.shots", null);
+        } catch (Throwable ignored) {
+        }
+        active = true;
+        System.out.println("[ALSplash] main-thread splash active on thread=" + mainThread.getName()
+                + " config=" + (configFile == null ? "none" : configFile.getPath())
+                + " resources=" + (resourcePackDir == null ? "none" : resourcePackDir.getPath()));
     }
 
     public static void onSplashFinish() {
         if (active) {
-            active = false;
             System.out.println("[ALSplash] finished: frames=" + frames + " glErr=" + glErr
                     + " stepPumps=" + stepPumps
                     + " logo=" + st(logoTexture) + " forge=" + st(forgeTexture)
                     + " font=" + st(fontTexture));
+            endSession(false);
         }
+    }
+
+    /**
+     * Shared end-of-session cleanup. A failure latches the session off for the rest
+     * of this JVM; a normal finish may be followed by another startup in tests.
+     */
+    private static void endSession(boolean failure) {
+        active = false;
+        if (failure) failed = true;
+        mainThread = null;
+        configFile = null;
+        resourcePackDir = null;
+        releaseTextures();
+        frames = 0;
+        glErr = 0;
+        stepPumps = 0;
+        angle = 0;
+        lastFrame = 0;
+        shotsDir = null;
+    }
+
+    /** Delete this module's own GL textures exactly once and discard references/stats. */
+    private static void releaseTextures() {
+        SplashTexture[] all = {logoTexture, forgeTexture, fontTexture};
+        for (SplashTexture tex : all) {
+            if (tex != null) tex.dispose();
+        }
+        logoTexture = null;
+        forgeTexture = null;
+        fontTexture = null;
+        charWidth = null;
+        texInit = false;
     }
 
     private static String st(SplashTexture t) {
         return t == null ? "none" : t.width + "x" + t.height + "x" + t.frames;
+    }
+
+    /** Returns the first pending GL error while clearing the error queue; 0 means none. */
+    private static int drainGlErrors() {
+        int first = 0;
+        try {
+            for (int i = 0; i < 32; i++) {
+                int e = org.lwjgl.opengl.GL11.glGetError();
+                if (e == 0) break;
+                if (first == 0) first = e;
+            }
+        } catch (Throwable ignored) {
+        }
+        return first;
     }
 
     /** Injected call: ProgressManager.push/pop and ProgressBar.step tail. */
@@ -100,11 +162,32 @@ public class ALSplashFix {
 
     private static void ensureTextures() {
         if (texInit) return;
-        texInit = true;
+        readConfig(configFile);
+        SplashTexture logo = null, forge = null, font = null;
         try {
-            java.util.Properties p = new java.util.Properties();
-            java.io.File f = new java.io.File("config/splash.properties");
-            if (f.isFile()) {
+            logo = loadTexture(logoTexRes, resourcePackDir);
+            forge = loadTexture(forgeTexRes, resourcePackDir);
+            font = loadTexture(fontTexRes, resourcePackDir);
+            int[] widths = font == null ? null : scanCharWidths(font.images[0]);
+            logoTexture = logo;
+            forgeTexture = forge;
+            fontTexture = font;
+            charWidth = widths;
+            texInit = true;
+        } catch (Throwable t) {
+            logoTexture = logo;
+            forgeTexture = forge;
+            fontTexture = font;
+            endSession(true);
+            System.out.println("[ALSplash] texture init failed, session-disabled: " + t);
+        }
+    }
+
+    /** Reads and applies the resolved game-dir splash.properties; returns the parsed properties. */
+    static java.util.Properties readConfig(java.io.File f) {
+        java.util.Properties p = new java.util.Properties();
+        try {
+            if (f != null && f.isFile()) {
                 java.io.FileInputStream in = new java.io.FileInputStream(f);
                 try {
                     p.load(in);
@@ -127,10 +210,7 @@ public class ALSplashFix {
         } catch (Throwable t) {
             System.out.println("[ALSplash] splash.properties parse failed, using defaults: " + t);
         }
-        logoTexture = loadTexture(logoTexRes);
-        forgeTexture = loadTexture(forgeTexRes);
-        fontTexture = loadTexture(fontTexRes);
-        if (fontTexture != null) charWidth = scanCharWidths(fontTexture.images[0]);
+        return p;
     }
 
     private static String hex(int v) {
@@ -161,23 +241,26 @@ public class ALSplashFix {
 
     /**
      * Port of SplashProgress.Texture: ImageIO reader over all GIF frames,
-     * packed into a size x size (2^n) atlas uploaded GL_LINEAR with
+     * packed into a size x size (2^n) atlas uploaded GL_NEAREST with
      * GL_BGRA + GL_UNSIGNED_INT_8_8_8_8_REV (same format/type as vanilla).
      */
-    private static SplashTexture loadTexture(String domainPath) {
+    private static SplashTexture loadTexture(String domainPath, java.io.File resourceDir) throws java.io.IOException {
+        int c = domainPath.indexOf(':');
+        String domain = c < 0 ? "minecraft" : domainPath.substring(0, c);
+        String path = c < 0 ? domainPath : domainPath.substring(c + 1);
+        java.io.InputStream in = openResource(domain, path, resourceDir);
+        if (in == null) {
+            System.out.println("[ALSplash] texture not found: " + domainPath);
+            return null;
+        }
+        java.awt.image.BufferedImage[] images;
         try {
-            int c = domainPath.indexOf(':');
-            String domain = c < 0 ? "minecraft" : domainPath.substring(0, c);
-            String path = c < 0 ? domainPath : domainPath.substring(c + 1);
-            java.io.InputStream in = openResource(domain, path);
-            if (in == null) {
-                System.out.println("[ALSplash] texture not found: " + domainPath);
-                return null;
+            javax.imageio.stream.ImageInputStream stream =
+                    javax.imageio.ImageIO.createImageInputStream(in);
+            if (stream == null) {
+                throw new java.io.IOException("ImageIO.createImageInputStream returned null for " + domainPath);
             }
-            java.awt.image.BufferedImage[] images;
             try {
-                javax.imageio.stream.ImageInputStream stream =
-                        javax.imageio.ImageIO.createImageInputStream(in);
                 java.util.Iterator<javax.imageio.ImageReader> readers =
                         javax.imageio.ImageIO.getImageReaders(stream);
                 if (!readers.hasNext()) {
@@ -185,35 +268,68 @@ public class ALSplashFix {
                     return null;
                 }
                 javax.imageio.ImageReader reader = readers.next();
-                reader.setInput(stream);
-                int n = reader.getNumImages(true);
-                images = new java.awt.image.BufferedImage[n];
-                for (int i = 0; i < n; i++) {
-                    images[i] = reader.read(i);
+                try {
+                    reader.setInput(stream);
+                    int n = reader.getNumImages(true);
+                    images = new java.awt.image.BufferedImage[n];
+                    for (int i = 0; i < n; i++) {
+                        images[i] = reader.read(i);
+                    }
+                } finally {
+                    reader.dispose();
                 }
-                reader.dispose();
-                stream.close();
             } finally {
-                in.close();
+                stream.close();
             }
-            SplashTexture tex = new SplashTexture(images);
-            tex.upload();
+        } finally {
+            in.close();
+        }
+        SplashTexture tex = new SplashTexture(images);
+        tex.upload();
+        try {
             System.out.println("[ALSplash] texture loaded " + domainPath
                     + " " + tex.width + "x" + tex.height + "x" + tex.frames
                     + " atlas=" + tex.size + " texId=" + tex.name);
-            return tex;
-        } catch (Throwable t) {
-            System.out.println("[ALSplash] texture load failed " + domainPath + ": " + t);
-            return null;
+        } catch (Throwable ignored) {
         }
+        return tex;
     }
 
-    private static java.io.InputStream openResource(String domain, String path) {
+    static java.io.InputStream openResource(String domain, String path, java.io.File resourceDir)
+            throws java.io.IOException {
+        String[] candidates = {"assets/" + domain + "/" + path, path};
+        if (resourceDir != null) {
+            if (resourceDir.isDirectory()) {
+                for (String cand : candidates) {
+                    java.io.File f = new java.io.File(resourceDir, cand);
+                    if (f.isFile()) return new java.io.FileInputStream(f);
+                }
+            } else if (resourceDir.isFile()) {
+                java.util.zip.ZipFile zip = new java.util.zip.ZipFile(resourceDir);
+                try {
+                    for (String cand : candidates) {
+                        java.util.zip.ZipEntry e = zip.getEntry(cand);
+                        if (e == null) continue;
+                        java.io.InputStream in = zip.getInputStream(e);
+                        try {
+                            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                            byte[] chunk = new byte[8192];
+                            int n;
+                            while ((n = in.read(chunk)) >= 0) buf.write(chunk, 0, n);
+                            return new java.io.ByteArrayInputStream(buf.toByteArray());
+                        } finally {
+                            in.close();
+                        }
+                    }
+                } finally {
+                    zip.close();
+                }
+            }
+        }
         // 1.7.10 resource rule: domain:path -> assets/<domain>/<path> inside the
         // owning jar (forge universal, client jar). Loader.getIndexedModList is
         // not initialized during early splash (verified NPE), so use the
         // launchwrapper classloader which holds the full launch classpath.
-        String[] candidates = {"assets/" + domain + "/" + path, path};
         for (String cand : candidates) {
             try {
                 ClassLoader cl = net.minecraft.launchwrapper.Launch.classLoader;
@@ -268,8 +384,28 @@ public class ALSplashFix {
 
     private static void draw() {
         try {
-            ensureTextures();
-            int w = org.lwjgl.opengl.Display.getWidth();
+            boolean projPushed = false, modelPushed = false, attribPushed = false;
+            int entryMatrixMode = org.lwjgl.opengl.GL11.GL_MODELVIEW;
+            try {
+                entryMatrixMode = org.lwjgl.opengl.GL11.glGetInteger(
+                        org.lwjgl.opengl.GL11.GL_MATRIX_MODE);
+                org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_PROJECTION);
+                org.lwjgl.opengl.GL11.glPushMatrix();
+                projPushed = true;
+                org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_MODELVIEW);
+                org.lwjgl.opengl.GL11.glPushMatrix();
+                modelPushed = true;
+                org.lwjgl.opengl.GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ENABLE_BIT
+                        | org.lwjgl.opengl.GL11.GL_COLOR_BUFFER_BIT
+                        | org.lwjgl.opengl.GL11.GL_CURRENT_BIT
+                        | org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT
+                        | org.lwjgl.opengl.GL11.GL_TEXTURE_BIT
+                        | org.lwjgl.opengl.GL11.GL_VIEWPORT_BIT
+                        | org.lwjgl.opengl.GL11.GL_TRANSFORM_BIT);
+                attribPushed = true;
+                ensureTextures();
+                if (!active || failed) return;
+                int w = org.lwjgl.opengl.Display.getWidth();
             int h = org.lwjgl.opengl.Display.getHeight();
             if (w <= 0 || h <= 0) return;
 
@@ -328,17 +464,20 @@ public class ALSplashFix {
             // bars per vanilla
             if (first != null) {
                 org.lwjgl.opengl.GL11.glPushMatrix();
-                org.lwjgl.opengl.GL11.glTranslatef(320 - (float) BAR_WIDTH / 2, 310, 0);
-                drawBar(first);
-                if (penult != null) {
-                    org.lwjgl.opengl.GL11.glTranslatef(0, BAR_OFFSET, 0);
-                    drawBar(penult);
+                try {
+                    org.lwjgl.opengl.GL11.glTranslatef(320 - (float) BAR_WIDTH / 2, 310, 0);
+                    drawBar(first);
+                    if (penult != null) {
+                        org.lwjgl.opengl.GL11.glTranslatef(0, BAR_OFFSET, 0);
+                        drawBar(penult);
+                    }
+                    if (last != null) {
+                        org.lwjgl.opengl.GL11.glTranslatef(0, BAR_OFFSET, 0);
+                        drawBar(last);
+                    }
+                } finally {
+                    org.lwjgl.opengl.GL11.glPopMatrix();
                 }
-                if (last != null) {
-                    org.lwjgl.opengl.GL11.glTranslatef(0, BAR_OFFSET, 0);
-                    drawBar(last);
-                }
-                org.lwjgl.opengl.GL11.glPopMatrix();
             }
 
             angle += 3;   // ~vanilla GIF frame pace at 33ms throttle (see class doc)
@@ -376,14 +515,47 @@ public class ALSplashFix {
             int e = org.lwjgl.opengl.GL11.glGetError();
             if (e != 0) {
                 glErr++;
-                if (glErr < 5) System.out.println("[ALSplash] glErr=0x" + Integer.toHexString(e));
+                throw new IllegalStateException("draw failed with glErr=0x" + Integer.toHexString(e));
             }
             frames++;
             org.lwjgl.opengl.Display.update();
             saveShot();
+            } finally {
+                if (modelPushed) {
+                    try {
+                        org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_MODELVIEW);
+                        org.lwjgl.opengl.GL11.glPopMatrix();
+                    } catch (Throwable t) {
+                        System.out.println("[ALSplash] modelview restore failed: " + t);
+                    }
+                }
+                if (projPushed) {
+                    try {
+                        org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_PROJECTION);
+                        org.lwjgl.opengl.GL11.glPopMatrix();
+                    } catch (Throwable t) {
+                        System.out.println("[ALSplash] projection restore failed: " + t);
+                    }
+                }
+                if (attribPushed) {
+                    try {
+                        org.lwjgl.opengl.GL11.glPopAttrib();
+                    } catch (Throwable t) {
+                        System.out.println("[ALSplash] attrib restore failed: " + t);
+                    }
+                }
+                try {
+                    org.lwjgl.opengl.GL11.glMatrixMode(entryMatrixMode);
+                } catch (Throwable t) {
+                    System.out.println("[ALSplash] matrix-mode restore failed: " + t);
+                }
+            }
         } catch (Throwable t) {
             System.out.println("[ALSplash] draw failed, session-disabled: " + t);
-            active = false;
+            try {
+                endSession(true);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -396,36 +568,42 @@ public class ALSplashFix {
             int step = ((Number) reflect(b, "getStep")).intValue();
 
             org.lwjgl.opengl.GL11.glPushMatrix();
-            // title - message
-            setColor(fontColor);
-            org.lwjgl.opengl.GL11.glScalef(2, 2, 1);
-            org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            drawString(title + " - " + message, 0, 0);
-            org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            org.lwjgl.opengl.GL11.glPopMatrix();
+            try {
+                // title - message
+                setColor(fontColor);
+                org.lwjgl.opengl.GL11.glScalef(2, 2, 1);
+                org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+                drawString(title + " - " + message, 0, 0);
+            } finally {
+                org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+                org.lwjgl.opengl.GL11.glPopMatrix();
+            }
 
             org.lwjgl.opengl.GL11.glPushMatrix();
-            // border
-            org.lwjgl.opengl.GL11.glTranslatef(0, TEXT_HEIGHT2, 0);
-            setColor(barBorderColor);
-            drawBox(BAR_WIDTH, BAR_HEIGHT);
-            // interior
-            setColor(barBackgroundColor);
-            org.lwjgl.opengl.GL11.glTranslatef(1, 1, 0);
-            drawBox(BAR_WIDTH - 2, BAR_HEIGHT - 2);
-            // slidy part
-            setColor(barColor);
-            drawBox((BAR_WIDTH - 2) * (step + 1) / (steps + 1), BAR_HEIGHT - 2);
-            // progress text
-            String progress = "" + step + "/" + steps;
-            org.lwjgl.opengl.GL11.glTranslatef(
-                    ((float) BAR_WIDTH - 2) / 2 - getStringWidth(progress), 2, 0);
-            setColor(fontColor);
-            org.lwjgl.opengl.GL11.glScalef(2, 2, 1);
-            org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            drawString(progress, 0, 0);
-            org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
-            org.lwjgl.opengl.GL11.glPopMatrix();
+            try {
+                // border
+                org.lwjgl.opengl.GL11.glTranslatef(0, TEXT_HEIGHT2, 0);
+                setColor(barBorderColor);
+                drawBox(BAR_WIDTH, BAR_HEIGHT);
+                // interior
+                setColor(barBackgroundColor);
+                org.lwjgl.opengl.GL11.glTranslatef(1, 1, 0);
+                drawBox(BAR_WIDTH - 2, BAR_HEIGHT - 2);
+                // slidy part
+                setColor(barColor);
+                drawBox((BAR_WIDTH - 2) * (step + 1) / (steps + 1), BAR_HEIGHT - 2);
+                // progress text
+                String progress = "" + step + "/" + steps;
+                org.lwjgl.opengl.GL11.glTranslatef(
+                        ((float) BAR_WIDTH - 2) / 2 - getStringWidth(progress), 2, 0);
+                setColor(fontColor);
+                org.lwjgl.opengl.GL11.glScalef(2, 2, 1);
+                org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+                drawString(progress, 0, 0);
+            } finally {
+                org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+                org.lwjgl.opengl.GL11.glPopMatrix();
+            }
         } catch (Throwable t) {
             System.out.println("[ALSplash] drawBar failed: " + t);
         }
@@ -575,16 +753,50 @@ public class ALSplashFix {
             org.lwjgl.opengl.GL11.glTexCoord2f(getU(frame, u), getV(frame, v));
         }
 
-        void upload() {
+        void upload() throws java.io.IOException {
+            drainGlErrors();
             org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
             name = org.lwjgl.opengl.GL11.glGenTextures();
+            try {
+                uploadBody();
+                int glError = drainGlErrors();
+                if (glError != 0) {
+                    throw new java.io.IOException("GL error uploading splash texture: 0x"
+                            + Integer.toHexString(glError));
+                }
+            } catch (Throwable t) {
+                int failedName = name;
+                name = 0;
+                if (failedName != 0) {
+                    try {
+                        org.lwjgl.opengl.GL11.glDeleteTextures(failedName);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                throw t;
+            }
+        }
+
+        /** Deletes the GL texture name once and makes this instance unusable. */
+        void dispose() {
+            int n = name;
+            name = 0;
+            if (n != 0) {
+                try {
+                    org.lwjgl.opengl.GL11.glDeleteTextures(n);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        private void uploadBody() {
             bind();
             // Filter/format verified from the local forge universal jar bytecode:
-            // GL_LINEAR both filters, GL_RGBA internal, GL_BGRA + UINT_8_8_8_8_REV.
+            // GL_NEAREST both filters, GL_RGBA internal, GL_BGRA + UINT_8_8_8_8_REV.
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
-                    org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
             org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
-                    org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_NEAREST);
             org.lwjgl.opengl.GL11.glTexImage2D(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0,
                     org.lwjgl.opengl.GL11.GL_RGBA, size, size, 0,
                     org.lwjgl.opengl.GL12.GL_BGRA,

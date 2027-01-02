@@ -43,7 +43,7 @@ public final class AschersLink {
 
     public static boolean isFccReady() { return fccReady; }
 
-    /** Called from NetworkManager.channelActive via ASM (works for both client and server managers). */
+    /** Called from LegacyNetwork.finishRegistration via Keel's NetworkTransformer channelActive hook (client and server managers). */
     public static void onChannelActive(Object ctxObj) {
         try {
             if (!(ctxObj instanceof ChannelHandlerContext)) return;
